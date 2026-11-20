@@ -325,10 +325,11 @@ However, the audit uncovered **real, reproducible defects** concentrated in six 
 
 ## 4. Structural Refactoring Opportunities
 
-- [ ] **`R-01` Decompose `apps/desktop/src/main/library.ts` and unify main-process helpers**
+- [x] **`R-01` Decompose `apps/desktop/src/main/library.ts` and unify main-process helpers**
   - Carve along existing section seams into `library-roots-runtime.ts`, `drafts.ts`, `vault-ops.ts`, `document-ops.ts`, `asset-ops.ts`, `settings-store.ts`, `session-store.ts`, and `seed-fixtures.ts`.
   - Consolidate 5 copies of `isPathInside`/`isStrictlyInside`, 6 copies of `isRecord`, 8+ copies of `errorMessage`/`messageOf`, 2 async write queues, and the shared pre-mutation note guard across `renameVaultFolder`/`moveVaultEntry`/`trashVaultFolder`.
   - **Slice 1 landed:** `library.ts` 4,736 → 3,212 LOC; `session-store`, `settings-store`, `library-roots-runtime`, `seed-fixtures`, `path-utils`, `json-utils`; the remaining document/asset/vault seams stay for slice 2.
+  - **Slice 2 landed:** `library.ts` 3,212 → 194 LOC (barrel + `bootstrap` + document-settings wrappers). `drafts.ts` (422), `document-ops.ts` (1,005), `asset-ops.ts` (438), `vault-ops.ts` (1,077) and the shared `library-helpers.ts` (36, owns the `repository` and the three cross-family helpers). All 54 original explicit exports remain reachable; no duplicate export names and no import cycle. Copy audit reads the aggregate sources. Typecheck, boundaries, unit, build, e2e and recovery pass.
 
 - [ ] **`R-02` Split `apps/desktop/src/main/index.ts` `registerIpc()` (~700 LOC) with uniform sender/argument validation**
   - Extract `ipc/{library,document,markdown,settings}.ts` behind a single `handleFromMainWindow()` wrapper enforcing `event.sender.id === mainWindow.webContents.id` and runtime argument guards.
