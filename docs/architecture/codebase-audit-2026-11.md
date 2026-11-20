@@ -360,6 +360,7 @@ However, the audit uncovered **real, reproducible defects** concentrated in six 
   - `actions.ts` (2,572 LOC) → `tabs`, `vault`, `view`, `menus`.
   - **Result:** `actions.ts` 2,586 → 9-line barrel over `actions/{shared,tabs,vault,view,menus}.ts`; all 86 original exports preserved (3 small helpers became shared/cross-module exports). Copy audit reads the five family sources as one text. Typecheck, boundaries, unit, build and the three named UI suites pass.
   - `SettingsDialog.tsx` (1,563 LOC) → extract `PageSettingsPage`, `EditorSettingsPage`, `DataSettingsPage`; collapse ~15 repeated `runImmediate` wrappers in `usePageSettingsController.ts` (1,388 LOC).
+  - **R-08b1 result:** `SettingsDialog.tsx` 1,563 → 504 LOC; the three pages live in `settings/pages/`; all immediate writes go through one `applyImmediate` helper (controller 1,388 → 1,371 LOC, less than the estimate because the repeated wrappers were already thin). Rendered DOM/ARIA/`data-*` for General/Page/Editor/Data is identical before/after after normalizing React Aria ids and temp paths; copy audit reads the four sources as one text. Settings UI suites pass.
   - `Sidebar.tsx` (1,318 LOC) → extract `LibrarySection` and `OutlineSection`; split dialog families out of `Dialogs.tsx` (1,911 LOC).
 
 ---
