@@ -251,3 +251,90 @@ current export keeps its name and behavior.
 - `node --test tests/ui/command-surface.test.mjs`, `tests/ui/library-surface.test.mjs` and
   `tests/ui/ui-batch-a.test.mjs` pass.
 - `actions.ts` loses at least ~1,500 LOC and remains a re-export barrel.
+
+## R-08b1 — Split `SettingsDialog.tsx` and collapse page-settings wrappers
+
+**Goal:** `SettingsDialog.tsx` becomes a thin navigation shell over three extracted pages, and the
+~15 repeated `runImmediate` wrappers in `usePageSettingsController.ts` share one helper. Every
+settings row, DOM attribute, ARIA label, dialog id and persistence behavior stays identical.
+
+**In scope:**
+- Create `settings/pages/PageSettingsPage.tsx`, `EditorSettingsPage.tsx`, `DataSettingsPage.tsx`
+  under `apps/desktop/src/renderer/src/settings/`. Move the JSX and local helpers for each nav
+  target (`page`, `appearance`/`editor`, `data`) into its page module; `SettingsDialog.tsx` keeps
+  only the nav definition, active-page resolution, header/footer and the `<section
+  className="nf-settings-pane">` switch.
+- Keep the existing `NAV_ITEMS` ids and order, `data-page-setup-section`, `data-page-chrome-section`,
+  `data-page-typography-section`, `data-page-density-section`, `data-shortcuts-section`,
+  `data-settings-*`, `aria-label` strings and all option labels byte-identical.
+- In `usePageSettingsController.ts`, replace the repeated `void runImmediate((target) => ...)`
+  wrappers with one local helper (e.g. `applyImmediate(update)`) that calls
+  `runImmediatePageSettingsWrite` with the same target/scope/error handling. Do not change when a
+  write is immediate vs queued, and do not change any toast copy.
+- `PageLayoutSection`, `PageSettingsPreview`, `usePageSettingsController` and the settings store
+  keep their public imports; only consumers inside these files change.
+
+**Out of scope:** settings *behavior*, storage format/schema, `PageSettingsPreview` (R-07 already
+owns it), `Sidebar.tsx`, `Dialogs.tsx` (R-08b2), styles, and the app shell.
+
+**Read:** `apps/desktop/src/renderer/src/shell/SettingsDialog.tsx`,
+`settings/usePageSettingsController.ts`, `settings/PageLayoutSection.tsx`,
+`settings/PageSettingsPreview.tsx`, `state/settings.ts`,
+`tests/ui/{m4e1-settings-platform,ui-settings-advanced,settings-shell-layout,ui-appearance-v3,ui-dialog-frame}.test.mjs`,
+`apps/desktop/test/settings.test.ts`.
+
+**Acceptance:**
+- `npm run typecheck`, `npm run check:boundaries`, `npm run build` pass.
+- `npx vitest run apps/desktop/test` passes.
+- `node --test tests/ui/m4e1-settings-platform.test.mjs`, `ui-settings-advanced.test.mjs`,
+  `settings-shell-layout.test.mjs`, `ui-appearance-v3.test.mjs`, `ui-dialog-frame.test.mjs` pass.
+- `SettingsDialog.tsx` loses at least ~900 LOC and contains no page-body JSX beyond the pane switch.
+- A DOM/aria/data-attribute diff of the rendered settings dialog (before vs after) is empty for
+  each nav target; show the comparison command in the report.
+- `usePageSettingsController.ts` loses at least ~120 LOC and has one `runImmediate` helper.
+
+## R-08b2 — Split `Sidebar.tsx` dialog families and `Dialogs.tsx`
+
+**Goal:** `Sidebar.tsx` owns `LibrarySection` and `OutlineSection`; `Dialogs.tsx` becomes a thin
+dispatcher over dialog-family modules. Dialog ids, `overlay-owner` arbitration and every
+`data-dialog`/`data-testid` selector stay identical.
+
+**In scope:**
+- Extract `LibrarySection` (currently `Sidebar.tsx:481–765`) and `OutlineSection`
+  (`Sidebar.tsx:827–1300`) into `shell/LibrarySection.tsx` and `shell/OutlineSection.tsx`; keep
+  `InlineRenameInput` and shared row helpers in a small `shell/sidebar-parts.ts` module owned by
+  both. `Sidebar.tsx` keeps the frame, activity bar and the two section mounts.
+- Split `Dialogs.tsx` into `shell/dialogs/{library,document,block,editor}.tsx` by family:
+  library/draft (`NewLibraryDialog`, `NewFolderDialog`, `RenameFolderDialog`,
+  `MoveVaultEntryDialog`, `UnusedImagesDialog`), document/trash/restore (`TrashDocumentDialog`,
+  `OverwriteDialog`, `RestoreBackupDialog`, `AutoCloseDialog`), block/reference (`DeleteBlockDialog`,
+  `MoveDialog`, `LinkReferenceDialog`, `RenameDialog`), editor/special-text (`LinkDialog`,
+  `MathDialog`, `ImageAltDialog`). `Dialogs.tsx` keeps the `dialog.kind` switch and all overlay
+  gating.
+- Do not change dialog `kind` strings, `data-dialog` attributes, focus management, initial focus,
+  `dialog-target` helpers or `overlay-owner` calls.
+- Do not change `AGENTS.md`, spec/UX/docs beyond `docs/architecture/codebase-audit-2026-11.md`.
+
+**Out of scope:** R-08b1 settings, `actions.ts` (R-08a), runtime state, styles, save/lock lifecycle.
+
+**Read:** `apps/desktop/src/renderer/src/shell/{Sidebar,Dialogs,dialog-target,overlay-owner}.ts`,
+`actions.ts` barrel, `shell/useDocumentHealth.ts`,
+`tests/ui/{ui-dialog-frame,ui-overlay-command-gate,library-surface,sidebar-system,m3h3-live-health,command-surface}.test.mjs`,
+`apps/desktop/test/{dialogs,overlay-owner}*.test.ts` (if present).
+
+**Acceptance:**
+- `npm run typecheck`, `npm run check:boundaries`, `npm run build` pass.
+- `npx vitest run apps/desktop/test` passes.
+- `node --test tests/ui/ui-dialog-frame.test.mjs`, `ui-overlay-command-gate.test.mjs`,
+  `library-surface.test.mjs`, `sidebar-system.test.mjs`, `m3h3-live-health.test.mjs`,
+  `command-surface.test.mjs` pass.
+- `Sidebar.tsx` loses at least ~700 LOC and `Dialogs.tsx` loses at least ~1,300 LOC.
+- Every dialog kind still opens and closes through the same menu/palette/shortcut path; no new
+  dialog is added and none is removed. Show a `data-dialog` selector inventory before/after.
+
+## Execution note for R-08b1 / R-08b2
+
+Run them as **two separate commits on the same branch**, in this order: b1 then b2. Both are
+UI-heavy: do not run them in parallel worktrees, and do not run `npm run verify` inside a builder.
+The orchestrator runs the full gate once after both are merged. Stop and report rather than
+changing a dialog id, a settings label, a persistence path, or an overlay gating rule.
