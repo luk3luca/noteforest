@@ -25,9 +25,15 @@ import type {
 import type { Node as ProseNode } from '@tiptap/pm/model';
 import { closeHistory, redoDepth, undo, undoDepth } from '@tiptap/pm/history';
 import { EditorState, NodeSelection, TextSelection, type Transaction } from '@tiptap/pm/state';
-import { buildEditorDocument, extractBlockContents, withBody, type PMNode } from '../lib/adapter';
+import {
+  buildBlockNode,
+  buildEditorDocument,
+  extractBlockContents,
+  withBody,
+  type PMNode,
+} from '../lib/adapter';
 import { recordPerf } from '../lib/perf';
-import { ancestorPath, chapterIdOf, visibleBlockIds } from '../lib/tree';
+import { ancestorPath, chapterIdOf, directChildIds, parentIdOf, visibleBlockIds } from '../lib/tree';
 import {
   captureTextHistory,
   createBlockPositionMapper,
@@ -94,7 +100,8 @@ export interface BlockIdAudit {
   missing: string[];
 }
 
-function blockIdAtSelection(editor: Editor): string | null {
+/** Block ID under the editor selection, shared by the projection and the editor UI. */
+export function blockIdAtSelection(editor: Editor): string | null {
   const selection = editor.state.selection;
   if (selection instanceof NodeSelection && selection.node.type.name === 'branchBlock') {
     const id = selection.node.attrs['blockId'];
@@ -116,9 +123,10 @@ interface BlockLocation {
   node: ProseNode;
 }
 
-function locateBlock(editor: Editor, blockId: string): BlockLocation | null {
+/** Locate one branchBlock by canonical ID in any ProseMirror document. */
+function locateBlockNode(doc: ProseNode, blockId: string): BlockLocation | null {
   let found: BlockLocation | null = null;
-  editor.state.doc.descendants((node, position) => {
+  doc.descendants((node, position) => {
     if (found !== null) return false;
     if (node.type.name === 'branchBlock' && node.attrs['blockId'] === blockId) {
       found = { position, node };
@@ -127,6 +135,66 @@ function locateBlock(editor: Editor, blockId: string): BlockLocation | null {
     return true;
   });
   return found;
+}
+
+/**
+ * A branch block's optional children are `[blockBody, calloutLane?, branchChildren?]`.
+ * The fast DOM paths below predate the callout lane and assume `child(1)` is
+ * the direct-child group; report a lane so callers rebuild from canonical.
+ */
+function hasCalloutLane(node: ProseNode): boolean {
+  return node.childCount > 1 && node.child(1)?.type.name === 'calloutLane';
+}
+
+/**
+ * Shift every `depth` attribute in a subtree by `delta`.
+ *
+ * A branchBlock's wrapper nodes, block bodies and descendants all carry a
+ * `depth` attribute that the canvas reads for indentation. A fast structural
+ * move that changes a node's depth must shift the whole subtree, or the moved
+ * children render at their old indentation until the next full rebuild.
+ */
+function rebaseDepth(node: ProseNode, delta: number): ProseNode {
+  if (delta === 0) return node;
+  const children: ProseNode[] = [];
+  let changed = false;
+  node.forEach((child) => {
+    const next = rebaseDepth(child, delta);
+    if (next !== child) changed = true;
+    children.push(next);
+  });
+  const depth = node.attrs['depth'];
+  const hasDepth = typeof depth === 'number';
+  if (!changed && !hasDepth) return node;
+  return node.type.create(
+    hasDepth ? { ...node.attrs, depth: depth + delta } : node.attrs,
+    changed ? children : node.content,
+    node.marks,
+  );
+}
+
+/** Re-level one moved branchBlock; exported so the depth rebase is unit-tested. */
+export function withBlockLevel(node: ProseNode, topLevel: boolean, depth: number): ProseNode {
+  const previous = typeof node.attrs['depth'] === 'number' ? node.attrs['depth'] : depth;
+  const delta = depth - previous;
+  const children: ProseNode[] = [];
+  node.forEach((child, _offset, index) => {
+    const shifted = delta === 0 ? child : rebaseDepth(child, delta);
+    children.push(
+      index === 0
+        ? shifted.type.create(
+            { ...shifted.attrs, topLevel, depth },
+            shifted.content,
+            shifted.marks,
+          )
+        : shifted,
+    );
+  });
+  return node.type.create(
+    { ...node.attrs, topLevel, depth },
+    children.length === 0 ? node.content : children,
+    node.marks,
+  );
 }
 
 function isHistoryState(value: unknown): value is {
@@ -411,7 +479,7 @@ export class EditorProjection {
     let offset = 0;
     let nodeSelected = false;
     if (editor !== null) {
-      const located = locateBlock(editor, blockId);
+      const located = locateBlockNode(editor.state.doc, blockId);
       if (located !== null) {
         const selection = editor.state.selection;
         if (
@@ -460,7 +528,7 @@ export class EditorProjection {
   private restoreFocus(blockId: string, context: FocusContext): void {
     const editor = this.editor;
     if (editor === null) return;
-    const located = locateBlock(editor, blockId);
+    const located = locateBlockNode(editor.state.doc, blockId);
     if (located === null) return;
     if (context.nodeSelected) {
       editor.chain().focus().setNodeSelection(located.position).scrollIntoView().run();
@@ -637,5 +705,371 @@ export class EditorProjection {
       if (scroll) chain.scrollIntoView();
       chain.run();
     }
+  }
+
+  /** Insert one new branch block without rebuilding the whole editor. */
+  insertCreatedBlock(blockId: string): boolean {
+    const editor = this.editor;
+    if (editor === null) return false;
+    const document = this.host.document();
+    const parent = parentIdOf(document, blockId);
+    const depth = parent === null ? 0 : ancestorPath(document, parent).length;
+    const json = buildBlockNode(
+      document,
+      blockId,
+      depth,
+      this.host.collapsed(),
+      undefined,
+      undefined,
+      undefined,
+      this.host.assetAvailability?.(),
+      undefined,
+      this.host.anchorIndex?.(),
+    );
+    if (json === null) return false;
+    let node: ProseNode;
+    try {
+      node = editor.schema.nodeFromJSON(json);
+    } catch {
+      return false;
+    }
+    const transaction = editor.state.tr;
+    if (parent === null) {
+      const chapter = document.chapters.find((candidate) =>
+        candidate.topLevelBlockIds.includes(blockId),
+      );
+      if (chapter === undefined) return false;
+      let chapterPosition: number | null = null;
+      let chapterNode: ProseNode | null = null;
+      editor.state.doc.descendants((candidate, position) => {
+        if (candidate.type.name === 'chapter' && candidate.attrs['chapterId'] === chapter.id) {
+          chapterPosition = position;
+          chapterNode = candidate;
+          return false;
+        }
+        return true;
+      });
+      if (chapterPosition === null || chapterNode === null) return false;
+      const index = chapter.topLevelBlockIds.indexOf(blockId);
+      let offset = 0;
+      (chapterNode as ProseNode).forEach(
+        (child: ProseNode, _offset: number, childIndex: number) => {
+          if (childIndex < index) offset += child.nodeSize;
+        },
+      );
+      transaction.insert((chapterPosition as number) + 1 + offset, node);
+    } else {
+      let parentPosition: number | null = null;
+      let parentNode: ProseNode | null = null;
+      editor.state.doc.descendants((candidate, position) => {
+        if (candidate.type.name === 'branchBlock' && candidate.attrs['blockId'] === parent) {
+          parentPosition = position;
+          parentNode = candidate;
+          return false;
+        }
+        return true;
+      });
+      if (parentPosition === null || parentNode === null) return false;
+      const blockNode = parentNode as ProseNode;
+      const body = blockNode.firstChild;
+      if (body === null) return false;
+      // A callout lane sits between the body and branchChildren; the targeted
+      // insertion below assumes `child(1)` is the direct-child group. Rebuild
+      // from canonical instead of inserting at the wrong child index.
+      if (hasCalloutLane(blockNode)) return false;
+      const children = directChildIds(document, parent);
+      const index = children.indexOf(blockId);
+      const branchChildren = blockNode.childCount > 1 ? blockNode.child(1) : null;
+      const parentDepth = depth - 1;
+      if (branchChildren !== null) {
+        const branchPosition = (parentPosition as number) + 1 + body.nodeSize;
+        let offset = 0;
+        branchChildren.forEach((child: ProseNode, _offset: number, childIndex: number) => {
+          if (childIndex < index) offset += child.nodeSize;
+        });
+        transaction.insert(branchPosition + 1 + offset, node);
+      } else {
+        const wrapper = editor.schema.nodes['branchChildren']?.create(
+          { parentId: parent, depth: parentDepth },
+          node,
+        );
+        if (wrapper === undefined) return false;
+        transaction.insert((parentPosition as number) + 1 + body.nodeSize, wrapper);
+      }
+      transaction.setNodeMarkup((parentPosition as number) + 1, undefined, {
+        ...body.attrs,
+        childCount: children.length,
+      });
+    }
+    transaction.setMeta('addToHistory', false);
+    transaction.setMeta('preventUpdate', true);
+    editor.view.dispatch(transaction);
+    this.focusBlock(blockId);
+    return true;
+  }
+
+  /** Move one existing branchBlock node to its new parent without rebuilding. */
+  moveBlockNodeToNewParent(blockId: string, oldParentId: string | null): boolean {
+    const editor = this.editor;
+    if (editor === null) return false;
+    const document = this.host.document();
+    const source = locateBlockNode(editor.state.doc, blockId);
+    if (source === null) return false;
+    const newParentId = parentIdOf(document, blockId);
+    if (oldParentId !== null) {
+      const oldParent = locateBlockNode(editor.state.doc, oldParentId);
+      if (oldParent !== null && hasCalloutLane(oldParent.node)) return false;
+    }
+    if (newParentId !== null) {
+      const newParent = locateBlockNode(editor.state.doc, newParentId);
+      if (newParent !== null && hasCalloutLane(newParent.node)) return false;
+    }
+    const transaction = editor.state.tr;
+    transaction.delete(source.position, source.position + source.node.nodeSize);
+
+    if (oldParentId !== null) {
+      const oldParent = locateBlockNode(transaction.doc, oldParentId);
+      if (oldParent !== null) {
+        const body = oldParent.node.firstChild;
+        const wrapper = oldParent.node.childCount > 1 ? oldParent.node.child(1) : null;
+        if (body !== null && wrapper !== null) {
+          if (wrapper.childCount === 0) {
+            transaction.delete(
+              oldParent.position + 1 + body.nodeSize,
+              oldParent.position + 1 + body.nodeSize + wrapper.nodeSize,
+            );
+            // The wrapper is gone: the body's cached child count must not keep
+            // the removed child's port visible.
+            transaction.setNodeMarkup(oldParent.position + 1, undefined, {
+              ...body.attrs,
+              childCount: 0,
+            });
+          } else {
+            transaction.setNodeMarkup(oldParent.position + 1, undefined, {
+              ...body.attrs,
+              childCount: wrapper.childCount,
+            });
+          }
+        }
+      }
+    }
+
+    const parentId = parentIdOf(document, blockId);
+    const movedNode = withBlockLevel(
+      source.node,
+      parentId === null,
+      parentId === null ? 0 : ancestorPath(document, parentId).length,
+    );
+    if (parentId === null) {
+      const chapter = document.chapters.find((candidate) =>
+        candidate.topLevelBlockIds.includes(blockId),
+      );
+      if (chapter === undefined) return false;
+      let chapterPosition: number | null = null;
+      let chapterNode: ProseNode | null = null;
+      transaction.doc.descendants((node, position) => {
+        if (node.type.name === 'chapter' && node.attrs['chapterId'] === chapter.id) {
+          chapterPosition = position;
+          chapterNode = node;
+          return false;
+        }
+        return true;
+      });
+      if (chapterPosition === null || chapterNode === null) return false;
+      const index = chapter.topLevelBlockIds.indexOf(blockId);
+      let offset = 0;
+      (chapterNode as ProseNode).forEach(
+        (child: ProseNode, _offset: number, childIndex: number) => {
+          if (childIndex < index) offset += child.nodeSize;
+        },
+      );
+      transaction.insert((chapterPosition as number) + 1 + offset, movedNode);
+    } else {
+      const parent = locateBlockNode(transaction.doc, parentId);
+      if (parent === null) return false;
+      const body = parent.node.firstChild;
+      if (body === null) return false;
+      const children = directChildIds(document, parentId);
+      const index = children.indexOf(blockId);
+      const wrapper = parent.node.childCount > 1 ? parent.node.child(1) : null;
+      if (wrapper !== null) {
+        let offset = 0;
+        wrapper.forEach((child: ProseNode, _offset: number, childIndex: number) => {
+          if (childIndex < index) offset += child.nodeSize;
+        });
+        const wrapperPosition = parent.position + 1 + body.nodeSize;
+        transaction.insert(wrapperPosition + 1 + offset, movedNode);
+      } else {
+        const newWrapper = editor.schema.nodes['branchChildren']?.create(
+          { parentId, depth: ancestorPath(document, parentId).length - 1 },
+          movedNode,
+        );
+        if (newWrapper === undefined) return false;
+        transaction.insert(parent.position + 1 + body.nodeSize, newWrapper);
+      }
+      transaction.setNodeMarkup(parent.position + 1, undefined, {
+        ...body.attrs,
+        childCount: children.length,
+      });
+    }
+    transaction.setMeta('addToHistory', false);
+    transaction.setMeta('preventUpdate', true);
+    editor.view.dispatch(transaction);
+    this.focusBlock(blockId);
+    return true;
+  }
+
+  /** Reorder siblings by moving the existing ProseMirror node (no rebuild). */
+  moveBlockNodeInEditor(blockId: string, targetId: string, after: boolean): boolean {
+    const editor = this.editor;
+    if (editor === null) return false;
+    const source = locateBlockNode(editor.state.doc, blockId);
+    if (source === null) return false;
+    // Callout rows live in their own lane, not in `branchChildren`; a sibling
+    // reorder across the lane boundary must rebuild from canonical.
+    if (source.node.attrs['callout'] === true) return false;
+    const transaction = editor.state.tr;
+    transaction.delete(source.position, source.position + source.node.nodeSize);
+    const target = locateBlockNode(transaction.doc, targetId);
+    if (target === null) return false;
+    if (target.node.attrs['callout'] === true) return false;
+    const insertAt = after ? target.position + target.node.nodeSize : target.position;
+    transaction.insert(insertAt, source.node);
+    transaction.setMeta('addToHistory', false);
+    transaction.setMeta('preventUpdate', true);
+    editor.view.dispatch(transaction);
+    this.focusBlock(blockId);
+    return true;
+  }
+
+  /**
+   * Remove one branchBlock node from the editor buffer without a rebuild. With
+   * `promote`, the removed block's direct children are re-inserted into its old
+   * parent; with `delete-subtree` the whole subtree is removed.
+   */
+  removeBlockNodeInEditor(
+    blockId: string,
+    oldParentId: string | null,
+    mode: 'promote' | 'delete-subtree',
+  ): boolean {
+    const editor = this.editor;
+    if (editor === null) return false;
+    const document = this.host.document();
+    const source = locateBlockNode(editor.state.doc, blockId);
+    if (source === null) return false;
+    const sourceNode = source.node;
+    if (mode === 'promote' && hasCalloutLane(sourceNode)) return false;
+    if (oldParentId !== null) {
+      const oldParent = locateBlockNode(editor.state.doc, oldParentId);
+      if (oldParent !== null && hasCalloutLane(oldParent.node)) return false;
+    }
+    const childWrapper = sourceNode.childCount > 1 ? sourceNode.child(1) : null;
+    const promoted: ProseNode[] = [];
+    if (mode === 'promote' && childWrapper !== null) {
+      childWrapper.forEach((child: ProseNode) => promoted.push(child));
+    }
+    const sourceDepth =
+      typeof sourceNode.attrs['depth'] === 'number' ? sourceNode.attrs['depth'] : 0;
+    const transaction = editor.state.tr;
+    transaction.delete(source.position, source.position + sourceNode.nodeSize);
+
+    if (oldParentId !== null) {
+      const oldParent = locateBlockNode(transaction.doc, oldParentId);
+      if (oldParent !== null) {
+        const body = oldParent.node.firstChild;
+        const wrapper = oldParent.node.childCount > 1 ? oldParent.node.child(1) : null;
+        if (body !== null && wrapper !== null) {
+          if (wrapper.childCount === 0) {
+            transaction.delete(
+              oldParent.position + 1 + body.nodeSize,
+              oldParent.position + 1 + body.nodeSize + wrapper.nodeSize,
+            );
+            // The wrapper is gone: the body's cached child count must not keep
+            // the removed child's port visible.
+            transaction.setNodeMarkup(oldParent.position + 1, undefined, {
+              ...body.attrs,
+              childCount: 0,
+            });
+          } else {
+            transaction.setNodeMarkup(oldParent.position + 1, undefined, {
+              ...body.attrs,
+              childCount: wrapper.childCount,
+            });
+          }
+        }
+      }
+    }
+
+    if (promoted.length > 0) {
+      if (oldParentId === null) {
+        const firstChildId = promoted[0]?.attrs['blockId'];
+        const chapter = document.chapters.find((candidate) =>
+          candidate.topLevelBlockIds.includes(String(firstChildId)),
+        );
+        if (chapter === undefined) return false;
+        let chapterPosition: number | null = null;
+        let chapterNode: ProseNode | null = null;
+        transaction.doc.descendants((node, position) => {
+          if (node.type.name === 'chapter' && node.attrs['chapterId'] === chapter.id) {
+            chapterPosition = position;
+            chapterNode = node;
+            return false;
+          }
+          return true;
+        });
+        if (chapterPosition === null || chapterNode === null) return false;
+        const index = chapter.topLevelBlockIds.indexOf(String(firstChildId));
+        let offset = 0;
+        (chapterNode as ProseNode).forEach(
+          (child: ProseNode, _offset: number, childIndex: number) => {
+            if (childIndex < index) offset += child.nodeSize;
+          },
+        );
+        let insertAt = (chapterPosition as number) + 1 + offset;
+        for (const child of promoted) {
+          const upgraded = withBlockLevel(child, true, 0);
+          transaction.insert(insertAt, upgraded);
+          insertAt += upgraded.nodeSize;
+        }
+      } else {
+        const parent = locateBlockNode(transaction.doc, oldParentId);
+        if (parent === null) return false;
+        const body = parent.node.firstChild;
+        if (body === null) return false;
+        const wrapper = parent.node.childCount > 1 ? parent.node.child(1) : null;
+        const firstChildId = String(promoted[0]?.attrs['blockId']);
+        const children = directChildIds(document, oldParentId);
+        const index = children.indexOf(firstChildId);
+        if (wrapper !== null) {
+          let offset = 0;
+          wrapper.forEach((child: ProseNode, _offset: number, childIndex: number) => {
+            if (childIndex < index) offset += child.nodeSize;
+          });
+          let insertAt = parent.position + 1 + body.nodeSize + 1 + offset;
+          for (const child of promoted) {
+            const kept = withBlockLevel(child, false, sourceDepth);
+            transaction.insert(insertAt, kept);
+            insertAt += kept.nodeSize;
+          }
+        } else {
+          const nodes = promoted.map((child) => withBlockLevel(child, false, sourceDepth));
+          const newWrapper = editor.schema.nodes['branchChildren']?.create(
+            { parentId: oldParentId, depth: Math.max(0, sourceDepth - 1) },
+            nodes,
+          );
+          if (newWrapper === undefined) return false;
+          transaction.insert(parent.position + 1 + body.nodeSize, newWrapper);
+        }
+        transaction.setNodeMarkup(parent.position + 1, undefined, {
+          ...body.attrs,
+          childCount: children.length,
+        });
+      }
+    }
+
+    transaction.setMeta('addToHistory', false);
+    transaction.setMeta('preventUpdate', true);
+    editor.view.dispatch(transaction);
+    return true;
   }
 }
