@@ -8,7 +8,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useShell } from '../state/shell';
-import { registerRuntime, useRuntime } from '../state/registry';
+import { getRuntime, registerRuntime, useRuntime } from '../state/registry';
 import {
   activeRuntime,
   chooseLibraryParent,
@@ -54,6 +54,7 @@ import { Frame } from './DialogFrame';
 import { HealthRepairDialog } from './HealthRepairDialog';
 import { SettingsDialog } from './SettingsDialog';
 import { TableSizeDialog } from './TableSizeDialog';
+import { resolveDialogRuntime } from './dialog-target';
 
 function NewLibraryDialog({ onClose }: { onClose: () => void }): JSX.Element {
   const [name, setName] = useState('NoteForest');
@@ -689,6 +690,19 @@ function MoveVaultEntryDialog({
 
 
 
+/**
+ * A dialog whose target disappeared (tab closed, runtime removed) closes
+ * itself in an effect instead of rendering `null`: a silent null keeps
+ * `useShell.dialog` set and therefore keeps every global shortcut and native
+ * menu command blocked behind an invisible modal.
+ */
+function AutoCloseDialog({ onClose }: { onClose: () => void }): null {
+  useEffect(() => {
+    onClose();
+  }, [onClose]);
+  return null;
+}
+
 export function Dialogs(): JSX.Element | null {
   const dialog = useShell((state) => state.dialog);
   const close = useShell((state) => state.closeDialog);
@@ -830,18 +844,66 @@ export function Dialogs(): JSX.Element | null {
       </Frame>
     );
   }
-  if (dialog.kind === 'health-issue') {
-    if (runtime === null) return null;
+  // The dialog reads the live store, so a target that disappeared (the tab was
+  // closed behind it) is detected here. A dialog that cannot render its target
+  // must close itself: returning null would keep `useShell.dialog` set and
+  // deadlock every global shortcut and native menu command.
+  const resolution = resolveDialogRuntime(dialog, runtime, getRuntime);
+  if (resolution.status === 'missing') {
+    return <AutoCloseDialog onClose={close} />;
+  }
+  const target = resolution.runtime;
+
+  if (dialog.kind === 'close-tab') {
+    // Not tied to the active document: closing a dirty note tab from a
+    // Markdown or recovery tab must still work.
+    const tab = useShell.getState().tabs.find((item) => item.packagePath === dialog.packagePath);
     return (
-      <HealthRepairDialog runtime={runtime} rowId={dialog.rowId} onClose={close} />
+      <Frame
+        title="Close tab?"
+        description="This tab has unsaved changes."
+        focusSecondary
+        actions={
+          <>
+            <Button className="nf-button" data-dialog-secondary="true" onPress={close}>Cancel</Button>
+            <Button
+              className="nf-button nf-button-danger"
+              onPress={() => {
+                close();
+                void closeTab(dialog.packagePath, { force: true, save: false });
+              }}
+            >
+              Don’t Save
+            </Button>
+            <Button
+              className="nf-button nf-button-primary"
+              onPress={() => {
+                close();
+                void closeTab(dialog.packagePath, { force: true, save: true });
+              }}
+            >
+              Save
+            </Button>
+          </>
+        }
+      >
+        <p className="nf-dialog-text">{tab?.title ?? 'This note'}</p>
+      </Frame>
+    );
+  }
+
+  if (dialog.kind === 'health-issue') {
+    if (target === null) return <AutoCloseDialog onClose={close} />;
+    return (
+      <HealthRepairDialog runtime={target} rowId={dialog.rowId} onClose={close} />
     );
   }
 
   if (dialog.kind === 'unused-images') {
-    if (runtime === null) return null;
+    if (target === null) return <AutoCloseDialog onClose={close} />;
     return (
       <UnusedImagesDialog
-        runtime={runtime}
+        runtime={target}
         packagePath={dialog.packagePath}
         assetIds={dialog.assetIds}
         onClose={close}
@@ -849,7 +911,57 @@ export function Dialogs(): JSX.Element | null {
     );
   }
 
-  if (runtime === null) {
+  if (dialog.kind === 'reload-from-disk') {
+    // Pinned to its own package: it may be a background note tab while another
+    // tab owns the screen.
+    if (target === null) return <AutoCloseDialog onClose={close} />;
+    return (
+      <Frame
+        title="Reload from disk?"
+        description="Unsaved changes in this window are discarded. The file on disk is not changed."
+        focusSecondary
+        actions={
+          <>
+            <Button className="nf-button" data-dialog-secondary="true" onPress={close}>Cancel</Button>
+            <Button
+              className="nf-button nf-button-danger"
+              onPress={() => {
+                close();
+                void target.reloadFromDisk().then((outcome) => {
+                  if (!outcome.ok) {
+                    errorToast(outcome.message ?? 'Couldn’t reload the note.', outcome.details);
+                  }
+                });
+              }}
+            >
+              Reload from disk
+            </Button>
+          </>
+        }
+      >
+        <p className="nf-dialog-text">“{target.document.title}”</p>
+        <Details value={target.packagePath} />
+      </Frame>
+    );
+  }
+
+  if (dialog.kind === 'overwrite-external') {
+    if (target === null) return <AutoCloseDialog onClose={close} />;
+    return <OverwriteDialog runtime={target} onClose={close} />;
+  }
+
+  if (dialog.kind === 'restore-backup') {
+    if (target === null) return <AutoCloseDialog onClose={close} />;
+    return (
+      <RestoreBackupDialog
+        runtime={target}
+        packagePath={dialog.packagePath}
+        onClose={close}
+      />
+    );
+  }
+
+  if (target === null) {
     return (
       <Frame
         title="No note open"
@@ -860,12 +972,12 @@ export function Dialogs(): JSX.Element | null {
     );
   }
 
-  const document = runtime.document;
+  const document = target.document;
 
   if (dialog.kind === 'move') {
     return (
       <MoveDialog
-        runtime={runtime}
+        runtime={target}
         blockId={dialog.blockId}
         onClose={close}
       />
@@ -873,13 +985,13 @@ export function Dialogs(): JSX.Element | null {
   }
 
   if (dialog.kind === 'delete-block') {
-    return <DeleteBlockDialog runtime={runtime} blockId={dialog.blockId} onClose={close} />;
+    return <DeleteBlockDialog runtime={target} blockId={dialog.blockId} onClose={close} />;
   }
 
   if (dialog.kind === 'link-reference') {
     return (
       <LinkReferenceDialog
-        runtime={runtime}
+        runtime={target}
         sourceBlockId={dialog.blockId}
         sourceAnchorId={dialog.anchorId}
         onClose={close}
@@ -890,7 +1002,7 @@ export function Dialogs(): JSX.Element | null {
   if (dialog.kind === 'image-alt') {
     return (
       <ImageAltDialog
-        runtime={runtime}
+        runtime={target}
         blockId={dialog.blockId}
         path={dialog.path}
         alt={dialog.alt}
@@ -911,7 +1023,7 @@ export function Dialogs(): JSX.Element | null {
               className="nf-button nf-button-primary"
               onPress={() => {
                 close();
-                report(runtime.deleteBranch(dialog.blockId));
+                report(target.deleteBranch(dialog.blockId));
               }}
             >
               Detach from parent
@@ -952,7 +1064,7 @@ export function Dialogs(): JSX.Element | null {
         onClose={close}
         onSave={(value) => {
           report(
-            runtime.applyStructural({
+            target.applyStructural({
               type: 'block.rename',
               blockId: dialog.blockId,
               label: value.trim().length === 0 ? null : value.trim(),
@@ -975,97 +1087,9 @@ export function Dialogs(): JSX.Element | null {
     return <TableSizeDialog onClose={close} />;
   }
 
-  if (dialog.kind === 'close-tab') {
-    const target = useShell.getState().tabs.find((tab) => tab.packagePath === dialog.packagePath);
-    return (
-      <Frame
-        title="Close tab?"
-        description="This tab has unsaved changes."
-        focusSecondary
-        actions={
-          <>
-            <Button className="nf-button" data-dialog-secondary="true" onPress={close}>Cancel</Button>
-            <Button
-              className="nf-button nf-button-danger"
-              onPress={() => {
-                close();
-                void closeTab(dialog.packagePath, { force: true, save: false });
-              }}
-            >
-              Don’t Save
-            </Button>
-            <Button
-              className="nf-button nf-button-primary"
-              onPress={() => {
-                close();
-                void closeTab(dialog.packagePath, { force: true, save: true });
-              }}
-            >
-              Save
-            </Button>
-          </>
-        }
-      >
-        <p className="nf-dialog-text">{target?.title ?? 'This note'}</p>
-      </Frame>
-    );
-  }
-
-  if (dialog.kind === 'reload-from-disk') {
-    if (runtime.packagePath !== dialog.packagePath) {
-      return null;
-    }
-    return (
-      <Frame
-        title="Reload from disk?"
-        description="Unsaved changes in this window are discarded. The file on disk is not changed."
-        focusSecondary
-        actions={
-          <>
-            <Button className="nf-button" data-dialog-secondary="true" onPress={close}>Cancel</Button>
-            <Button
-              className="nf-button nf-button-danger"
-              onPress={() => {
-                close();
-                void runtime.reloadFromDisk().then((outcome) => {
-                  if (!outcome.ok) {
-                    errorToast(outcome.message ?? 'Couldn’t reload the note.', outcome.details);
-                  }
-                });
-              }}
-            >
-              Reload from disk
-            </Button>
-          </>
-        }
-      >
-        <p className="nf-dialog-text">“{document.title}”</p>
-        <Details value={runtime.packagePath} />
-      </Frame>
-    );
-  }
-
-  if (dialog.kind === 'overwrite-external') {
-    if (runtime.packagePath !== dialog.packagePath) {
-      return null;
-    }
-    return <OverwriteDialog runtime={runtime} onClose={close} />;
-  }
-
-  if (dialog.kind === 'restore-backup') {
-    if (runtime.packagePath !== dialog.packagePath) {
-      return null;
-    }
-    return (
-      <RestoreBackupDialog
-        runtime={runtime}
-        packagePath={dialog.packagePath}
-        onClose={close}
-      />
-    );
-  }
-
-  return null;
+  // Unreachable for a known kind; a dialog must never keep the store open with
+  // no surface, so it closes itself instead of returning a silent null.
+  return <AutoCloseDialog onClose={close} />;
 }
 
 function OverwriteDialog({

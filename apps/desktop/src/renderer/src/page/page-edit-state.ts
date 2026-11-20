@@ -67,6 +67,12 @@ export interface PageEditHandle {
    * must stay open with the typed content.
    */
   commit: (reason: PageEditCommitReason) => Promise<boolean>;
+  /**
+   * True while the overlay owns typed text that is not in the canonical
+   * document yet. Close/quit ask before discarding it even when the note has no
+   * other unsaved change.
+   */
+  hasUncommittedText?: () => boolean;
 }
 
 const handles = new Map<string, PageEditHandle>();
@@ -85,6 +91,14 @@ export function registerPageEdit(
 /** Block currently edited in Page Edit, or null. */
 export function pageEditBlockId(packagePath: string): string | null {
   return handles.get(packagePath)?.blockId ?? null;
+}
+
+/**
+ * True when the active Page Edit overlay for this document has typed text that
+ * has not been committed. No overlay (or an untouched one) is false.
+ */
+export function pageEditHasUncommittedText(packagePath: string): boolean {
+  return handles.get(packagePath)?.hasUncommittedText?.() ?? false;
 }
 
 /**

@@ -751,6 +751,56 @@ interface RenameTarget {
   value: string;
 }
 
+/** Shared inline rename state, threaded through the outline tree rows. */
+interface RenameControls {
+  renaming: RenameTarget | null;
+  setRenaming: (target: RenameTarget | null) => void;
+  commitRename: () => void;
+}
+
+/**
+ * The one inline rename field, used by chapters and blocks. Enter commits,
+ * Escape cancels, blur commits (the long-standing outline behavior); clicks
+ * inside the field never re-trigger the row's rename/double-click handlers.
+ */
+function InlineRenameInput({
+  value,
+  ariaLabel,
+  onChange,
+  onCommit,
+  onCancel,
+}: {
+  value: string;
+  ariaLabel: string;
+  onChange: (value: string) => void;
+  onCommit: () => void;
+  onCancel: () => void;
+}): JSX.Element {
+  return (
+    <input
+      className="nf-tree-rename"
+      autoFocus
+      value={value}
+      aria-label={ariaLabel}
+      data-tree-rename={ariaLabel}
+      onClick={(event) => event.stopPropagation()}
+      onDoubleClick={(event) => event.stopPropagation()}
+      onChange={(event) => onChange(event.target.value)}
+      onBlur={onCommit}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          onCommit();
+        }
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          onCancel();
+        }
+      }}
+    />
+  );
+}
+
 interface AnchorRowInfo {
   anchorId: string;
   quote: string;
@@ -802,11 +852,13 @@ function BlockTreeItem({
   runtime,
   node,
   onRename,
+  rename,
   anchor,
 }: {
   runtime: DocumentRuntime;
   node: BlockNode;
   onRename: (target: RenameTarget) => void;
+  rename: RenameControls;
   anchor?: AnchorRowInfo;
 }): JSX.Element {
   const block = runtime.document.blocks[node.id];
@@ -877,9 +929,21 @@ function BlockTreeItem({
                 <span className="nf-tree-anchor-quote">“{anchor.quote || 'anchor'}”</span>
               </span>
             )}
-            <span className="nf-tree-label" title={title}>
-              {title}
-            </span>
+            {rename.renaming?.kind === 'block' && rename.renaming.id === node.id ? (
+              <InlineRenameInput
+                value={rename.renaming.value}
+                ariaLabel={anchor === undefined ? 'Block label' : 'Anchored block label'}
+                onChange={(value) =>
+                  rename.setRenaming({ kind: 'block', id: node.id, value })
+                }
+                onCommit={rename.commitRename}
+                onCancel={() => rename.setRenaming(null)}
+              />
+            ) : (
+              <span className="nf-tree-label" title={title}>
+                {title}
+              </span>
+            )}
             {anchor !== undefined && anchor.count > 1 ? (
               <span
                 className="nf-tree-count nf-tree-anchor-branches"
@@ -962,6 +1026,7 @@ function BlockTreeItem({
             runtime={runtime}
             node={child}
             onRename={onRename}
+            rename={rename}
             anchor={{
               anchorId: group.anchorId,
               quote: group.quote,
@@ -975,7 +1040,13 @@ function BlockTreeItem({
         )),
       )}
       {directChildren.map((child) => (
-        <BlockTreeItem key={child.id} runtime={runtime} node={child} onRename={onRename} />
+        <BlockTreeItem
+          key={child.id}
+          runtime={runtime}
+          node={child}
+          onRename={onRename}
+          rename={rename}
+        />
       ))}
     </TreeItem>
   );
@@ -1101,6 +1172,10 @@ function TopicSection(): JSX.Element {
     setRenaming(null);
   };
 
+  // One rename channel for both row kinds: the chapter row and every block row
+  // render the same inline field when their target is current.
+  const rename: RenameControls = { renaming, setRenaming, commitRename };
+
   return (
     <section className="nf-sidebar-section nf-topics-section" aria-label="Outline">
       <div className="nf-section-head">
@@ -1165,23 +1240,14 @@ function TopicSection(): JSX.Element {
                     )}
                     <BookOpen size={13} strokeWidth={1.5} className="nf-tree-icon" aria-hidden="true" />
                     {renaming?.kind === 'chapter' && renaming.id === chapter.id ? (
-                      <input
-                        className="nf-tree-rename"
-                        autoFocus
+                      <InlineRenameInput
                         value={renaming.value}
-                        aria-label="Chapter title"
-                        onChange={(event) => setRenaming({ ...renaming, value: event.target.value })}
-                        onBlur={commitRename}
-                        onKeyDown={(event) => {
-                          if (event.key === 'Enter') {
-                            event.preventDefault();
-                            commitRename();
-                          }
-                          if (event.key === 'Escape') {
-                            event.preventDefault();
-                            setRenaming(null);
-                          }
-                        }}
+                        ariaLabel="Chapter title"
+                        onChange={(value) =>
+                          setRenaming({ kind: 'chapter', id: chapter.id, value })
+                        }
+                        onCommit={commitRename}
+                        onCancel={() => setRenaming(null)}
                       />
                     ) : (
                       <span className="nf-tree-label">{chapter.title}</span>
@@ -1191,7 +1257,13 @@ function TopicSection(): JSX.Element {
                 )}
               </TreeItemContent>
               {chapter.blocks.map((block) => (
-                <BlockTreeItem key={block.id} runtime={runtime} node={block} onRename={beginRename} />
+                <BlockTreeItem
+                  key={block.id}
+                  runtime={runtime}
+                  node={block}
+                  onRename={beginRename}
+                  rename={rename}
+                />
               ))}
             </TreeItem>
           ))}

@@ -42,7 +42,9 @@ import { commitPageEdit } from './page/page-edit-state';
 import { createExportSnapshot } from './export-snapshot';
 import { useAppearanceSync } from './shell/useAppearanceSync';
 import { withDetailsOptions } from './lib/toast-details';
-import { createTestSurface, currentFlushMode } from './test-surface';
+
+/** Forced quit-flush behavior the dev/E2E test bridge may request. */
+type TestFlushMode = 'normal' | 'error' | 'hang';
 
 /**
  * Batch V toast icons: the app's outline language at 16 px / 1.5 stroke,
@@ -118,6 +120,15 @@ export function App(): JSX.Element {
   const libraryFollowReady = useRef(false);
   // One writer for `data-theme`, the accent roles, and the shell fonts.
   const resolvedTheme = useAppearanceSync();
+  /**
+   * Dev and E2E builds install the test bridge; a normal production launch does
+   * not. The preload flag is the only production-build signal: UI suites run the
+   * built app with `NOTEFOREST_E2E=1`, while `import.meta.env.DEV` covers
+   * `npm run dev`.
+   */
+  const testMode = import.meta.env.DEV || window.__noteforestTestMode === true;
+  /** Set once the test bridge loads; the quit-flush hook reads it live. */
+  const testFlushMode = useRef<(() => TestFlushMode) | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -288,7 +299,7 @@ export function App(): JSX.Element {
   useEffect(() => {
     const offMenu = window.noteforest.onMenu((command) => runAppCommand(command, 'menu'));
     const offFlush = window.noteforest.onRequestFlush(async () => {
-      const mode = currentFlushMode();
+      const mode = testFlushMode.current?.() ?? 'normal';
       if (mode === 'hang') {
         return new Promise<FlushResult>(() => undefined);
       }
@@ -340,7 +351,14 @@ export function App(): JSX.Element {
             : null
           : `${runtime.packagePath}/document.json`,
     });
-  }, [dirty, runtime?.title, runtime?.packagePath, activeTabInfo?.title]);
+  }, [
+    dirty,
+    runtime?.title,
+    runtime?.packagePath,
+    activeTabInfo?.title,
+    activeTabInfo?.kind,
+    activeTabInfo?.packagePath,
+  ]);
 
   useEffect(() => {
     if (!ready) return undefined;
@@ -364,12 +382,25 @@ export function App(): JSX.Element {
     };
   }, [ready]);
 
+  // The test bridge (state/commands/print probes) is a dev/E2E-only module:
+  // importing it lazily keeps `@noteforest/pdf`, the print compositor, print
+  // CSS, and every test hook out of the production main-window bundle.
   useEffect(() => {
-    window.__noteforestTest = createTestSurface();
+    if (!testMode) return undefined;
+    let cancelled = false;
+    let dispose: (() => void) | null = null;
+    void import('./test-surface').then((surface) => {
+      if (cancelled) return;
+      testFlushMode.current = surface.currentFlushMode;
+      dispose = surface.installTestSurface();
+    });
     return () => {
+      cancelled = true;
+      dispose?.();
+      testFlushMode.current = null;
       delete window.__noteforestTest;
     };
-  }, []);
+  }, [testMode]);
 
   return (
     <div className="nf-app">

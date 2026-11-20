@@ -265,3 +265,11 @@ const api: NoteForestApi = {
 };
 
 contextBridge.exposeInMainWorld('noteforest', api);
+
+// Explicit dev/E2E flag for renderer test hooks. A normal production launch is
+// false, so the renderer never imports its test bridge (state/commands/print
+// probes) and the main window ships no test-only code path.
+contextBridge.exposeInMainWorld(
+  '__noteforestTestMode',
+  process.env['NOTEFOREST_E2E'] === '1',
+);
