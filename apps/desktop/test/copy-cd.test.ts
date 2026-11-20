@@ -8,6 +8,21 @@ import { useShell } from '../src/renderer/src/state/shell';
 const root = resolve(import.meta.dirname, '..');
 
 async function sourceFor(modulePath: string): Promise<string> {
+  // R-08a split actions.ts into a barrel over action families. The copy audit
+  // still checks the old public path, so read the family sources as one text.
+  if (modulePath === 'src/renderer/src/actions.ts') {
+    const families = [
+      'actions/shared.ts',
+      'actions/tabs.ts',
+      'actions/vault.ts',
+      'actions/view.ts',
+      'actions/menus.ts',
+    ];
+    const parts = await Promise.all(
+      families.map((name) => readFile(resolve(root, 'src/renderer/src', name), 'utf8')),
+    );
+    return parts.join('\n');
+  }
   return readFile(resolve(root, modulePath), 'utf8');
 }
 
