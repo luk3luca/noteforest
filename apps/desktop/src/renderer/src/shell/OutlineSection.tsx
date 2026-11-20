@@ -1,0 +1,512 @@
+import { Anchor, BookOpen, ChevronRight, Plus, TriangleAlert } from 'lucide-react';
+import { anchorIsWarning, anchorQuote, anchorState, blockTitle, buildChapterTrees, incomingBranch, incomingReferenceBranches, type BlockNode } from '../lib/tree';
+import { Button, Tree, TreeItem, TreeItemContent, type Selection } from 'react-aria-components';
+import { type DocumentRuntime } from '../state/runtime';
+import { READ_MODE_TITLE, editingEnabledFor } from '../lib/editability';
+import { createChapter, focusBlock, openBlockMenu, openChapterMenu, renameChapter } from '../actions';
+import { isMarkdownPath } from '../../../shared/markdown';
+import { sidebarDepthIndent } from '../lib/sidebar-rows';
+import { useMemo, useState } from 'react';
+import { useRegistry, useRuntime } from '../state/registry';
+import { useShell } from '../state/shell';
+import { InlineRenameInput, type RenameTarget, type RenameControls } from './sidebar-parts.js';
+
+/** Outline section extracted from Sidebar.tsx (R-08b2). */
+
+interface AnchorRowInfo {
+  anchorId: string;
+  quote: string;
+  state: ReturnType<typeof anchorState>;
+  warning: boolean;
+  count: number;
+  first: boolean;
+  last: boolean;
+}
+
+interface AnchorGroup {
+  anchorId: string;
+  quote: string;
+  state: ReturnType<typeof anchorState>;
+  warning: boolean;
+  nodes: BlockNode[];
+}
+
+/**
+ * Group anchored siblings by anchor in outline order. `directChildIds` already
+ * returns anchored primary children before direct ones, so first-seen order is
+ * the D3 order shared with the callout lane.
+ */
+function groupAnchoredChildren(
+  runtime: DocumentRuntime,
+  children: readonly BlockNode[],
+): AnchorGroup[] {
+  const groups: AnchorGroup[] = [];
+  for (const child of children) {
+    if (child.anchorId === null) continue;
+    let group = groups.find((candidate) => candidate.anchorId === child.anchorId);
+    if (group === undefined) {
+      const state = anchorState(runtime.anchorIndex, child.anchorId);
+      group = {
+        anchorId: child.anchorId,
+        quote: anchorQuote(runtime.document, child.anchorId),
+        state,
+        warning: anchorIsWarning(state),
+        nodes: [],
+      };
+      groups.push(group);
+    }
+    group.nodes.push(child);
+  }
+  return groups;
+}
+
+function BlockTreeItem({
+  runtime,
+  node,
+  onRename,
+  rename,
+  anchor,
+}: {
+  runtime: DocumentRuntime;
+  node: BlockNode;
+  onRename: (target: RenameTarget) => void;
+  rename: RenameControls;
+  anchor?: AnchorRowInfo;
+}): JSX.Element {
+  const block = runtime.document.blocks[node.id];
+  const title = blockTitle(block);
+  const children = node.children;
+  const selected = runtime.selectedBlockId === node.id;
+  const anchorSelected = anchor !== undefined && runtime.selectedAnchor?.branchId === node.branchId;
+  const hasChildren = children.length > 0;
+  const anchorGroups = groupAnchoredChildren(runtime, children);
+  const directChildren = children.filter((child) => child.anchorId === null);
+  const anchorIds = [...new Set(anchorGroups.map((group) => group.anchorId))];
+  const warningCount = anchorGroups.filter((group) => group.warning).length;
+  const incomingReferences = incomingReferenceBranches(runtime.document, node.id);
+
+  return (
+    <TreeItem
+      id={node.id}
+      textValue={anchor === undefined ? title : `↳ “${anchor.quote || 'anchor'}” ${title}`}
+      className="nf-tree-item"
+    >
+      <TreeItemContent>
+        {({ level, hasChildItems, isExpanded }) => (
+          <div
+            className={anchor === undefined ? 'nf-tree-row' : 'nf-tree-row nf-tree-anchor-row'}
+            data-block-id={node.id}
+            data-selected={selected}
+            {...(anchor === undefined
+              ? {}
+              : {
+                  'data-anchor-id': anchor.anchorId,
+                  'data-anchor-group': anchor.anchorId,
+                  'data-anchor-first': anchor.first ? 'true' : 'false',
+                  'data-anchor-last': anchor.last ? 'true' : 'false',
+                  'data-anchor-selected': anchorSelected ? 'true' : 'false',
+                  'data-anchor-state': anchor.state,
+                  'data-branch-id': node.branchId ?? '',
+                })}
+            style={{ paddingInlineStart: sidebarDepthIndent(level) }}
+            onDoubleClick={(event) => {
+              event.preventDefault();
+              onRename({ kind: 'block', id: node.id, value: block?.label ?? '' });
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'F2') {
+                event.preventDefault();
+                onRename({ kind: 'block', id: node.id, value: block?.label ?? '' });
+              }
+            }}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              openBlockMenu(node.id, { x: event.clientX, y: event.clientY });
+            }}
+          >
+            {hasChildItems ? (
+              <Button slot="chevron" className="nf-tree-chevron" aria-label={isExpanded ? 'Collapse' : 'Expand'}>
+                <ChevronRight size={12} strokeWidth={1.5} className={isExpanded ? 'nf-chevron-open' : ''} aria-hidden="true" />
+              </Button>
+            ) : (
+              <span className="nf-tree-chevron-spacer" aria-hidden="true" />
+            )}
+            {anchor === undefined ? (
+              <span className="nf-tree-bullet" data-child={!node.topLevel} aria-hidden="true" />
+            ) : (
+              <span className="nf-tree-anchor-prefix" title={`Anchor: “${anchor.quote || 'anchor'}”`}>
+                <span className="nf-tree-anchor-arrow" aria-hidden="true">
+                  ↳
+                </span>{' '}
+                <span className="nf-tree-anchor-quote">“{anchor.quote || 'anchor'}”</span>
+              </span>
+            )}
+            {rename.renaming?.kind === 'block' && rename.renaming.id === node.id ? (
+              <InlineRenameInput
+                value={rename.renaming.value}
+                ariaLabel={anchor === undefined ? 'Block label' : 'Anchored block label'}
+                onChange={(value) =>
+                  rename.setRenaming({ kind: 'block', id: node.id, value })
+                }
+                onCommit={rename.commitRename}
+                onCancel={() => rename.setRenaming(null)}
+              />
+            ) : (
+              <span className="nf-tree-label" title={title}>
+                {title}
+              </span>
+            )}
+            {anchor !== undefined && anchor.count > 1 ? (
+              <span
+                className="nf-tree-count nf-tree-anchor-branches"
+                data-anchor-branch-count={anchor.count}
+                title={`${anchor.count} branches from “${anchor.quote || 'anchor'}”`}
+              >
+                {anchor.count}
+              </span>
+            ) : null}
+            {anchor !== undefined && anchor.warning ? (
+              <span
+                className="nf-tree-anchor-warning"
+                data-anchor-warning={anchor.state}
+                title={anchor.state === 'ambiguous' ? 'Ambiguous anchor' : 'Lost anchor'}
+              >
+                <TriangleAlert size={10} strokeWidth={1.5} aria-hidden="true" />
+              </span>
+            ) : null}
+            {anchorIds.length > 0 ? (
+              <span
+                className="nf-tree-anchor-count"
+                data-anchor-count={anchorIds.length}
+                title={`${anchorIds.length} anchors`}
+                aria-label={`${anchorIds.length} anchors`}
+              >
+                <Anchor size={10} strokeWidth={1.5} aria-hidden="true" />
+                <span>{anchorIds.length}</span>
+              </span>
+            ) : null}
+            {incomingReferences.length > 0 ? (
+              <button
+                type="button"
+                className="nf-tree-shared"
+                data-shared-count={incomingReferences.length}
+                aria-label={`Shared: referenced by ${incomingReferences.length} ${
+                  incomingReferences.length === 1 ? 'block' : 'blocks'
+                }`}
+                title={incomingReferences
+                  .map((branch) => blockTitle(runtime.document.blocks[branch.source.blockId]))
+                  .join(' · ')}
+                onClick={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  const first = incomingReferences[0];
+                  if (first !== undefined) {
+                    focusBlock(runtime.packagePath, first.source.blockId);
+                  }
+                }}
+              >
+                Shared · {incomingReferences.length}
+              </button>
+            ) : null}
+            {warningCount > 0 ? (
+              <span
+                className="nf-tree-anchor-warning"
+                data-anchor-warning-count={warningCount}
+                title={
+                  warningCount === 1
+                    ? 'One anchor cannot be resolved'
+                    : `${warningCount} anchors cannot be resolved`
+                }
+                aria-label={`${warningCount} anchors cannot be resolved`}
+              >
+                <TriangleAlert size={10} strokeWidth={1.5} aria-hidden="true" />
+                <span>{warningCount}</span>
+              </span>
+            ) : null}
+            {anchor === undefined && hasChildren ? (
+              <span className="nf-tree-count" aria-hidden="true">
+                {children.length}
+              </span>
+            ) : null}
+          </div>
+        )}
+      </TreeItemContent>
+      {anchorGroups.flatMap((group) =>
+        group.nodes.map((child, index) => (
+          <BlockTreeItem
+            key={child.id}
+            runtime={runtime}
+            node={child}
+            onRename={onRename}
+            rename={rename}
+            anchor={{
+              anchorId: group.anchorId,
+              quote: group.quote,
+              state: group.state,
+              warning: group.warning,
+              count: group.nodes.length,
+              first: index === 0,
+              last: index === group.nodes.length - 1,
+            }}
+          />
+        )),
+      )}
+      {directChildren.map((child) => (
+        <BlockTreeItem
+          key={child.id}
+          runtime={runtime}
+          node={child}
+          onRename={onRename}
+          rename={rename}
+        />
+      ))}
+    </TreeItem>
+  );
+}
+
+export function TopicSection(): JSX.Element {
+  const activePath = useShell((state) => state.activeTab);
+  const { runtime } = useRuntime(activePath);
+  useRegistry();
+  const collapsedTopics = useShell((state) => state.collapsedTopics);
+  const setCollapsedTopics = useShell((state) => state.setCollapsedTopics);
+  // Reactive form of the global editability helper: mode/layout changes must
+  // re-enable or disable the shell controls without remounting the sidebar.
+  const editingEnabled = useShell((state) =>
+    activePath === null ? false : editingEnabledFor(runtime, state.viewByDoc[activePath]),
+  );
+  const [renaming, setRenaming] = useState<RenameTarget | null>(null);
+  const markdownActive = activePath !== null && isMarkdownPath(activePath);
+
+  const chapters = useMemo(
+    () => (runtime === null ? [] : buildChapterTrees(runtime.document)),
+    [runtime?.document, runtime?.version],
+  );
+
+  if (runtime === null || activePath === null) {
+    return (
+      <section className="nf-sidebar-section nf-topics-section" aria-label="Outline">
+        <div className="nf-section-head">
+          <span className="nf-section-title">Outline</span>
+        </div>
+        <p className="nf-empty-line" data-outline-empty="true">
+          {markdownActive
+            ? 'A Markdown file has no outline.'
+            : activePath === null
+              ? 'Open a note to see its outline.'
+              : 'Note unavailable.'}
+        </p>
+      </section>
+    );
+  }
+
+  const expandable = new Set<string>();
+  for (const chapter of chapters) {
+    if (chapter.blocks.length > 0) expandable.add(chapter.id);
+    const walk = (nodes: BlockNode[]): void => {
+      for (const node of nodes) {
+        if (node.children.length > 0) expandable.add(node.id);
+        walk(node.children);
+      }
+    };
+    walk(chapter.blocks);
+  }
+  const collapsedChapters = new Set(collapsedTopics[activePath] ?? []);
+  const expandedKeys = new Set<string>();
+  for (const id of expandable) {
+    if (collapsedChapters.has(id) || runtime.collapsed.has(id)) continue;
+    expandedKeys.add(id);
+  }
+
+  const onExpandedChange = (keys: Set<React.Key> | 'all'): void => {
+    const next = keys === 'all' ? new Set(expandable) : new Set([...keys].map(String));
+    const nextCollapsedChapters = chapters
+      .filter((chapter) => chapter.blocks.length > 0 && !next.has(chapter.id))
+      .map((chapter) => chapter.id);
+    setCollapsedTopics(activePath, nextCollapsedChapters);
+    const toggleBlock = (nodes: BlockNode[]): void => {
+      for (const node of nodes) {
+        if (node.children.length > 0) {
+          const shouldCollapse = !next.has(node.id);
+          if (runtime.collapsed.has(node.id) !== shouldCollapse) {
+            void runtime.toggleCollapse(node.id);
+          }
+        }
+        toggleBlock(node.children);
+      }
+    };
+    for (const chapter of chapters) toggleBlock(chapter.blocks);
+  };
+
+  const onSelectionChange = (keys: Selection): void => {
+    if (keys === 'all') return;
+    for (const key of keys) {
+      const id = String(key);
+      const block = runtime.document.blocks[id];
+      if (block === undefined) continue;
+      const incoming = incomingBranch(runtime.document, id);
+      focusBlock(activePath, id);
+      const anchorId = incoming?.source.anchorId;
+      if (incoming !== undefined && anchorId !== undefined) {
+        // The row targets an anchored callout: keep the branch selected and
+        // highlight its quote/anchor on the source block. The explicit block
+        // selection clears any previous anchor; selectAnchor then installs
+        // this row's anchor and holds it through the focus-driven canvas sync.
+        runtime.selectBlock(id);
+        runtime.selectAnchor(incoming.source.blockId, anchorId, incoming.id);
+      }
+    }
+  };
+
+  const beginRename = (target: RenameTarget): void => {
+    if (!editingEnabled) return;
+    setRenaming(target);
+  };
+
+  const commitRename = (): void => {
+    if (renaming === null) return;
+    // A rename input that was open when the mode switched must not commit into
+    // the document from Read.
+    if (!editingEnabled) {
+      setRenaming(null);
+      return;
+    }
+    if (renaming.kind === 'chapter') {
+      void renameChapter(renaming.id, renaming.value);
+    } else {
+      const value = renaming.value.trim();
+      void runtime.applyStructural({
+        type: 'block.rename',
+        blockId: renaming.id,
+        label: value.length === 0 ? null : value,
+      });
+    }
+    setRenaming(null);
+  };
+
+  // One rename channel for both row kinds: the chapter row and every block row
+  // render the same inline field when their target is current.
+  const rename: RenameControls = { renaming, setRenaming, commitRename };
+
+  return (
+    <section className="nf-sidebar-section nf-topics-section" aria-label="Outline">
+      <div className="nf-section-head">
+        <span className="nf-section-title">Outline</span>
+        <button
+          type="button"
+          className="nf-icon-button"
+          disabled={!editingEnabled}
+          aria-label={editingEnabled ? 'Add chapter' : `Add chapter — ${READ_MODE_TITLE}`}
+          title={editingEnabled ? 'Add chapter' : READ_MODE_TITLE}
+          onClick={() => {
+            void createChapter();
+          }}
+        >
+          <Plus size={13} strokeWidth={1.5} aria-hidden="true" />
+        </button>
+      </div>
+      {chapters.length === 0 ? (
+        <p className="nf-empty-line">No blocks yet.</p>
+      ) : (
+        <Tree
+          aria-label="Document topics"
+          className="nf-tree"
+          selectionMode="single"
+          selectedKeys={runtime.selectedBlockId === null ? new Set() : new Set([runtime.selectedBlockId])}
+          onSelectionChange={onSelectionChange}
+          expandedKeys={expandedKeys}
+          onExpandedChange={onExpandedChange}
+        >
+          {chapters.map((chapter) => (
+            <TreeItem key={chapter.id} id={chapter.id} textValue={chapter.title} className="nf-tree-item">
+              <TreeItemContent>
+                {({ level, hasChildItems, isExpanded }) => (
+                  <div
+                    className="nf-tree-row nf-tree-chapter-row"
+                    style={{ paddingInlineStart: sidebarDepthIndent(level) }}
+                    onDoubleClick={() =>
+                      beginRename({ kind: 'chapter', id: chapter.id, value: chapter.title })
+                    }
+                    onKeyDown={(event) => {
+                      if (event.key === 'F2') {
+                        event.preventDefault();
+                        beginRename({ kind: 'chapter', id: chapter.id, value: chapter.title });
+                      }
+                    }}
+                    onContextMenu={(event) => {
+                      event.preventDefault();
+                      openChapterMenu(chapter.id, { x: event.clientX, y: event.clientY });
+                    }}
+                  >
+                    {hasChildItems ? (
+                      <Button slot="chevron" className="nf-tree-chevron" aria-label={isExpanded ? 'Collapse chapter' : 'Expand chapter'}>
+                        <ChevronRight
+                          size={12}
+                          strokeWidth={1.5}
+                          className={isExpanded ? 'nf-chevron-open' : ''}
+                          aria-hidden="true"
+                        />
+                      </Button>
+                    ) : (
+                      <span className="nf-tree-chevron-spacer" aria-hidden="true" />
+                    )}
+                    <BookOpen size={13} strokeWidth={1.5} className="nf-tree-icon" aria-hidden="true" />
+                    {renaming?.kind === 'chapter' && renaming.id === chapter.id ? (
+                      <InlineRenameInput
+                        value={renaming.value}
+                        ariaLabel="Chapter title"
+                        onChange={(value) =>
+                          setRenaming({ kind: 'chapter', id: chapter.id, value })
+                        }
+                        onCommit={commitRename}
+                        onCancel={() => setRenaming(null)}
+                      />
+                    ) : (
+                      <span className="nf-tree-label">{chapter.title}</span>
+                    )}
+                    <span className="nf-tree-count">{chapter.blocks.length}</span>
+                  </div>
+                )}
+              </TreeItemContent>
+              {chapter.blocks.map((block) => (
+                <BlockTreeItem
+                  key={block.id}
+                  runtime={runtime}
+                  node={block}
+                  onRename={beginRename}
+                  rename={rename}
+                />
+              ))}
+            </TreeItem>
+          ))}
+        </Tree>
+      )}
+      <div className="nf-section-foot">
+        <button
+          type="button"
+          className="nf-text-button"
+          disabled={!editingEnabled}
+          aria-label={editingEnabled ? 'Add block' : `Add block — ${READ_MODE_TITLE}`}
+          title={editingEnabled ? 'Add block' : READ_MODE_TITLE}
+          onClick={() => {
+            const chapterId = runtime.document.chapters.at(-1)?.id;
+            if (chapterId !== undefined) void runtime.addTopLevel(chapterId);
+          }}
+        >
+          <Plus size={12} strokeWidth={1.5} aria-hidden="true" /> Add block
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * The Sidebar is a persistent column with a 48 px activity bar on its leading
+ * edge (S1). The bar renders in both states — the expand/collapse chevron and
+ * the Library/Outline/Health tablist — so nothing in it moves when the sidebar
+ * collapses. Collapsed, the card is exactly the bar (48 px) with its own
+ * Settings group behind a divider; expanded, the bar is followed by the search
+ * header and the active section, and the card closes with one **full-width**
+ * Settings footer (1 px divider, gear + label). `⌘\` toggles the content and the
+ * Toolbar shifts with it.
+ */
