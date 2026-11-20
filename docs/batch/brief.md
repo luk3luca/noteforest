@@ -196,3 +196,30 @@ compositor and the settings preview render the same boxes.
 - `node --test tests/visual/m4b1-page-view.test.mjs` passes.
 - No duplicate fragment markup remains in `PageView`/`PrintSheet`; the shared component is the only
   owner of page-fragment box and defect badge classes.
+
+## R-02 — Split `main/index.ts` IPC registration
+
+**Goal:** move the `registerIpc()` handlers into `apps/desktop/src/main/ipc/` modules behind one
+sender/guard wrapper, without changing a channel, payload or response.
+
+**In scope:**
+- Extract `ipc/library.ts`, `ipc/document.ts`, `ipc/markdown.ts`, `ipc/settings.ts` (split by the
+  existing channel families).
+- Add `ipc/handle.ts` with `handleFromMainWindow(channel, handler)` that preserves the current
+  `event.sender.id === mainWindow.webContents.id` check and performs the same runtime argument
+  guards each handler already had. Do not add stricter validation that changes accepted input.
+- `registerIpc()` remains the single registration entry; it delegates to the family modules.
+- Preserve channel names, return shapes, error mapping, ordering and listener counts. No preload or
+  renderer API change.
+
+**Read:** `apps/desktop/src/main/index.ts`, `apps/desktop/src/preload/index.ts`,
+`apps/desktop/src/shared/api.ts`, `tests/e2e/m2-editor.test.mjs`,
+`tests/recovery/m2f-recovery.test.mjs`.
+
+**Acceptance:**
+- `npm run typecheck`, `npm run check:boundaries`, `npm run build` pass.
+- `npx vitest run apps/desktop/test` passes.
+- `node --test tests/e2e/m2-editor.test.mjs` passes (16/16; build first).
+- `node --test tests/recovery/m2f-recovery.test.mjs tests/recovery/m2f-backup-restore.test.mjs`
+  passes.
+- `index.ts` loses at least ~500 LOC and `registerIpc` is a short delegation function.
