@@ -27,6 +27,7 @@ import type {
   PageSettings,
 } from '@noteforest/layout';
 import {
+  codeFontStack,
   contentBlockTitle,
   effectivePageTheme,
   isCodeFont,
@@ -433,10 +434,15 @@ async function build(snapshot: ExportSnapshot): Promise<PrintBuildResult> {
   }
 
   const measureStart = performance.now();
+  // C-06: `styles.css` hardcodes `:root` to JetBrains Mono. Publish the selected
+  // code font on the document root before the measurement host settles its
+  // fonts, so the measured code metrics are the ones the paper prints.
+  document.documentElement.style.setProperty('--mono-font', codeFontStack(snapshot.codeFont));
   const measurement = createDomPageMeasurement(
     snapshot.document,
     snapshot.assetUrls,
     snapshot.settings,
+    snapshot.codeFont,
   );
   let measured: PageModelData;
   let model: PrintModel;

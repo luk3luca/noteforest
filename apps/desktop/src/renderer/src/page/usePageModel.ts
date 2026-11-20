@@ -122,7 +122,7 @@ export function usePageModel(
           // refuses a view that belongs to another snapshot.
           const anchorView = runtime.anchorIndex.view();
           const urls = assetUrlsForRuntime(runtime);
-          const measurement = createDomPageMeasurement(noteDocument, urls, settings);
+          const measurement = createDomPageMeasurement(noteDocument, urls, settings, codeFont);
           try {
             await measurement.prepare(Object.values(noteDocument.blocks), controller.signal);
             if (controller.signal.aborted) return;

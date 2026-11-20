@@ -181,7 +181,11 @@ class PrintWindowSession implements ExportPrinterSession {
     const window = this.createWindow();
     const crash = this.crashPromise();
     crash.catch(() => undefined);
-    await this.load(window);
+    // M-04: a renderer that dies while loading never resolves `loadFile`, so
+    // the crash race must cover the load too (not just `executeJavaScript`).
+    const load = this.load(window);
+    load.catch(() => undefined);
+    await Promise.race([load, crash]);
     if (this.destroyed || this.input.signal.aborted) {
       throw new ExportJobError('cancelled', 'Export cancelled.');
     }

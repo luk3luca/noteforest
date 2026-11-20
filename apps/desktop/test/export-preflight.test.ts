@@ -388,6 +388,71 @@ describe('validateProducedPdf', () => {
     expect(result.errors[0]!.message).toBe('Page 2 came out blank, so the export stopped.');
   });
 
+  it('accepts an image/vector-only PDF when the model placed only image content (M-04)', () => {
+    const imageOnlyPages = pages(1).map((page) => ({
+      ...page,
+      text: '',
+      textItemCount: 0,
+      imageCount: 1,
+      pathCount: 2,
+    }));
+    const result = validateProducedPdf(
+      inspection({ pages: imageOnlyPages, pageCount: 1, text: '' }),
+      summary({
+        pageCount: 1,
+        pages: [{ pageNumber: 1, fragments: 1, edges: 2, trunks: 0, images: 1, empty: false }],
+      }),
+    );
+    expect(result.errors).toEqual([]);
+    expect(result.ok).toBe(true);
+    expect(result.warnings.map((warning) => warning.code)).toContain('textless-page');
+  });
+
+  it('still fails when text fragments produced no text layer (M-04)', () => {
+    const inkOnlyPages = pages(1).map((page) => ({
+      ...page,
+      text: '',
+      textItemCount: 0,
+      imageCount: 0,
+      pathCount: 3,
+    }));
+    const result = validateProducedPdf(
+      inspection({ pages: inkOnlyPages, pageCount: 1, text: '' }),
+      summary({
+        pageCount: 1,
+        // Two fragments, no image fragments: at least one is a text block.
+        pages: [{ pageNumber: 1, fragments: 2, edges: 0, trunks: 0, images: 0, empty: false }],
+      }),
+    );
+    expect(result.ok).toBe(false);
+    expect(result.errors).toEqual([
+      expect.objectContaining({ code: 'validation-failed', message: 'The PDF has no selectable text.' }),
+    ]);
+  });
+
+  it('fails a PDF with no ink on any page even when the model is not empty (M-04)', () => {
+    const blankPages = pages(2).map((page) => ({
+      ...page,
+      text: '',
+      textItemCount: 0,
+      imageCount: 0,
+      pathCount: 0,
+    }));
+    const result = validateProducedPdf(
+      inspection({ pages: blankPages, text: '' }),
+      summary({
+        pages: [
+          { pageNumber: 1, fragments: 1, edges: 0, trunks: 0, images: 0, empty: false },
+          { pageNumber: 2, fragments: 1, edges: 0, trunks: 0, images: 0, empty: false },
+        ],
+      }),
+    );
+    expect(result.ok).toBe(false);
+    const codes = result.errors.map((error) => error.code);
+    expect(codes).toContain('blank-page');
+    expect(codes).toContain('validation-failed');
+  });
+
   it('blocks a model with lost segment coverage (S3-6)', () => {
     const result = evaluatePreflight(
       snapshot(),

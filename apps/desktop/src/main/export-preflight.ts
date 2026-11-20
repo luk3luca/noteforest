@@ -9,7 +9,7 @@
  */
 
 import { pageGeometry } from '@noteforest/layout';
-import type { PdfInspection } from '@noteforest/pdf/node';
+import type { PdfInspection, PdfPageInfo } from '@noteforest/pdf/node';
 import type {
   ExportSnapshot,
   ExportWarning,
@@ -271,8 +271,14 @@ export interface PdfValidationResult {
  *
  * A page is blank only when the **model** says it has no fragments, no
  * edges/trunks, and no image fragments, or when the produced page has no text
- * items, no image XObjects, and no vector paths. An image-only page is valid
- * even though it has no extractable text; the cheap text check stays a warning.
+ * items, no image XObjects, and no painted vector paths. An image-only page is
+ * valid even though it has no extractable text; the cheap text check stays a
+ * warning.
+ *
+ * M-04: the whole-PDF "no selectable text" gate only fires when the run really
+ * lost text: the produced pages carry no ink at all, or the model placed text
+ * fragments that produced no text layer. An image/vector-only note is a valid
+ * PDF (ADR-0002 exports real text *where the content has text*).
  */
 export function validateProducedPdf(
   inspection: PdfInspection,
@@ -287,6 +293,11 @@ export function validateProducedPdf(
       message: `The PDF has ${inspection.pageCount} pages; the layout has ${summary.pageCount}.`,
     });
   }
+  const pageHasInk = (page: PdfPageInfo): boolean =>
+    page.textItemCount > 0 ||
+    !page.hasOperatorList ||
+    page.imageCount > 0 ||
+    page.pathCount > 0;
   const modelPages = new Map(summary.pages.map((page) => [page.pageNumber, page]));
   for (const page of inspection.pages) {
     if (
@@ -310,12 +321,7 @@ export function validateProducedPdf(
       });
       continue;
     }
-    const hasInk =
-      page.textItemCount > 0 ||
-      !page.hasOperatorList ||
-      page.imageCount > 0 ||
-      page.pathCount > 0;
-    if (!hasInk) {
+    if (!pageHasInk(page)) {
       errors.push({
         kind: 'validation',
         code: 'blank-page',
@@ -334,7 +340,11 @@ export function validateProducedPdf(
       });
     }
   }
-  if (inspection.text.trim().length === 0) {
+  // M-04: a page with more fragments than image fragments carries a non-image
+  // block (prose, code, formula, table), so its text layer must exist.
+  const modelHasText = summary.pages.some((page) => page.fragments > page.images);
+  const anyInk = inspection.pages.some(pageHasInk);
+  if (inspection.text.trim().length === 0 && (!anyInk || modelHasText)) {
     errors.push({
       kind: 'validation',
       code: 'validation-failed',
