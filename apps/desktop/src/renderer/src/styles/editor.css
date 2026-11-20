@@ -3381,9 +3381,8 @@ html[data-theme="light"][data-code-theme="monokai"] .nf-code-copy:hover {
   overflow-x: auto;
 }
 
-/* D · Continuous table scrolling: the wrapper scrolls, the card does not grow. */,
+/* D · Continuous table scrolling: the wrapper scrolls, the card does not grow. */
 .nf-continuous-surface .nf-block-prose .tableWrapper,
-/* D · Continuous table scrolling: the wrapper scrolls, the card does not grow. */,
 .nf-markdown-document .nf-block-prose .tableWrapper {
   max-width: 100%;
   margin: 8px 0;
