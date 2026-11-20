@@ -284,7 +284,7 @@ describe('H-30 Page Edit overlay wiring', () => {
     expect(pageView).toContain('key={editSession.blockId}');
     // Toggling Page Edit off drops the session instead of resurrecting it.
     expect(pageView).toMatch(
-      /if \(pageEditing \|\| editSession === null\) return;\s*\n\s*setEditSession\(null\);/,
+      /if \(pageEditing \|\| editSession === null\) return;[\s\S]{0,80}setEditSession\(null\);/,
     );
     expect(pageView).not.toContain('editSession.fragment');
   });

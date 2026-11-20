@@ -78,13 +78,13 @@ However, the audit uncovered **real, reproducible defects** concentrated in six 
 - **Evidence:** `print/entry.tsx` calls `createDomPageMeasurement(...)` and `computePageModel(..., snapshot.codeFont)` while `:root` still has `styles.css`'s hardcoded `--mono-font: "JetBrains Mono", ...`. `PrintDocument.tsx:210` only sets `--mono-font: codeFontStack(model.codeFont)` at render time — *after* pagination. Code blocks are measured in JetBrains Mono and printed in System Mono, breaking Page↔PDF parity and risking code overflow/clipping.
 - **Fix:** Pass `codeFont` into `createDomPageMeasurement` and set `--mono-font` on the measurement host (and on `document.documentElement` in `print/entry.tsx` before `measurement.prepare()`).
 
-### - [ ] `C-07` `ChapterView` "+ Add top-level block" mutates documents in Continuous Read mode (ADR-0007 violation)
+### - [x] `C-07` `ChapterView` "+ Add top-level block" mutates documents in Continuous Read mode (ADR-0007 violation)
 - **Area:** Renderer / Editor
 - **Location:** `apps/desktop/src/renderer/src/editor/views/BlockViews.tsx:66, 153-163, 217-227`
 - **Evidence:** `ChapterView` derives `readOnly = ui.interactionMode === 'read'` for chapter titles and context menus, but neither `addTopLevel` nor `<button className="nf-chapter-add">` checks `readOnly` or `bindings.runtime.editable`. Clicking it in Continuous Read mode mutates the canonical document and triggers autosave.
 - **Fix:** Guard `addTopLevel` with `if (readOnly || !bindings.runtime.editable) return;` and hide/disable `.nf-chapter-add` when read-only (matching `+ Add chapter` in `DocumentEditor.tsx:843`).
 
-### - [ ] `C-08` `captureTextHistory` replays past the current state into redo, wiping text undo/redo on placement rebuilds
+### - [x] `C-08` `captureTextHistory` replays past the current state into redo, wiping text undo/redo on placement rebuilds
 - **Area:** Renderer / Undo History
 - **Location:** `apps/desktop/src/renderer/src/state/text-history.ts:61-84`; `state/editor-projection.ts:267-328`
 - **Evidence:** After counting `undos` backward to baseline, `captureTextHistory` runs `while (true)` with `redo` until exhausted — collecting undone redo events past the current state. When a window resize or wrap triggers a placement rebuild after an undo, `replayTextHistory` replays past the current document, fails `reachedExpected` (`editor-projection.ts:313`), and hits the `catch` fallback that clears the entire text undo/redo history.
@@ -199,17 +199,17 @@ However, the audit uncovered **real, reproducible defects** concentrated in six 
 
 ### Editor, State & Renderer UI
 
-- [ ] **`H-20` `Shift+Backquote` runs before modifier and `codeBlock` guards (swallows `⌘⇧~`, blocks `~` in code blocks; UX trade-off on US keyboards)**
+- [x] **`H-20` `Shift+Backquote` runs before modifier and `codeBlock` guards (swallows `⌘⇧~`, blocks `~` in code blocks; UX trade-off on US keyboards)**
   - **Location:** `apps/desktop/src/renderer/src/editor/inline-code.ts:74-85` (note: `tests/ui/special-text.test.mjs:578` tests `Shift+Backquote` as literal backtick in prose)
   - **Details:** Runs before `metaKey || ctrlKey || altKey` (swallowing macOS `⌘⇧~` window cycling and inserting `` ` ``) and before the `codeBlock` guard (making it impossible to type `~` inside code blocks where `` ` `` is already literal). Also worth a product decision on whether prose literal-backtick should move off `Shift+Backquote` so US-layout users can type `~`.
-  - **Fix:** Immediately move `metaKey/ctrlKey/altKey` and `codeBlock` guards above line 74; confirm with Luca whether to keep `Shift+Backquote` in prose or move it (e.g. `Alt+Backquote` / `\` escape).
+  - **Fix:** Immediately move `metaKey/ctrlKey/altKey` and `codeBlock` guards above line 74; confirm with Luca whether to keep `Shift+Backquote` in prose or move it (e.g. `Alt+Backquote` / `\` escape). *(Product owner decision: keep `Shift+Backquote` in prose, fixed modifier and `codeBlock` guards.)*
 
-- [ ] **`H-21` `useAllDirty()` and `useRuntime()` miss updates for runtimes registered after mount**
+- [x] **`H-21` `useAllDirty()` and `useRuntime()` miss updates for runtimes registered after mount**
   - **Location:** `apps/desktop/src/renderer/src/state/registry.ts:117-156`
   - **Details:** `useAllDirty` subscribes once with `[]` deps to only the runtimes existing at mount; `useRuntime` binds `unsubscribeRuntime` once per `[packagePath]` so a runtime registered after mount (or reopened) is never subscribed, and `runtime?.seq ?? registrySeq` can numerically collide on transition.
   - **Fix:** Dynamically sync per-runtime subscriptions inside the `subscribeRegistry` callback in both hooks, and use a tagged snapshot (`runtime ? runtime.seq : -registrySeq - 1`).
 
-- [ ] **`H-22` Table & formula paste/conversion bugs (`tables.ts`, `formula-paste.ts`, `formulas.ts`, `formula-convert.ts`, `table-commands.ts`)**
+- [x] **`H-22` Table & formula paste/conversion bugs (`tables.ts`, `formula-paste.ts`, `formulas.ts`, `formula-convert.ts`, `table-commands.ts`)**
   - **Location:** `editor/tables.ts:49-75, 137-143`; `lib/formula-paste.ts:35-40`; `editor/formulas.ts:134-148`; `lib/formula-convert.ts:63-65`; `editor/table-commands.ts:144-146, 215-217`
   - **Details:**
     1. `tables.ts`: `event.preventDefault()` runs unconditionally before checking if clipboard text is a GFM table; pasting onto an empty last paragraph resolves `after + 1` out of bounds (`RangeError` in Page Edit, escapes block in Continuous); `textContent.length === 0` deletes paragraphs containing only an `inlineMath` atom.
@@ -217,7 +217,7 @@ However, the audit uncovered **real, reproducible defects** concentrated in six 
     3. `formula-convert.ts:65` & `table-commands.ts:144-146, 215-217`: hardcoded `type.name !== 'blockBody'` disables Inline→Block formula conversion (with a false "inside a table cell" toast) and typed GFM table conversion in Page Edit and Markdown guest files.
   - **Fix:** Guard `preventDefault()` on `insertPastedTable` returning `true`, check `content.size === 0` instead of `textContent.length === 0`, enforce `canReplaceWith`, ensure safe trailing paragraph/selection resolution, and allow both `blockBody` and `doc` containers.
 
-- [ ] **`H-23` `runtime.ts` stale reads outside queue, unguarded `undoStructural`/`redoStructural`, and fast DOM surgery drift**
+- [x] **`H-23` `runtime.ts` stale reads outside queue, unguarded `undoStructural`/`redoStructural`, and fast DOM surgery drift**
   - **Location:** `apps/desktop/src/renderer/src/state/runtime.ts:131-146, 998-1010, 1546-1570, 2306-2325, 2484-2492, 2555-2574, 2647-2695`
   - **Details:**
     1. `setImageAlt` and `stripOrphanAnchor` read `this.document.blocks[blockId]` outside `queue.run` and before `commitEditor()`, clobbering uncommitted typing within the 220 ms debounce window.
@@ -225,37 +225,37 @@ However, the audit uncovered **real, reproducible defects** concentrated in six 
     3. `moveBlockNodeToNewParent` and `removeBlockNodeInEditor` omit `childCount: 0` when removing an empty `branchChildren` wrapper; `withBlockLevel` leaves stale `depth` attrs on descendants; `deleteBlock` calls `chapterIdOf` after deletion (dead code).
   - **Fix:** Move reads inside `queue.run` after `commitContentInternal()`; guard `editable`, commit-before-pop, `mergeAvailability`, and `validateSelectedAnchor` in structural undo/redo; update `childCount: 0` and recursive `depth` (or fallback to `rebuildEditor`), and remove dead `chapterIdOf`.
 
-- [ ] **`H-24` Cross-document image clipboard loses images on Cut (`⌘X`), fails on Drafts, doubles undo, misses `editor.isDestroyed`**
+- [x] **`H-24` Cross-document image clipboard loses images on Cut (`⌘X`), fails on Drafts, doubles undo, misses `editor.isDestroyed`**
   - **Location:** `apps/desktop/src/renderer/src/lib/image-clipboard.ts:94-150`; `editor/DocumentEditor.tsx:352-358`
   - **Details:** Only `copy` is hooked (not `cut`); `copyImageAsset` is called with `draft:<id>` without `ensureMaterialized()`; async repair transaction misses `editor.isDestroyed` check and omits `tr.setMeta('addToHistory', false)`.
   - **Fix:** Hook `cut` alongside `copy`, call `await runtime.ensureMaterialized()`, guard `if (editor.isDestroyed) return;`, and set `addToHistory: false` on the repair transaction.
 
-- [ ] **`H-25` `usePageModel` omits document identity from `completedKey`, serving stale pages in `BreaksSection` and `PageSettingsPreview`**
+- [x] **`H-25` `usePageModel` omits document identity from `completedKey`, serving stale pages in `BreaksSection` and `PageSettingsPreview`**
   - **Location:** `apps/desktop/src/renderer/src/page/usePageModel.ts:95, 108-111`; `shell/BreaksSection.tsx:59, 158`; `settings/PageSettingsPreview.tsx:333, 526`
   - **Details:** `key` is `${revision}:${reloadToken}:${settingsFingerprint}` without `runtime.packagePath`/`runtime.document.id`. Switching between two tabs at the same revision and settings serves Note A's pages/layout for Note B.
   - **Fix:** Include `${runtime.packagePath}:${runtime.document.id}` in `key` (clearing stale `model` on identity change) and pass `key={runtime.packagePath}` to `BreaksList` and `DocumentPreview`.
 
-- [ ] **`H-26` `Dialogs.tsx` breaks closing an inactive dirty Note tab from Markdown/Recovery tabs and can deadlock global shortcuts**
+- [x] **`H-26` `Dialogs.tsx` breaks closing an inactive dirty Note tab from Markdown/Recovery tabs and can deadlock global shortcuts**
   - **Location:** `apps/desktop/src/renderer/src/shell/Dialogs.tsx:833-861, 978-1068`; `shell/overlay-owner.ts:19-32`
   - **Details:** `close-tab` sits below `if (runtime === null) return <Frame title="No note open" />`, breaking tab close when a Markdown/Recovery tab is active. Five path-scoped dialogs return `null` on runtime mismatch without clearing `useShell.getState().dialog`, permanently blocking all global shortcuts/menus via `overlay-owner.ts`.
   - **Fix:** Move `close-tab` above the `runtime === null` guard, resolve `getRuntime(dialog.packagePath)` for path-scoped dialogs, and auto-close stale dialogs in an effect instead of returning `null`.
 
-- [ ] **`H-27` `ExportSheet` focus-restoration effect is completely dead**
+- [x] **`H-27` `ExportSheet` focus-restoration effect is completely dead**
   - **Location:** `apps/desktop/src/renderer/src/App.tsx:382`; `export/ExportSheet.tsx:98-148`; `export/export-flow.ts:184-198`
   - **Details:** `<ExportSheet />` stays mounted permanently in `App.tsx` and returns `null` at line 148 *after* its `useRef` capture and `useEffect(..., [])` cleanup — so focus capture runs once at app startup (always `null`) and cleanup never runs on dismiss (leaking detached DOM refs in `export-flow.ts`).
   - **Fix:** Split `ExportSheet` into a gate (`if (status === 'idle') return null; return <ExportSheetModal />;`).
 
-- [ ] **`H-28` Markdown `conflictPaths` is never cleared on tab close/trash/move, permanently disabling autosave**
+- [x] **`H-28` Markdown `conflictPaths` is never cleared on tab close/trash/move, permanently disabling autosave**
   - **Location:** `apps/desktop/src/renderer/src/markdown/markdown-save.ts:50-52, 85, 137`; `actions.ts:676-681, 1224-1226, 1359-1376`
   - **Details:** Closing a conflicted Markdown tab with "Don't Save", trashing, or moving only cancels the timer and leaves `path` in `conflictPaths` forever; reopening that file silently disables autosave for the rest of the session.
   - **Fix:** Export `clearMarkdownSaveState(path)` (timer + `conflictPaths` + `chains`) and invoke it on close/trash/move/fresh open.
 
-- [ ] **`H-29` Outline block rename (`onDoubleClick` / `F2`) sets state with no rendered `<input>`**
+- [x] **`H-29` Outline block rename (`onDoubleClick` / `F2`) sets state with no rendered `<input>`**
   - **Location:** `apps/desktop/src/renderer/src/shell/Sidebar.tsx:801-882, 1078-1102, 1167-1195`
   - **Details:** `BlockTreeItem` triggers `onRename({ kind: 'block', ... })` on double-click/`F2` and `TopicSection.commitRename` implements `block.rename`, but `BlockTreeItem` never receives `renaming`/`commitRename` and always renders a static `<span>`.
   - **Fix:** Pass rename props (or a shared inline rename input) into `BlockTreeItem`.
 
-- [ ] **`H-30` Page Edit overlay anchors to stale pre-re-pagination coordinates and keeps global listeners active when hidden**
+- [x] **`H-30` Page Edit overlay anchors to stale pre-re-pagination coordinates and keeps global listeners active when hidden**
   - **Location:** `apps/desktop/src/renderer/src/page/PageView.tsx:373-377, 616-678, 1009-1019`; `page/PageBlockEditor.tsx:197-226`; `editor/DocumentEditor.tsx:254-260`
   - **Details:** `editBlock` reads stale pre-await `model.pages` from closure and freezes that `fragment` in state even after the 150 ms debounced re-pagination shifts the block. When a background tab stays mounted with a failed commit, its hidden `PageBlockEditor` keeps capture `document` `pointerdown` and `window` `nf:page-edit-commit` listeners active. Switching `pageEditing` to `false` without clearing `editSession` resurrects the stale overlay later.
   - **Fix:** Derive active fragment coordinates live from `model.pages`, gate `PageBlockEditor` global listeners on `active`, and clear `editSession` when `!pageEditing`.
@@ -305,20 +305,20 @@ However, the audit uncovered **real, reproducible defects** concentrated in six 
 - [x] **`M-15` Page chrome bands & stacked cross-page edge labels overlap at small margins:** Enforce minimum vertical separation/collapse in `pageChromeLayout` and nudge colliding `pageEdgeLabelLayout` entries. (`packages/layout/src/page-chrome.ts:49-61, 226-261`)
 
 ### Renderer State, Editor & UI
-- [ ] **`M-16` `SaveCoordinator.markContentCommitted()` clobbers `'saving'` phase mid-write:** Preserve `status: 'saving'` when already saving (updating only `dirty: true`). (`state/save-coordinator.ts:167-174, 216-222, 324-327`)
-- [ ] **`M-17` `lib/find.ts` `primaryChildrenIndex` does not sort branches by `(order, id)`:** Sort `byAnchor` and `direct` via `sortedBranches` so `⌘G` follows visual order after sibling reorders. (`lib/find.ts:550-583`)
-- [ ] **`M-18` Editor/View defensive fixes:**
+- [x] **`M-16` `SaveCoordinator.markContentCommitted()` clobbers `'saving'` phase mid-write:** Preserve `status: 'saving'` when already saving (updating only `dirty: true`). (`state/save-coordinator.ts:167-174, 216-222, 324-327`)
+- [x] **`M-17` `lib/find.ts` `primaryChildrenIndex` does not sort branches by `(order, id)`:** Sort `byAnchor` and `direct` via `sortedBranches` so `⌘G` follows visual order after sibling reorders. (`lib/find.ts:550-583`)
+- [x] **`M-18` Editor/View defensive fixes:**
   - `state/editor-projection.ts:409-412, 448-452`: `captureFocusContext`/`restoreFocus` clamp to `branchBlock.nodeSize` instead of `blockBody.nodeSize` (caret can jump into a child block).
   - `editor/views/BlockViews.tsx:1060-1116, 1317`: whole-formula highlight check should use `selected !== null && termIds.has(selected)`; callout quote button should use `effectiveAnchorState`; block drag needs `pointercancel`/`blur`/unmount cleanup.
   - `editor/table-commands.ts:59-68`: replace throwing `row.child(table.cellIndex)` with `row.maybeChild(table.cellIndex)`.
   - `layout/src/estimate.ts:129, 211, 228, 358, 382`: `listSegments` records filtered `nestedIndex` instead of actual child index; replace `Math.max(...arr)` spreads with loops.
-- [ ] **`M-19` Shell/Export/Tab state glitches:**
+- [x] **`M-19` Shell/Export/Tab state glitches:**
   - `export/export-flow.ts:215-242, 396-437, 520-568`: reset `useExportUi` before failing in `openExportSheet` so Retry doesn't inherit a prior note's destination; handle Cancel clicked before `jobId` arrives.
   - `App.tsx:332-343`: add `activeTabInfo?.kind` and `activeTabInfo?.packagePath` to `setWindowState` effect deps.
   - `actions.ts:683-715`: `closeTab` shouldn't commit Page Edit on "Don't Save" (`save: false`), and should prompt when Page Edit has uncommitted text on an otherwise clean note.
   - `shell/PagePosition.tsx:50, 65-85`: clear `requested.current` on matched or rejected jumps.
   - `shell/CommandPalette.tsx:50-134` & `shell/BreaksSection.tsx:59, 92`: gate `CommandPalette` before subscribing to `useRuntime` / flattening blocks; gate `BreaksList` `usePageModel` on `stored.length > 0` (and reuse active Page snapshot when matching).
-- [ ] **`M-20` `window.__noteforestTest` & print CSS ship unconditionally in production main-window bundles:** Gate `test-surface.ts` behind a dev/test flag from preload with dynamic `import('./test-surface')`, keeping `@noteforest/pdf`, `PrintDocument`, `print.css`, and `setFlushMode` hooks out of production main renderer bundles. (`App.tsx:45, 291-298, 367-372`, `main.tsx:7`, `test-surface.ts`)
+- [x] **`M-20` `window.__noteforestTest` & print CSS ship unconditionally in production main-window bundles:** Gate `test-surface.ts` behind a dev/test flag from preload with dynamic `import('./test-surface')`, keeping `@noteforest/pdf`, `PrintDocument`, `print.css`, and `setFlushMode` hooks out of production main renderer bundles. (`App.tsx:45, 291-298, 367-372`, `main.tsx:7`, `test-surface.ts`)
 
 ---
 
