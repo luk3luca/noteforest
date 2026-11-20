@@ -26,6 +26,8 @@ const read = (path: string): string => readFileSync(new URL(path, import.meta.ur
 
 const stylesSource = rendererStyles;
 const layoutSource = read('../../../packages/layout/src/layout.ts');
+const layoutBesideSource = read('../../../packages/layout/src/layout-beside-legacy.ts');
+const legacyBesideSources = `${layoutSource}\n${layoutBesideSource}`;
 const pageSettingsSource = read('../../../packages/layout/src/page-settings.ts');
 const typesSource = read('../../../packages/layout/src/types.ts');
 const pageViewSource = read('../src/renderer/src/page/PageView.tsx');
@@ -340,12 +342,13 @@ describe('the Page anchor dot states (VF S3-3)', () => {
 
 describe('legacy Page values are gone or explicitly owned', () => {
   it('removes the unnamed legacy literals and dead conversions', () => {
-    expect(layoutSource).not.toContain('CALLOUT_ROW_INDENT');
+    expect(legacyBesideSources).not.toContain('CALLOUT_ROW_INDENT');
     // The only 144 is the named legacy constant declaration; no inline literal remains.
-    expect(layoutSource.match(/\b144\b/g) ?? []).toHaveLength(1);
-    expect(layoutSource).toContain('LEGACY_BESIDE_READABLE_WIDTH = 144;');
-    expect(layoutSource).toContain('LEGACY_BESIDE_READABLE_WIDTH');
-    expect(layoutSource).toContain('LEGACY_BESIDE_ANCHOR_INSET');
+    // R-05 moved that declaration into layout-beside-legacy.ts, so read both sources.
+    expect(legacyBesideSources.match(/\b144\b/g) ?? []).toHaveLength(1);
+    expect(legacyBesideSources).toContain('LEGACY_BESIDE_READABLE_WIDTH = 144;');
+    expect(legacyBesideSources).toContain('LEGACY_BESIDE_READABLE_WIDTH');
+    expect(legacyBesideSources).toContain('LEGACY_BESIDE_ANCHOR_INSET');
     expect(pageSettingsSource).not.toContain('pxToMm');
     expect(pageSettingsSource).not.toContain('MM_PER_PX');
     expect(pageSettingsSource).toContain('mmToPx');

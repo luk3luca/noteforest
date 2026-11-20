@@ -23,6 +23,7 @@ import {
 import { PAGE_EDGE_GEOMETRY, PAGE_EDGE_STYLE } from './edge-style.js';
 import type { LayoutOptions, Orientation, PagePacking } from './types.js';
 import { DEFAULT_LAYOUT_OPTIONS } from './types.js';
+import { isRecord } from './geometry.js';
 
 export type PageSize = 'A4' | 'A5' | 'Letter';
 
@@ -734,10 +735,6 @@ export function pageCssVariables(theme: PageTheme): Record<string, string> {
     // `--nf-edge-width`, so a Continuous edge setting cannot change the paper.
     '--nf-page-edge-width': cssNumber(PAGE_EDGE_STYLE.edgeWidth),
   };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function isPageSize(value: unknown): value is PageSize {

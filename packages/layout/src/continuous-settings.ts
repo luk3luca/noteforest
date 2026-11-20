@@ -16,6 +16,7 @@ import {
   CONTINUOUS_EDGE_STYLE,
   type SharedEdgeStyle,
 } from './edge-style.js';
+import { isRecord } from './geometry.js';
 
 export interface ContinuousSpacingSettings {
   /** Vertical gap between chapters. */
@@ -128,10 +129,6 @@ export const DEFAULT_CONTINUOUS_SETTINGS: Readonly<ContinuousSettings> = Object.
     childMax: 420,
   }),
 });
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function roundTo(value: number, step: number): number {
   if (step <= 0) return value;

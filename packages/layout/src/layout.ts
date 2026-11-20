@@ -10,10 +10,7 @@ import { PAGE_EDGE_STYLE } from './edge-style.js';
 import type {
   AnchorAttachment,
   AnchorResolutionView,
-  AnchorState,
-  AnchorViewEntry,
   BlockMeasurement,
-  BlockRole,
   BranchRecord,
   BreakCandidate,
   ChapterLayout,
@@ -31,137 +28,22 @@ import type {
 import { DEFAULT_LAYOUT_OPTIONS } from './types.js';
 import type { PageGeometry, PageSetup } from './page-settings.js';
 import { DEFAULT_PAGE_SETTINGS, pageGeometry } from './page-settings.js';
-
-const EPSILON = 0.25;
-
-interface IncomingAnchor {
-  anchorId: string | null;
-  state: AnchorState;
-  rect: { x: number; y: number; width: number; height: number } | null;
-  warningPoint: { x: number; y: number } | null;
-}
-
-interface PlacementContext {
-  chapterId: string;
-  role: BlockRole;
-  parentBlockId: string | null;
-  /** Semantic placement relative to the parent, decided by the caller. */
-  placement: EdgePlacement;
-  anchorId: string | null;
-  depth: number;
-  /**
-   * Maximum chapter-local x this subtree may occupy. Page packing uses it to
-   * keep a callout subtree inside the left column instead of letting it spill
-   * into the direct-child group. Continuous uses the page content width.
-   */
-  rightLimit: number;
-  /**
-   * Minimum chapter-local x for a wrapped group inside this lane. The default
-   * is the page content left, matching the ADR-0006 cap.
-   */
-  wrapFloor: number;
-  /**
-   * Minimum chapter-local y for a wrapped group inside this lane. It keeps a
-   * descendant wrap below the callout lane that belongs to its parent, even
-   * when the descendant's own card is short. This lets a beside group use the
-   * same left-origin wrap as a stacked group without crossing the callout lane.
-   */
-  wrapFloorY: number;
-  /**
-   * Left edge of the column that owns this subtree. Page compaction caps the
-   * accumulated wrap indent at `columnOriginX + maxWrapIndent`, so a column can
-   * reserve `max(subtree min card) + maxWrapIndent` and every descendant still
-   * fits at a readable width. Continuous keeps the page content left.
-   */
-  columnOriginX: number;
-  /** Page R2j B2 group discriminator; absent for Continuous and shared groups. */
-  trunkGroup?: 'callout' | 'child';
-  /** Page R2j below-trunk inset; absent uses `PAGE_EDGE_STYLE.trunkInset`. */
-  trunkInset?: number;
-  incomingAnchor?: AnchorAttachment | null;
-}
-
-/** R2j per-parent Page callout placement. */
-type PageCalloutMode = 'A' | 'B2' | 'stacked';
-
-/** One anchored callout before placement. */
-interface CalloutEntry {
-  branch: BranchRecord;
-  target: ContentBlock;
-  anchorId: string | null;
-  attachment: AnchorAttachment | null;
-}
-
-interface BesideCallout {
-  branch: BranchRecord;
-  target: ContentBlock;
-  x: number;
-  rightLimit: number;
-  anchorId: string | null;
-  attachment: AnchorAttachment | null;
-}
-
-/** One ordered page-compaction component: an anchored callout or a direct child. */
-interface CompactionComponent {
-  branch: BranchRecord;
-  target: ContentBlock;
-  anchorId: string | null;
-  attachment: AnchorAttachment | null;
-  isCallout: boolean;
-}
-
-/** One placed component and the column width reserved for its subtree. */
-interface CompactionColumn {
-  component: CompactionComponent;
-  allocation: number;
-}
-
-interface ResolvedBlockBox {
-  width: number;
-  contentWidth: number;
-  chrome: number;
-  availableContent: number;
-  measurement: BlockMeasurement;
-  contentTooWide: boolean;
-  horizontalOverflow: boolean;
-}
-
-/** One block's right-column budget, with the wrap fallback applied recursively. */
-interface SubtreeColumn {
-  /** Outer card width resolved at the requested available width. */
-  cardWidth: number;
-  /**
-   * Width of the right column this subtree needs when descendant groups may
-   * wrap below their own parent: the card plus the widest child column when
-   * the whole child group fits to the right, otherwise just the card.
-   */
-  preferredWidth: number;
-  /**
-   * True when the card and every descendant group stay to the right inside the
-   * requested available width. Any wrap below a block makes this false, so a
-   * parent can move the whole direct-child group below instead of burning a
-   * lower-left column under a child that stayed right.
-   */
-  fits: boolean;
-}
-
-/** Layout coordinates are chapter-local; a page content box starts at x = 0. */
-const PAGE_CONTENT_LEFT = 0;
-/**
- * Legacy R2b beside-lane readability floor (pre-A/B2 callout modes).
- *
- * The production Page path uses the resolved `PageTheme.minContentWidth`
- * through the A/B2 callout modes. This smaller historical floor survives only
- * for the explicit `calloutModes: false` regression oracle, so it is an engine
- * constant, not a Page design token.
- */
-const LEGACY_BESIDE_READABLE_WIDTH = 144;
-/**
- * Legacy R2b fallback inset from the parent right edge for a callout warning
- * anchor. Kept as an engine constant for the same regression oracle; the
- * production path resolves a real anchor or the line start.
- */
-const LEGACY_BESIDE_ANCHOR_INSET = 16;
+import {
+  EPSILON,
+  PAGE_CONTENT_LEFT,
+  type CalloutEntry,
+  type PageCalloutMode,
+  type PlacementContext,
+  type ResolvedBlockBox,
+  type SubtreeColumn,
+} from './layout-internal.js';
+import {
+  compareAnchoredBranches,
+  resolveAnchors,
+  resolveIncomingAnchor,
+} from './anchor-resolution.js';
+import { planBesideCallouts } from './layout-beside-legacy.js';
+import { layoutCompactionComponents } from './layout-compaction.js';
 
 class LayoutBuilder {
   readonly document: NoteDocument;
@@ -320,7 +202,7 @@ class LayoutBuilder {
    * single width policy used both by placement and by the direct-child group
    * fit test, so a "fits right" decision cannot diverge from the layout result.
    */
-  private resolveBlockBox(block: ContentBlock, availableWidth: number): ResolvedBlockBox {
+  resolveBlockBox(block: ContentBlock, availableWidth: number): ResolvedBlockBox {
     const chrome = 2 * (this.options.cardPadding + this.options.cardBorder);
     const availableContent = Math.max(0, availableWidth - chrome);
     const maxMeasurement = this.measure(block, { kind: 'max-content' });
@@ -621,7 +503,7 @@ class LayoutBuilder {
     return 'stacked';
   }
 
-  private layoutBlock(
+  layoutBlock(
     block: ContentBlock,
     chapterId: string,
     x: number,
@@ -677,8 +559,8 @@ class LayoutBuilder {
       });
     }
 
-    const anchorAttachments = this.resolveAnchors(block, measurement, width, x, y, chapterId);
-    const incoming = this.resolveIncomingAnchor(context.incomingAnchor ?? null);
+    const anchorAttachments = resolveAnchors(this, block, measurement, width, x, y, chapterId);
+    const incoming = resolveIncomingAnchor(context.incomingAnchor ?? null);
     const breakCandidates: BreakCandidate[] = measurement.segments
       .filter((segment) => segment.breakableBefore)
       .map((segment) => ({
@@ -721,7 +603,7 @@ class LayoutBuilder {
     const branches = [...(this.childrenMap.get(block.id) ?? [])];
     const anchored = branches
       .filter((branch) => Boolean(branch.source.anchorId))
-      .sort((a, b) => this.compareAnchoredBranches(a, b, anchorAttachments));
+      .sort((a, b) => compareAnchoredBranches(a, b, anchorAttachments));
     const direct = branches.filter((branch) => !branch.source.anchorId).sort(compareBranches);
 
     // R2c page compaction: the block owns a row, and every callout/child is an
@@ -729,7 +611,8 @@ class LayoutBuilder {
     // component owns a column for its own recursive row, so a subtree cannot
     // collide with the next sibling. Reference branches are not components.
     if (this.options.pagePacking === 'compaction') {
-      const subtreeBottom = this.layoutCompactionComponents(
+      const subtreeBottom = layoutCompactionComponents(
+        this,
         layoutBlock,
         chapterId,
         x,
@@ -864,7 +747,7 @@ class LayoutBuilder {
       anchored.length > 0 &&
       candidates.length > 0 &&
       !wrapAll
-        ? this.planBesideCallouts(anchored, anchorAttachments, x, width, chapterId)
+        ? planBesideCallouts(this, anchored, anchorAttachments, x, width, chapterId)
         : null;
     const beside = besidePlan !== null && besidePlan.length > 0;
 
@@ -1088,357 +971,7 @@ class LayoutBuilder {
     return layoutBlock;
   }
 
-  /**
-   * Legacy R2c finite-space compaction (lab oracle only; not a preset).
-   *
-   * The product-owner tree model (8 November 2026) uses the beside/stacked
-   * column paths instead: siblings share one level column, never a row. This
-   * row-fill policy remains for the density lab and old fixtures.
-   *
-   * The block card starts the current row. Anchored callouts (in anchor order)
-   * and primary direct children (in branch order) are one ordered component
-   * list. Components fill the row left-to-right at measured widths; when the
-   * next component cannot fit, the row ends and the next row starts below the
-   * tallest component of the previous row at one capped wrap indent from the
-   * parent.
-   *
-   * Every component owns a column: its own subtree is laid out inside
-   * `[x, x + allocation]`, so a wrapped descendant can never enter the next
-   * sibling's column. Reference targets are not components; they stay at their
-   * primary home and only draw edges.
-   */
-  private layoutCompactionComponents(
-    layoutBlock: LayoutBlock,
-    chapterId: string,
-    x: number,
-    y: number,
-    width: number,
-    measurement: BlockMeasurement,
-    anchored: readonly BranchRecord[],
-    direct: readonly BranchRecord[],
-    anchorAttachments: readonly AnchorAttachment[],
-    context: PlacementContext,
-  ): number {
-    const components: CompactionComponent[] = [];
-    for (const branch of anchored) {
-      const target = this.document.blocks[branch.targetBlockId];
-      if (!target) continue;
-      const anchorId = branch.source.anchorId ?? null;
-      const attachment = anchorId
-        ? (anchorAttachments.find((candidate) => candidate.anchorId === anchorId) ?? null)
-        : null;
-      components.push({ branch, target, anchorId, attachment, isCallout: true });
-    }
-    for (const branch of direct) {
-      const target = this.document.blocks[branch.targetBlockId];
-      if (!target) continue;
-      components.push({ branch, target, anchorId: null, attachment: null, isCallout: false });
-    }
-
-    // Compaction mixes both axes: the in-row item gap is the horizontal
-    // parent → right-group corridor, while a row top is the vertical child gap.
-    const horizontalGap = this.options.rightGroupGap;
-    const verticalGap = this.options.siblingGap;
-    const rightLimit = context.rightLimit;
-    const firstRowX = x + width + horizontalGap;
-    // The wrap origin must leave room for the widest component's readable card;
-    // otherwise a later wide component would be forced into a zero-width column.
-    const wrapMinCard = components.reduce(
-      (widest, component) =>
-        Math.max(widest, this.compactionRequiredCardWidth(component.target)),
-      0,
-    );
-    const wrapX = this.compactionWrapX(x, context.columnOriginX, rightLimit, wrapMinCard);
-    const cardBottom = y + measurement.cardHeight;
-    let subtreeBottom = cardBottom;
-    let rowTop = y;
-    let firstRow = true;
-    let index = 0;
-
-    while (index < components.length) {
-      const rowX = firstRow ? firstRowX : wrapX;
-      const available = Math.max(0, rightLimit - rowX);
-
-      // Collect the still-unplaced components from the pointer. Already placed
-      // duplicate primaries are skipped with the historical warning.
-      const pending: CompactionComponent[] = [];
-      for (let cursor = index; cursor < components.length; cursor += 1) {
-        const component = components[cursor]!;
-        if (this.visited.has(component.target.id)) {
-          this.noteDuplicatePrimary(
-            component.isCallout ? 'Anchored' : 'Primary',
-            component.branch,
-            component.target,
-            chapterId,
-          );
-          continue;
-        }
-        pending.push(component);
-      }
-      if (pending.length === 0) break;
-
-      // A full-width parent card leaves no usable side column. Wrap below the
-      // parent instead of forcing a zero-width component; this is the
-      // "component does not fit -> lower row" fallback, not a defect.
-      if (firstRow) {
-        const firstMin = this.compactionRequiredCardWidth(pending[0]!.target);
-        if (firstRowX > rightLimit - EPSILON || available < firstMin - EPSILON) {
-          firstRow = false;
-          rowTop = cardBottom + verticalGap;
-          continue;
-        }
-      }
-
-      const columns = this.planCompactionRow(pending, available);
-      if (columns.length === 0) {
-        // Defensive: never loop forever or overlap. A zero-width column makes
-        // the normal layout path report a blocking defect for the component.
-        columns.push({ component: pending[0]!, allocation: available });
-      }
-
-      let itemX = rowX;
-      let rowBottom = firstRow ? cardBottom : rowTop;
-      let consumed = 0;
-      for (const column of columns) {
-        const { component } = column;
-        consumed += 1;
-        if (this.visited.has(component.target.id)) {
-          this.noteDuplicatePrimary(
-            component.isCallout ? 'Anchored' : 'Primary',
-            component.branch,
-            component.target,
-            chapterId,
-          );
-          continue;
-        }
-        const placed = this.layoutBlock(component.target, chapterId, itemX, rowTop, {
-          chapterId,
-          role: component.isCallout ? 'callout' : 'child',
-          placement: firstRow ? 'right' : 'below',
-          parentBlockId: layoutBlock.blockId,
-          anchorId: component.anchorId,
-          depth: context.depth + 1,
-          rightLimit: itemX + column.allocation,
-          wrapFloor: context.wrapFloor,
-          wrapFloorY: context.wrapFloorY,
-          columnOriginX: itemX,
-          incomingAnchor: component.attachment,
-        });
-        layoutBlock.childIds.push(component.target.id);
-        rowBottom = Math.max(rowBottom, placed.subtreeBottom);
-        itemX += column.allocation + horizontalGap;
-      }
-
-      subtreeBottom = Math.max(subtreeBottom, rowBottom);
-      rowTop = rowBottom + verticalGap;
-      firstRow = false;
-      // Advance past the consumed components. Any skipped duplicate before the
-      // next pending component is re-reported (deduplicated) on the next pass.
-      if (consumed >= pending.length) {
-        index = components.length;
-      } else {
-        index = components.indexOf(pending[consumed]!);
-      }
-    }
-
-    return subtreeBottom;
-  }
-
-  /**
-   * Choose one row's component prefix and distribute the available width.
-   *
-   * - If every remaining component fits at its preferred subtree width, use it.
-   * - Otherwise take the largest prefix whose readable minimum columns fit and
-   *   grow those columns proportionally toward their preferred widths.
-   * - A first component that cannot fit is still returned with the full
-   *   available width, so the normal layout path reports the defect.
-   */
-  private planCompactionRow(
-    components: readonly CompactionComponent[],
-    available: number,
-  ): CompactionColumn[] {
-    if (components.length === 0) return [];
-    const gap = this.options.rightGroupGap;
-    const minWidths = components.map((component) =>
-      this.compactionMinColumnWidth(component.target, available),
-    );
-    const prefWidths = components.map((component) =>
-      this.preferredSubtreeWidth(component.target.id, available),
-    );
-    const allPref =
-      prefWidths.reduce((total, value) => total + value, 0) + gap * (components.length - 1);
-    if (allPref <= available + EPSILON) {
-      return components.map((component, index) => ({
-        component,
-        allocation: Math.max(minWidths[index]!, prefWidths[index]!),
-      }));
-    }
-
-    let count = 0;
-    let used = 0;
-    for (let cursor = 0; cursor < components.length; cursor += 1) {
-      const next = used + minWidths[cursor]! + (cursor === 0 ? 0 : gap);
-      if (next > available + EPSILON) break;
-      used = next;
-      count = cursor + 1;
-    }
-    if (count === 0) count = 1;
-
-    const prefix = components.slice(0, count);
-    const mins = minWidths.slice(0, count);
-    const prefs = prefWidths.slice(0, count);
-    const usedMin = mins.reduce((total, value) => total + value, 0) + gap * (count - 1);
-    const extra = Math.max(0, available - usedMin);
-    const diffs = prefs.map((pref, index) => Math.max(0, pref - mins[index]!));
-    const totalDiff = diffs.reduce((total, value) => total + value, 0);
-    return prefix.map((component, index) => {
-      const min = mins[index]!;
-      const pref = Math.max(min, prefs[index]!);
-      const allocation =
-        totalDiff > 0 ? Math.min(pref, min + (extra * diffs[index]!) / totalDiff) : min;
-      return { component, allocation };
-    });
-  }
-
-  /** Readable card width a component needs before it can be squeezed. */
-  private compactionRequiredCardWidth(target: ContentBlock): number {
-    const chrome = 2 * (this.options.cardPadding + this.options.cardBorder);
-    const measurement = this.measure(target, { kind: 'min-content' });
-    const minContent = Math.max(this.options.minContentWidth, measurement.minContentWidth);
-    return minContent + chrome;
-  }
-
-  /** Readable minimum card width for a component at the available width. */
-  private compactionMinCardWidth(target: ContentBlock, available: number): number {
-    const chrome = 2 * (this.options.cardPadding + this.options.cardBorder);
-    if (available <= chrome + EPSILON) return Math.max(0, available);
-    return Math.min(available, this.compactionRequiredCardWidth(target));
-  }
-
-  /**
-   * Readable minimum column for a component. The widest min-card anywhere in
-   * the subtree must fit after the deepest allowed indent, so a column can
-   * always fall back to wrapping without clipping a descendant.
-   */
-  private compactionMinColumnWidth(target: ContentBlock, available: number): number {
-    const card = this.compactionMinCardWidth(target, available);
-    if (!this.hasPrimaryComponents(target.id)) return card;
-    const widest = this.subtreeMinCardWidth(target.id, available);
-    return Math.min(
-      available,
-      Math.max(card, widest) + Math.min(this.options.wrapIndent, this.options.maxWrapIndent),
-    );
-  }
-
-  /** Widest readable min card anywhere in this primary subtree. */
-  private subtreeMinCardWidth(blockId: string, available: number): number {
-    const key = `${blockId}:${available.toFixed(2)}`;
-    const cached = this.subtreeMinCardCache.get(key);
-    if (cached !== undefined) return cached;
-    const block = this.document.blocks[blockId];
-    if (!block) return 0;
-    if (this.subtreeMinCardStack.has(blockId)) {
-      return this.compactionMinCardWidth(block, available);
-    }
-    this.subtreeMinCardStack.add(blockId);
-    let widest = this.compactionMinCardWidth(block, available);
-    for (const branch of this.childrenMap.get(blockId) ?? []) {
-      const target = this.document.blocks[branch.targetBlockId];
-      if (!target) continue;
-      widest = Math.max(widest, this.subtreeMinCardWidth(target.id, available));
-    }
-    this.subtreeMinCardStack.delete(blockId);
-    this.subtreeMinCardCache.set(key, widest);
-    return widest;
-  }
-
-  /**
-   * Left origin for a wrapped compaction row. One wrap indent from the block,
-   * capped at the owning column's max indent; if that leaves less than a
-   * readable card, move left within the column instead of clipping.
-   */
-  private compactionWrapX(
-    blockX: number,
-    columnOriginX: number,
-    rightLimit: number,
-    minCard: number,
-  ): number {
-    const indent = Math.max(
-      columnOriginX,
-      Math.min(
-        blockX + this.options.wrapIndent,
-        columnOriginX + Math.min(this.options.wrapIndent, this.options.maxWrapIndent),
-      ),
-    );
-    const maxStart = Math.max(columnOriginX, rightLimit - minCard);
-    return Math.min(indent, maxStart);
-  }
-
-  private hasPrimaryComponents(blockId: string): boolean {
-    return (this.childrenMap.get(blockId) ?? []).some(
-      (branch) => this.document.blocks[branch.targetBlockId] !== undefined,
-    );
-  }
-
-  /**
-   * Preferred subtree width: the card plus its own component row(s), bounded by
-   * the available width. This is the width a component would take if it had a
-   * row to itself; row packing shrinks it toward `compactionMinColumnWidth`.
-   */
-  private preferredSubtreeWidth(blockId: string, available: number): number {
-    if (available <= EPSILON) return 0;
-    const key = `${blockId}:${available.toFixed(2)}`;
-    const cached = this.preferredWidthCache.get(key);
-    if (cached !== undefined) return cached;
-    const block = this.document.blocks[blockId];
-    if (!block) return 0;
-    if (this.preferredWidthStack.has(blockId)) return 0;
-    this.preferredWidthStack.add(blockId);
-    const box = this.resolveBlockBox(block, available);
-    let width = box.width;
-    const branches = this.childrenMap.get(blockId) ?? [];
-    if (branches.length > 0 && available > box.width + this.options.rightGroupGap) {
-      const remaining = available - box.width - this.options.rightGroupGap;
-      const widths: number[] = [];
-      for (const branch of branches) {
-        const target = this.document.blocks[branch.targetBlockId];
-        if (!target) continue;
-        widths.push(this.preferredSubtreeWidth(target.id, remaining));
-      }
-      if (widths.length > 0) {
-        width = Math.min(
-          available,
-          box.width +
-            this.options.rightGroupGap +
-            this.packPreferredRows(widths, remaining, this.options.rightGroupGap),
-        );
-      }
-    }
-    // A component may never advertise less than a column in which its own
-    // descendants can still be wrapped at a readable width.
-    width = Math.max(width, this.compactionMinColumnWidth(block, available));
-    this.preferredWidthStack.delete(blockId);
-    this.preferredWidthCache.set(key, width);
-    return width;
-  }
-
-  /** Greedy preferred-width row packing; returns the widest row. */
-  private packPreferredRows(widths: readonly number[], available: number, gap: number): number {
-    let rowWidth = 0;
-    let maxRow = 0;
-    for (const raw of widths) {
-      const width = Math.min(raw, available);
-      if (rowWidth > 0 && rowWidth + gap + width > available + EPSILON) {
-        maxRow = Math.max(maxRow, rowWidth);
-        rowWidth = width;
-      } else {
-        rowWidth += (rowWidth > 0 ? gap : 0) + width;
-      }
-    }
-    return Math.max(maxRow, rowWidth);
-  }
-
-  private noteDuplicatePrimary(
+  noteDuplicatePrimary(
     kind: 'Primary' | 'Anchored',
     branch: BranchRecord,
     target: ContentBlock,
@@ -1452,89 +985,6 @@ class LayoutBuilder {
       chapterId,
       blocksExport: false,
     });
-  }
-
-  /**
-   * Plan the R2b beside callout lane without placing anything.
-   *
-   * This is the legacy `calloutModes: false` regression path, not the
-   * production A/B2 callout-mode path. Its row origin is the resolved
-   * `PageTheme.childIndent` (`LayoutOptions.childIndent`); only the historical
-   * readability floor and warning-anchor inset stay as named engine constants.
-   *
-   * The left lane is the parent card's horizontal band. A callout keeps its
-   * anchor-aligned x while that leaves the preferred minimum content width;
-   * otherwise it clamps left to the parent content edge and keeps the
-   * connector (spec OD-8). If even that lane cannot hold the callout's measured
-   * min-content, the caller falls back to the stacked order for the block.
-   */
-  private planBesideCallouts(
-    anchored: readonly BranchRecord[],
-    anchorAttachments: readonly AnchorAttachment[],
-    x: number,
-    width: number,
-    chapterId: string,
-  ): BesideCallout[] | null {
-    const laneLeft = x + this.options.cardPadding + this.options.cardBorder;
-    const laneRight = x + width;
-    const chrome = 2 * (this.options.cardPadding + this.options.cardBorder);
-    const preferredCardWidth = this.options.minContentWidth + chrome;
-    const plan: BesideCallout[] = [];
-    for (const branch of anchored) {
-      const target = this.document.blocks[branch.targetBlockId];
-      if (!target) continue;
-      if (this.visited.has(target.id)) {
-        this.noteDuplicatePrimary('Anchored', branch, target, chapterId);
-        continue;
-      }
-      const anchorId = branch.source.anchorId ?? null;
-      const attachment = anchorId
-        ? (anchorAttachments.find((candidate) => candidate.anchorId === anchorId) ?? null)
-        : null;
-      const desiredX = Math.max(
-        laneLeft,
-        attachment?.calloutX ??
-          attachment?.warningPoint?.x ??
-          x + width - LEGACY_BESIDE_ANCHOR_INSET,
-      );
-      let calloutX = desiredX + preferredCardWidth <= laneRight + EPSILON
-        ? desiredX
-        : laneLeft;
-      // A callout too close to the lane left cannot sit to the right of the
-      // shared left trunk. Shift it to the row indent when the lane still
-      // offers a readable card; otherwise keep the minimum stem from the
-      // parent's left edge so a left entry never degenerates into a top entry.
-      const stemLeft = laneLeft + this.options.childIndent;
-      const shiftReadable = (left: number): boolean => {
-        const available = laneRight - left;
-        if (available - chrome < LEGACY_BESIDE_READABLE_WIDTH - EPSILON) return false;
-        const shifted = this.resolveBlockBox(target, available);
-        return !shifted.contentTooWide && !shifted.horizontalOverflow;
-      };
-      if (calloutX < stemLeft) {
-        if (shiftReadable(stemLeft)) {
-          calloutX = stemLeft;
-        } else {
-          const minimumStemLeft = Math.max(laneLeft, x + PAGE_EDGE_STYLE.stemMin);
-          if (calloutX < minimumStemLeft && shiftReadable(minimumStemLeft)) {
-            calloutX = minimumStemLeft;
-          }
-        }
-      }
-      const available = laneRight - calloutX;
-      if (available <= chrome + EPSILON) return null;
-      const box = this.resolveBlockBox(target, available);
-      if (box.contentTooWide || box.horizontalOverflow) return null;
-      plan.push({
-        branch,
-        target,
-        x: calloutX,
-        rightLimit: laneRight,
-        anchorId,
-        attachment,
-      });
-    }
-    return plan.length > 0 ? plan : null;
   }
 
   private makePlaceholderBlock(
@@ -1576,186 +1026,6 @@ class LayoutBuilder {
     this.visited.add(block.id);
     this.stack.delete(block.id);
     return placeholder;
-  }
-
-  /**
-   * Turn the document's semantic anchor states into layout geometry. The state
-   * comes from the session's `AnchorResolutionView`; this method only picks the
-   * measured rectangle(s) and the attach point. It never derives a state from
-   * rect counts or an occurrence hint.
-   */
-  private resolveAnchors(
-    block: ContentBlock,
-    measurement: BlockMeasurement,
-    width: number,
-    x: number,
-    y: number,
-    chapterId: string,
-  ): AnchorAttachment[] {
-    const attachments: AnchorAttachment[] = [];
-    const contentLeft = x + this.options.cardPadding + this.options.cardBorder;
-    const contentTop = y + measurement.contentTop;
-    const contentRect = {
-      x: contentLeft,
-      y: contentTop,
-      width: measurement.contentWidth,
-      height: measurement.contentHeight,
-    };
-    const entries: readonly AnchorViewEntry[] = this.anchorView?.byBlock[block.id] ?? [];
-    /** Card lane for a range the measurement cannot locate (callout indent). */
-    const laneX = x + this.options.calloutCardIndent;
-    const laneTrunkX = x + this.options.calloutTrunkInset;
-    for (const entry of entries) {
-      // Idle anchors have no branch yet and block-missing anchors have no placed
-      // block: neither gets an attachment, a defect or a dot.
-      if (entry.state === 'idle' || entry.state === 'block-missing') continue;
-      const rects = measurement.anchors
-        .filter((anchor) => anchor.anchorId === entry.anchorId)
-        .sort((a, b) => a.occurrence - b.occurrence);
-      if (entry.state === 'resolved') {
-        let rect = contentRect;
-        let attachPoint = {
-          x: contentRect.x + contentRect.width,
-          y: contentRect.y + contentRect.height / 2,
-        };
-        let calloutX = contentRect.x;
-        // Every callout placed below uses the callout trunk inset; the zero-rect
-        // fallback also starts its edge there.
-        const calloutTrunkInset = this.options.calloutTrunkInset;
-        if (rects.length === 0) {
-          // A selector-resolved range has no measured wrapper. Attach to the
-          // whole block content box and record the fallback; the state stays
-          // resolved and no dot is drawn (spec §8.7). The callout uses the
-          // dedicated lane offset so it never touches the page border, and its
-          // edge starts at the callout trunk inset.
-          this.anchorGeometryFallbacks.push(entry.anchorId);
-          calloutX = laneX;
-          attachPoint = {
-            x: laneTrunkX,
-            y: contentTop + measurement.contentHeight / 2,
-          };
-        } else {
-          // A resolved binding is contiguous by definition, so the union of its
-          // measured wrappers is exactly the range's box. The attach point is
-          // the right-centre of the range's last line.
-          const left = Math.min(...rects.map((candidate) => candidate.x));
-          const top = Math.min(...rects.map((candidate) => candidate.y));
-          const right = Math.max(...rects.map((candidate) => candidate.x + candidate.width));
-          const bottom = Math.max(...rects.map((candidate) => candidate.y + candidate.height));
-          rect = {
-            x: contentLeft + left,
-            y: contentTop + top,
-            width: right - left,
-            height: bottom - top,
-          };
-          calloutX = rect.x;
-          const last = rects[rects.length - 1] as (typeof rects)[number];
-          attachPoint = {
-            x: contentLeft + last.x + last.width,
-            y: contentTop + last.y + last.height / 2,
-          };
-        }
-        // The card never starts left of the callout lane: the below trunk sits
-        // at +24 and the card at +38, so the stem stays visible even when the
-        // measured range begins at the block's content left.
-        calloutX = Math.max(calloutX, laneX);
-        const attachment: AnchorAttachment = {
-          anchorId: entry.anchorId,
-          blockId: block.id,
-          state: 'resolved',
-          rect,
-          calloutX,
-          calloutTrunkInset,
-          attachPoint,
-          warningPoint: null,
-        };
-        attachments.push(attachment);
-        this.anchors.push(attachment);
-        continue;
-      }
-      // A broken/ambiguous anchor is a dot at the block's top-right, but its
-      // callout card keeps the measured lane it would have had while the
-      // binding still resolved. A range with no measured rect uses the callout
-      // indent so the card cannot touch the page border.
-      const warningPoint = {
-        // The dot sits on the placed (possibly clamped) card, never on the
-        // unclamped measurement width.
-        x: x + width - 16,
-        y: y + Math.max(8, measurement.contentTop / 2),
-      };
-      const hasRects = rects.length > 0;
-      const attachment: AnchorAttachment = {
-        anchorId: entry.anchorId,
-        blockId: block.id,
-        state: entry.state,
-        rect: null,
-        // A warning card keeps the measured lane when it is already right of
-        // the callout lane, but never starts left of it: the below trunk at
-        // +24 would otherwise pass behind the card.
-        calloutX: hasRects
-          ? Math.max(contentLeft + Math.min(...rects.map((candidate) => candidate.x)), laneX)
-          : laneX,
-        calloutTrunkInset: this.options.calloutTrunkInset,
-        attachPoint: null,
-        warningPoint,
-      };
-      attachments.push(attachment);
-      this.anchors.push(attachment);
-      if (entry.state === 'broken') {
-        this.addDefect({
-          code: 'broken-anchor',
-          severity: 'warning',
-          message: `Anchor ${entry.anchorId} on block ${block.id} could not be resolved; its branch still exports once, marked at a fallback point.`,
-          blockId: block.id,
-          chapterId,
-          blocksExport: false,
-        });
-      } else {
-        this.addDefect({
-          code: 'ambiguous-anchor',
-          severity: 'warning',
-          message: `Anchor ${entry.anchorId} on block ${block.id} matches multiple spans and needs explicit repair; the branch still exports once from a warning point.`,
-          blockId: block.id,
-          chapterId,
-          blocksExport: false,
-        });
-      }
-    }
-    return attachments;
-  }
-
-  private resolveIncomingAnchor(attachment: AnchorAttachment | null): IncomingAnchor {
-    if (!attachment) return { anchorId: null, state: 'none', rect: null, warningPoint: null };
-    return {
-      anchorId: attachment.anchorId,
-      state: attachment.state,
-      rect: attachment.rect,
-      warningPoint: attachment.warningPoint,
-    };
-  }
-
-  private compareAnchoredBranches(
-    a: BranchRecord,
-    b: BranchRecord,
-    parentAnchors: AnchorAttachment[],
-  ): number {
-    const ao = this.anchorSortKey(a, parentAnchors);
-    const bo = this.anchorSortKey(b, parentAnchors);
-    if (ao.y !== bo.y) return ao.y - bo.y;
-    if (ao.x !== bo.x) return ao.x - bo.x;
-    return compareBranches(a, b);
-  }
-
-  private anchorSortKey(
-    branch: BranchRecord,
-    parentAnchors: AnchorAttachment[],
-  ): { x: number; y: number } {
-    const anchorId = branch.source.anchorId;
-    const attachment = anchorId
-      ? parentAnchors.find((candidate) => candidate.anchorId === anchorId)
-      : undefined;
-    if (attachment?.rect) return { x: attachment.rect.x, y: attachment.rect.y };
-    return { x: Number.MAX_SAFE_INTEGER, y: Number.MAX_SAFE_INTEGER };
   }
 
   private buildEdges(): void {
