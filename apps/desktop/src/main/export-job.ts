@@ -17,7 +17,7 @@
  * validation are unit-testable without Electron.
  */
 
-import { link, open, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
+import { link, open, readdir, readFile, realpath, rename, rm, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import type { PdfInspection } from '@noteforest/pdf/node';
 import type {
@@ -142,6 +142,17 @@ function isPathInside(root: string, candidate: string): boolean {
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
 }
 
+async function canonicalPath(target: string): Promise<string> {
+  const resolved = resolve(target);
+  try {
+    return await realpath(resolved);
+  } catch {
+    const parent = dirname(resolved);
+    if (parent === resolved) return resolved;
+    return join(await canonicalPath(parent), basename(resolved));
+  }
+}
+
 /**
  * Exclusive temp creation (S3-3): `wx` refuses an existing path, `0o600` keeps
  * the temp private, and `sync` flushes the bytes before the rename/link.
@@ -221,6 +232,9 @@ function normalizeInput(value: unknown): NormalizedInput | { error: string } {
   }
   const packageRoot = resolve(packagePath);
   const resolvedOutput = resolve(outputPath);
+  if (!/\.pdf$/i.test(resolvedOutput)) {
+    return { error: 'The output path must end with .pdf.' };
+  }
   // Source-package protection (S3-3): the export must never write into the
   // open document package (document.json, assets, backups, or a child path).
   if (isPathInside(packageRoot, resolvedOutput)) {
@@ -239,6 +253,7 @@ function normalizeInput(value: unknown): NormalizedInput | { error: string } {
 
 export class PdfExportManager {
   private readonly jobs = new Map<string, InternalJob>();
+  private readonly completedOutputs = new Set<string>();
   private readonly deps: Required<
     Pick<
       ExportJobDependencies,
@@ -330,8 +345,12 @@ export class PdfExportManager {
     return job === undefined ? null : structuredClone(job.view);
   }
 
-  /**
-   * Request cancellation. The run aborts at the next await boundary, closes the
+  async hasCompletedOutput(outputPath: string): Promise<boolean> {
+    if (this.completedOutputs.has(resolve(outputPath))) return true;
+    return this.completedOutputs.has(await canonicalPath(outputPath));
+  }
+
+  /** Request cancellation. The run aborts at the next await boundary, closes the
    * hidden window, and deletes the temp file; the output path is never partial.
    */
   cancelExport(jobId: string): boolean {
@@ -354,6 +373,16 @@ export class PdfExportManager {
   private async run(job: InternalJob): Promise<void> {
     const { view, input } = job;
     try {
+      const [canonicalPackage, canonicalOutput] = await Promise.all([
+        canonicalPath(input.packagePath),
+        canonicalPath(input.outputPath),
+      ]);
+      if (isPathInside(canonicalPackage, canonicalOutput)) {
+        throw new ExportJobError(
+          'invalid-input',
+          'The output path cannot be the document package or a path inside it.',
+        );
+      }
       await cleanupStalePartials(input.outputPath);
       if (!job.view.overwrite && (await this.deps.exists(input.outputPath))) {
         throw new ExportJobError(
@@ -509,6 +538,8 @@ export class PdfExportManager {
             `Could not move the PDF into place: ${messageOf(error)}`,
           );
         }
+        this.completedOutputs.add(resolve(input.outputPath));
+        this.completedOutputs.add(await canonicalPath(input.outputPath));
         this.finish(job, 'done', 'done');
       } finally {
         job.session = null;

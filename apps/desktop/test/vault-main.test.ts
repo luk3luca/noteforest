@@ -8,13 +8,20 @@ import {
   closeAllStores,
   closeDocument,
   createDocument,
+  createDraftSession,
   createVaultFolder,
   dirtyDocuments,
+  isKnownLibraryDirectory,
+  isKnownLibraryRoot,
+  materializeDraftSession,
   moveVaultEntry,
+  openLibraryPath,
   readSession,
   refreshLibrary,
+  removeRecentLibraryRoot,
   renameVaultFolder,
   saveDocumentSettings,
+  saveRendererSession,
   scanLibrary,
   trashDocument,
   trashPreflight,
@@ -604,5 +611,99 @@ describe('vault scan cache', () => {
         children: [{ kind: 'folder', name: 'Inside' }, { kind: 'markdown' }],
       },
     ]);
+  });
+
+  it('confines known library directory/root checks (C-01, H-02)', async () => {
+    await activeLibraryPath();
+    const outsideDir = path.join(root, 'outside');
+    await fs.mkdir(outsideDir, { recursive: true });
+    const fileInLib = path.join(library, 'plain.txt');
+    await fs.writeFile(fileInLib, 'not a dir');
+
+    expect(await isKnownLibraryDirectory(library)).toBe(true);
+    expect(await isKnownLibraryDirectory(outsideDir)).toBe(false);
+    expect(await isKnownLibraryDirectory(fileInLib)).toBe(false);
+    expect(await isKnownLibraryRoot(library)).toBe(true);
+    expect(await isKnownLibraryRoot(outsideDir)).toBe(false);
+  });
+
+  it('blocks renameVaultFolder on unsaved notes and live locks, and closes open stores (H-03)', async () => {
+    await activeLibraryPath();
+    const folder = path.join(library, 'Course');
+    await fs.mkdir(folder, { recursive: true });
+    const draft = await createDraftSession({ targetFolderPath: folder });
+    if (!draft.ok) throw new Error(draft.message);
+    const materialized = await materializeDraftSession(draft.draft.snapshot.packagePath);
+    if (!materialized.ok) throw new Error(materialized.message);
+    const packagePath = materialized.packagePath;
+
+    const chapterId = draft.draft.snapshot.document.chapters[0]?.id;
+    expect(chapterId).toBeTruthy();
+    await applyCommand(packagePath, {
+      type: 'block.create',
+      placement: { kind: 'top-level', chapterId: chapterId ?? '' },
+    });
+    const blockedUnsaved = await renameVaultFolder(folder, 'Course Renamed');
+    expect(blockedUnsaved.ok).toBe(false);
+    if (!blockedUnsaved.ok) expect(blockedUnsaved.code).toBe('unsaved');
+
+    await closeDocument(packagePath, { save: true });
+    await writeLiveLock(packagePath);
+    const lockPath = lockPathForPackage(packagePath, support);
+    const blockedLock = await renameVaultFolder(folder, 'Course Renamed');
+    expect(blockedLock.ok).toBe(false);
+    if (!blockedLock.ok) expect(blockedLock.code).toBe('locked');
+
+    await fs.rm(lockPath, { force: true });
+    const renamed = await renameVaultFolder(folder, 'Course Renamed');
+    expect(renamed.ok).toBe(true);
+  });
+
+  it('coalesces concurrent ensureDraftMaterialized calls and invalidates scan cache (H-04)', async () => {
+    await activeLibraryPath();
+    await scanLibrary();
+    const draft = await createDraftSession();
+    if (!draft.ok) throw new Error(draft.message);
+    const key = draft.draft.snapshot.packagePath;
+
+    const [first, second] = await Promise.all([
+      materializeDraftSession(key),
+      materializeDraftSession(key),
+    ]);
+    expect(first.ok).toBe(true);
+    expect(second.ok).toBe(true);
+    if (first.ok && second.ok) {
+      expect(first.packagePath).toBe(second.packagePath);
+    }
+    const after = await scanLibrary();
+    expect(after.documents).toHaveLength(1);
+  });
+
+  it('serializes session writes, preserves main-owned activeLibrary, and removes symlinked recent roots (M-01, M-05)', async () => {
+    await activeLibraryPath();
+    await saveRendererSession({ tabs: [], activeTab: null });
+    const saved = await readSession();
+    expect(saved.activeLibrary).toBe(library);
+
+    const otherLib = path.join(root, 'other-lib');
+    await fs.mkdir(otherLib, { recursive: true });
+    const linkLib = path.join(root, 'other-lib-link');
+    await fs.symlink(otherLib, linkLib);
+    await openLibraryPath(otherLib);
+    const removed = await removeRecentLibraryRoot(linkLib);
+    expect(removed.ok).toBe(true);
+    if (removed.ok) {
+      expect(removed.library.libraries.some((entry) => entry.name === 'other-lib')).toBe(false);
+    }
+  });
+
+  it('ships production CSP without ws: or localhost in index.html (H-01)', async () => {
+    const html = await fs.readFile(
+      path.join(process.cwd(), 'apps/desktop/src/renderer/index.html'),
+      'utf8',
+    );
+    expect(html).toContain("connect-src 'self';");
+    expect(html).not.toContain('ws:');
+    expect(html).not.toContain('localhost');
   });
 });

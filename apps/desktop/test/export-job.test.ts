@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp, readFile, readdir, rm, utimes, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { NoteDocument, PageSetup } from '@noteforest/layout';
@@ -599,5 +599,38 @@ describe('PdfExportManager', () => {
     expect(job.status).toBe('failed');
     expect(job.error?.code).toBe('window-failed');
     expect(await readdir(dir)).toEqual([]);
+  });
+
+  it('requires .pdf extension, enforces realpath containment, and tracks completed outputs (H-02)', async () => {
+    let nextId = 0;
+    const { manager, dir, outputPath } = await harness({
+      createJobId: () => `job-${++nextId}`,
+    });
+    const nonPdf = manager.exportPdf({
+      packagePath: '/library/export-test',
+      outputPath: join(dir, 'not-a-pdf.txt'),
+    });
+    expect(nonPdf.ok).toBe(false);
+
+    const pkg = join(dir, 'note.nf');
+    const linkPkg = join(dir, 'note-link.nf');
+    await writeFile(join(dir, 'dummy.txt'), 'x');
+    const realPkg = await mkdtemp(join(tmpdir(), 'noteforest-export-pkg-'));
+    tempDirs.push(realPkg);
+    await symlink(realPkg, linkPkg);
+    manager.exportPdf({
+      packagePath: linkPkg,
+      outputPath: join(realPkg, 'inside.pdf'),
+    });
+    const contained = await waitTerminal(manager, 'job-1');
+    expect(contained.status).toBe('failed');
+    expect(contained.error?.code).toBe('invalid-input');
+    expect(await manager.hasCompletedOutput(join(realPkg, 'inside.pdf'))).toBe(false);
+
+    expect(await manager.hasCompletedOutput(outputPath)).toBe(false);
+    manager.exportPdf({ packagePath: pkg, outputPath });
+    const done = await waitTerminal(manager, 'job-2');
+    expect(done.status).toBe('done');
+    expect(await manager.hasCompletedOutput(outputPath)).toBe(true);
   });
 });

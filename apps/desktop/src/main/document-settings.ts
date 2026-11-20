@@ -59,10 +59,36 @@ async function uniqueSideCopyPath(filePath: string, label: string): Promise<stri
   return target;
 }
 
+const preservedCorruptCopies = new Map<
+  string,
+  { mtimeMs: number; size: number; backupPath: string }
+>();
+
 export async function preserveCorruptFile(filePath: string): Promise<string | null> {
-  const target = await uniqueSideCopyPath(filePath, 'corrupt');
+  const resolved = path.resolve(filePath);
+  let stats: { mtimeMs: number; size: number };
   try {
-    await fs.copyFile(filePath, target);
+    stats = await fs.stat(resolved);
+  } catch {
+    return null;
+  }
+  const existing = preservedCorruptCopies.get(resolved);
+  if (
+    existing !== undefined &&
+    existing.mtimeMs === stats.mtimeMs &&
+    existing.size === stats.size &&
+    (await pathExists(existing.backupPath))
+  ) {
+    return existing.backupPath;
+  }
+  const target = await uniqueSideCopyPath(resolved, 'corrupt');
+  try {
+    await fs.copyFile(resolved, target);
+    preservedCorruptCopies.set(resolved, {
+      mtimeMs: stats.mtimeMs,
+      size: stats.size,
+      backupPath: target,
+    });
     return target;
   } catch {
     return null;
@@ -453,22 +479,24 @@ export async function migrateLegacySessionOverrides(
   legacy: readonly LegacySessionOverride[],
   documentIdByPath: ReadonlyMap<string, string>,
 ): Promise<{ entries: DocumentSettingsEntry[]; status: SettingsFileStatus }> {
-  const read = await readDocumentSettingsFile(directory);
-  const migrated = migrateSessionOverrides(read.entries, legacy, documentIdByPath);
-  if (read.status.state === 'corrupt' || read.status.state === 'unreadable') {
-    // Never overwrite a damaged map implicitly, even to migrate a session
-    // override. The session value still applies in memory for this run.
-    return { entries: migrated.entries, status: read.status };
-  }
-  if (migrated.migrated === 0) return { entries: migrated.entries, status: read.status };
-  const written = await writeDocumentSettingsFile(directory, migrated.entries);
-  if (!written.ok) {
-    return {
-      entries: migrated.entries,
-      status: { state: 'unreadable', message: written.message },
-    };
-  }
-  return { entries: migrated.entries, status: { state: 'ok' } };
+  return enqueue(async () => {
+    const read = await readDocumentSettingsFile(directory);
+    const migrated = migrateSessionOverrides(read.entries, legacy, documentIdByPath);
+    if (read.status.state === 'corrupt' || read.status.state === 'unreadable') {
+      // Never overwrite a damaged map implicitly, even to migrate a session
+      // override. The session value still applies in memory for this run.
+      return { entries: migrated.entries, status: read.status };
+    }
+    if (migrated.migrated === 0) return { entries: migrated.entries, status: read.status };
+    const written = await writeEntries(directory, migrated.entries);
+    if (!written.ok) {
+      return {
+        entries: migrated.entries,
+        status: { state: 'unreadable', message: written.message },
+      };
+    }
+    return { entries: migrated.entries, status: { state: 'ok' } };
+  });
 }
 
 /** Test-only: await the serialized queue. */

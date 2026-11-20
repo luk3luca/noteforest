@@ -9,6 +9,7 @@ export function installApplicationMenu(getWindow: () => BrowserWindow | null, se
     Menu.buildFromTemplate(
       buildMenuTemplate({
         isMac: process.platform === 'darwin',
+        isDev: Boolean(process.env['ELECTRON_RENDERER_URL']),
         send,
         getWindow,
       }),
