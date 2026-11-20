@@ -287,9 +287,15 @@ Base Apple silicon Mac (M1, 16 GB), release build, dark theme, no DevTools, cold
 | PDF export | < 10 s | < 30 s |
 | App RSS | < 600 MB | < 1.2 GB |
 
-300 blocks is guaranteed; 1,000 is usable with virtualization, collapse and focus. Do not promise
+300 blocks and 1,000 blocks are guaranteed; 2,000 is the measured scaling ceiling. Do not promise
 5,000. A missed budget is fixed, scoped down, or recorded in an ADR with a user-visible mitigation;
 never silently raised. Re-baseline with the machine and date recorded.
+
+The 300/1,000 rows above describe the original plain-text fixture. The mixed workload (callouts,
+formulas, tables, code, anchors, references, a deep chain and wide sibling groups) has its own
+budgets and a 2,000-block scaling guard in
+[`architecture/performance.md`](architecture/performance.md); use those when a change touches the
+editor projection, the canvas or the paginator.
 
 ---
 

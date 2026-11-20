@@ -4417,6 +4417,259 @@ function withAnchoredBranches(document: Document): Document {
   return document;
 }
 
+/**
+ * Mixed realistic performance seed.
+ *
+ * A note is not 1,000 identical paragraphs: it has a deep chain, a wide sibling
+ * group, callout lanes, formulas, code, tables, long paragraphs, anchors and
+ * reference edges. Those are the structures that stress the editor projection,
+ * anchor resolution, KaTeX/lowlight and the edge overlay. Counts are a mixture,
+ * not a flat list, and callout children are included in the total.
+ */
+function performanceMixedDocument(count = 1000): Document {
+  const document = createCoreDocument({ title: `${count} mixed blocks`, chapterTitle: 'Main' });
+  const second = {
+    id: crypto.randomUUID(),
+    title: 'Appendix',
+    topLevelBlockIds: [] as string[],
+  };
+  document.chapters.push(second);
+  const main = document.chapters[0];
+  if (main === undefined) throw new Error('missing seed chapter');
+
+  const longText = (index: number): string =>
+    `Long study paragraph ${index}. ` +
+    'A characteristic polynomial det(A − λI) = 0 links eigenvalues, trace and determinant; ' +
+    'the quick brown fox jumps over the lazy dog while the proof continues across several lines of reasoning. '.repeat(8);
+
+  const codeText = (index: number): string =>
+    Array.from(
+      { length: 10 },
+      (_, line) => `const value${index}_${line} = sum(matrix, vector); // ${line}`,
+    ).join('\n');
+
+  const bodyFor = (index: number): ContentNode => {
+    if (index % 37 === 0) {
+      return contentOf(
+        paragraph(`Table ${index} · comparison`),
+        {
+          type: 'table',
+          children: Array.from({ length: 5 }, (_, row) => ({
+            type: 'tableRow',
+            children: Array.from({ length: 3 }, (_, col) => ({
+              type: row === 0 ? 'tableHeader' : 'tableCell',
+              children: [
+                paragraph(
+                  row === 0 ? `Column ${col + 1}` : `Cell ${row}.${col + 1} of ${index}`,
+                ),
+              ],
+            })),
+          })),
+        },
+      );
+    }
+    if (index % 13 === 0) {
+      return contentOf({
+        type: 'codeBlock',
+        attrs: { language: 'typescript' },
+        children: [text(codeText(index))],
+      });
+    }
+    if (index % 11 === 0) {
+      return contentOf(
+        paragraph(`Formula ${index}`),
+        {
+          type: 'mathBlock',
+          attrs: { latex: `E_${index} = mc^2 + \\sum_{i=1}^{n} x_i^2` },
+        },
+      );
+    }
+    if (index % 5 === 0) {
+      return contentOf(
+        heading(3, `Topic ${index}`),
+        paragraph(longText(index)),
+        {
+          type: 'bulletList',
+          children: [
+            { type: 'listItem', children: [paragraph(`First point about ${index}`)] },
+            { type: 'listItem', children: [paragraph(`Second point about ${index}`)] },
+          ],
+        },
+      );
+    }
+    if (index % 7 === 0) {
+      return contentOf(
+        paragraph(`Claim ${index}. The proof follows.`),
+        {
+          type: 'blockquote',
+          children: [
+            paragraph(`A quoted remark about ${index} with a short supporting sentence.`),
+          ],
+        },
+      );
+    }
+    if (index % 9 === 0) return contentOf(paragraph(longText(index)));
+    return contentOf(
+      paragraph(
+        `Block ${index}: a short line of study text with an equation-like token x${index}.`,
+      ),
+    );
+  };
+
+  const addBlock = (content: ContentNode, chapterId: string, parentId: string | null): string => {
+    const id = crypto.randomUUID();
+    document.blocks[id] = { id, content };
+    if (parentId === null) {
+      const chapter = document.chapters.find((candidate) => candidate.id === chapterId) ?? main;
+      chapter.topLevelBlockIds.push(id);
+    } else {
+      const siblings = Object.values(document.branches)
+        .filter(
+          (candidate) =>
+            candidate.role === 'primary' && candidate.source.blockId === parentId,
+        )
+        .map((candidate) => candidate.order)
+        .sort();
+      const record = branch(parentId, id, orderKeysAfter(siblings.at(-1) ?? null, 1)[0] ?? 'm');
+      document.branches[record.id] = record;
+    }
+    return id;
+  };
+
+  let index = 0;
+  const nextBody = (): ContentNode => {
+    const body = bodyFor(index);
+    index += 1;
+    return body;
+  };
+
+  // 1) A 24-level deep chain under the first root: deep enough to exercise
+  // ancestor order and nested wrappers without turning the note into an
+  // adversarial 100-level scroll.
+  let current = addBlock(nextBody(), main.id, null);
+  for (let depth = 1; depth < 24; depth += 1) {
+    current = addBlock(nextBody(), main.id, current);
+  }
+
+  // 2) Four wide sibling groups (60 + 3 × 40 direct children): the below-stack
+  // and right-group placement paths at realistic fan-out.
+  const wide = addBlock(nextBody(), main.id, null);
+  for (let child = 0; child < 60; child += 1) addBlock(nextBody(), main.id, wide);
+  for (let group = 0; group < 3; group += 1) {
+    const parent = addBlock(nextBody(), main.id, null);
+    for (let child = 0; child < 40; child += 1) addBlock(nextBody(), main.id, parent);
+  }
+
+  // 3) A balanced forest for the rest; every fourth root goes to the appendix.
+  let wave = 0;
+  while (index < count) {
+    const chapterId = wave % 4 === 3 ? second.id : main.id;
+    const root = addBlock(nextBody(), chapterId, null);
+    for (let child = 0; child < 3 && index < count; child += 1) {
+      const childId = addBlock(nextBody(), chapterId, root);
+      for (let grand = 0; grand < 3 && index < count; grand += 1) {
+        addBlock(nextBody(), chapterId, childId);
+      }
+    }
+    wave += 1;
+  }
+
+  // 4) Anchored children: text callouts on every 10th block, plus formula and
+  // code anchors on a slice of the atomic blocks.
+  const ids = Object.keys(document.blocks);
+  for (const [position, blockId] of ids.entries()) {
+    if (position % 10 !== 0) continue;
+    const block = document.blocks[blockId];
+    if (block === undefined) continue;
+    const anchorId = `perf-mixed-text-${position}`;
+    const anchored = withTextAnchor(block.content, anchorId);
+    if (anchored.quote.length === 0) continue;
+    block.content = anchored.content;
+    document.anchors[anchorId] = {
+      id: anchorId,
+      blockId,
+      kind: 'text',
+      selector: { kind: 'text', quote: anchored.quote, occurrenceHint: 1 },
+      quote: anchored.quote,
+      occurrenceHint: 1,
+    };
+    const target = crypto.randomUUID();
+    document.blocks[target] = {
+      id: target,
+      content: contentOf(paragraph(`Callout on “${anchored.quote}” from block ${position}.`)),
+    };
+    const record = branch(blockId, target, 'm');
+    record.source.anchorId = anchorId;
+    document.branches[record.id] = record;
+  }
+
+  for (const [position, blockId] of ids.entries()) {
+    if (position % 23 !== 0) continue;
+    const block = document.blocks[blockId];
+    if (block === undefined) continue;
+    const children = block.content.children ?? [];
+    const formula = children.find((node) => node.type === 'mathBlock');
+    const code = children.find((node) => node.type === 'codeBlock');
+    if (formula === undefined && code === undefined) continue;
+    if (formula !== undefined) {
+      const anchorId = `perf-mixed-formula-${position}`;
+      formula.attrs = { ...(formula.attrs ?? {}), anchorIds: [anchorId] };
+      const latex = typeof formula.attrs['latex'] === 'string' ? formula.attrs['latex'] : '';
+      document.anchors[anchorId] = {
+        id: anchorId,
+        blockId,
+        kind: 'formula',
+        selector: { kind: 'formula', form: 'whole', latex },
+        quote: latex,
+      };
+    } else if (code !== undefined) {
+      const anchorId = `perf-mixed-code-${position}`;
+      code.attrs = { ...(code.attrs ?? {}), anchorIds: [anchorId] };
+      const source = code.children?.map((node) => node.text ?? '').join('') ?? '';
+      const quote = 'sum(matrix, vector)';
+      const start = source.indexOf(quote);
+      if (start >= 0) {
+        document.anchors[anchorId] = {
+          id: anchorId,
+          blockId,
+          kind: 'code',
+          selector: {
+            kind: 'code',
+            form: 'range',
+            quote,
+            occurrenceHint: 1,
+            startOffset: start,
+            endOffset: start + quote.length,
+            lineStart: 1,
+            lineEnd: 1,
+          },
+          quote,
+          occurrenceHint: 1,
+        };
+      }
+    }
+  }
+
+  // 5) Reference edges across the forest.
+  const all = Object.keys(document.blocks);
+  for (let position = 0; position < all.length; position += 15) {
+    const source = all[position];
+    const target = all[(position * 7 + 11) % all.length];
+    if (source === undefined || target === undefined || source === target) continue;
+    const record: Branch = {
+      id: crypto.randomUUID(),
+      source: { blockId: source },
+      targetBlockId: target,
+      role: 'reference',
+      order: orderKeysAfter(null, 1)[0] ?? 'm',
+    };
+    document.branches[record.id] = record;
+  }
+
+  document.updatedAt = new Date().toISOString();
+  return document;
+}
+
 function performanceDocument(count = 300, anchored = false): Document {
   const document = createCoreDocument({ title: `${count} blocks`, chapterTitle: 'Stress test' });
   const chapter = document.chapters[0];
@@ -4460,7 +4713,7 @@ function performanceDocument(count = 300, anchored = false): Document {
 }
 
 export async function seedDocument(
-  kind: 'demo' | 'performance' | 'performance-1000' | 'performance-anchors',
+  kind: 'demo' | 'performance' | 'performance-1000' | 'performance-anchors' | 'performance-mixed' | 'performance-mixed-2000',
 ): Promise<{
   snapshot: OpenDocumentSnapshot;
   library: LibraryView;
@@ -4469,7 +4722,12 @@ export async function seedDocument(
   const document =
     kind === 'demo'
       ? demoDocument()
-      : performanceDocument(kind === 'performance-1000' ? 1000 : 300, kind === 'performance-anchors');
+      : kind === 'performance-mixed' || kind === 'performance-mixed-2000'
+        ? performanceMixedDocument(kind === 'performance-mixed-2000' ? 2000 : 1000)
+        : performanceDocument(
+            kind === 'performance-1000' ? 1000 : 300,
+            kind === 'performance-anchors',
+          );
   const packagePath = await writeSeedDocument(document.title, document);
   const opened = await openStore(packagePath);
   if ('error' in opened) throw new Error(opened.error);

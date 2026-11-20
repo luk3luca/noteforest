@@ -17,13 +17,11 @@ import type {
   Document,
 } from '@noteforest/core';
 import {
-  anchoredChildBranches,
   buildAnchorIndex,
-  directChildBranches,
-  directChildIds,
   normalizeAnchorIds,
 } from '@noteforest/core';
 import { assetUrlFor } from './asset-url';
+import { structureIndexFor } from './structure-cache';
 import { anchorQuote, anchorState } from './tree';
 
 export interface PMMark {
@@ -400,10 +398,13 @@ export function projectPrimaryChildren(
     assetAvailability,
   }),
 ): PrimaryChildProjection {
-  const callouts = anchoredChildBranches(document, parentBlockId)
+  const index = structureIndexFor(document);
+  const callouts = index
+    .anchoredChildren(parentBlockId)
     .filter((branch) => document.blocks[branch.targetBlockId] !== undefined)
     .map((branch) => toCallout(document, parentBlockId, branch, anchorIndex));
-  const direct = directChildBranches(document, parentBlockId)
+  const direct = index
+    .directChildren(parentBlockId)
     .filter((branch) => document.blocks[branch.targetBlockId] !== undefined)
     .map((branch) => ({ branchId: branch.id, blockId: branch.targetBlockId }));
   return {
@@ -446,10 +447,11 @@ export function buildBlockNode(
   if (block === undefined) return null;
   seen.add(id);
   const isCollapsed = collapsed.has(id);
+  const index = structureIndexFor(document);
   const projection = projectPrimaryChildren(document, id, assetAvailability, anchorIndex);
   // The branch port's hidden count is every primary child, anchored callouts
   // included, because collapsing hides both groups.
-  const childCount = directChildIds(document, id).filter(
+  const childCount = index.childIds(id).filter(
     (childId) => document.blocks[childId] !== undefined,
   ).length;
   const callout = belowRow?.kind === 'callout' ? belowRow.callout : undefined;

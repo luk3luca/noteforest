@@ -262,7 +262,7 @@ However, the audit uncovered **real, reproducible defects** concentrated in six 
 
 ### Performance & 1,000-Block Scalability
 
-- [ ] **`H-31` Compounding $O(N^2)$ scans and unnecessary full-document work across Core and Renderer**
+- [x] **`H-31` Compounding $O(N^2)$ scans and unnecessary full-document work across Core and Renderer**
   - **Locations:**
     - `packages/core/src/anchor-index.ts:206-234`: `update()` fails to reuse cached blocks when `blockKeys` is omitted, and `structuredClone` in `executeCommand` breaks `cached.content === block.content`, forcing `JSON.stringify` on every cached block (and `wanted` grows monotonically with lazy lookups).
     - `packages/core/src/structure.ts:27-160`: `directChildBranches`, `anchoredChildBranches` (calls `resolveAnchor` inside `.sort()`!), `primaryParentBranch`, `subtreeBlockIds`, and `isDescendantOf` linearly scan `Object.values(document.branches)` per call.
@@ -272,6 +272,7 @@ However, the audit uncovered **real, reproducible defects** concentrated in six 
     - `renderer/src/editor/find-decorations.ts:104-202` + `DocumentEditor.tsx:536-548`: synchronously runs `body.toJSON()` → `pmToContent` → `buildBlockAnchorIndex` on **every block** on **every keystroke** while Find is open, across **all open tabs** (missing `active` guard), compiling a fresh `RegExp` per unit.
     - `renderer/src/lib/adapter.ts:449-454`, `editor/useBelowStackPlacement.ts:67-85`, `lib/tree.ts:212-257, 374-445`, `editor/edges/EdgeLayer.tsx:187-244`, `editor/edges/useBlockRects.ts:63-138`: redundant $O(N B)$ scans, `result.includes(id)` $O(N^2)$, nested `.some`/`.find`, and `useBlockRects` running `ResizeObserver`/`MutationObserver` on hidden tabs and hidden Continuous containers in Page layout.
   - **Fix:** Add a WeakMap/session-cached per-document branch adjacency index; replace whole `useEditorUi` subscriptions in `BlockBodyView` with narrow selectors; cache `find-decorations` per `ProseNode` reference and gate dispatch on `active`; use `Set` in `tree.ts`, map-index `EdgeLayer`, gate `useBlockRects` on `active && visible`, scope `captureStructuralDelta` to `changes`, and fix `AnchorIndex.update` + `anchoredChildBranches` precomputation.
+  - **Result:** A cached `createStructureIndex`/`structureIndexFor` adjacency index now backs the adapter, outline, node views and edge pairs (1,080-block projection 312 ms → 2.3 ms; edge pairs 153 ms → 0.1 ms in the scratch benchmark). `BlockBodyView` uses narrow editor-UI selectors and the `document.blocks` snapshot instead of the whole runtime version; active edge styling is a class toggle over memoized SVG; `useBlockRects` stops on hidden tabs; find decorations cache per body node and dispatch only on the active tab; `captureStructuralDelta` scopes canonical serialization to the command's change set; `AnchorIndex.update` reuses by content identity and stops growing its lazy set; callout lanes no longer observe descendant text. The new `performance-mixed` seed (1,093 blocks: 28 tables, 82 formulas, 74 code, 93 callouts, 99 anchors), the 2,000-block scaling run and the budgets live in [`docs/architecture/performance.md`](performance.md).
 
 ---
 

@@ -7,9 +7,8 @@
  * the canonical document, revision, or undo stack.
  */
 
-import { anchoredChildBranches } from '@noteforest/core';
 import { useEffect, useRef, useState } from 'react';
-import { directChildBranches } from '../lib/tree';
+import { structureIndexFor } from '../lib/structure-cache';
 import { planDirectChildPlacement, type DirectPlacementCandidate } from '../lib/child-placement';
 import { calloutLaneWidth, calloutSafeZoneWidth, rectRight, type Rect } from '../lib/geometry';
 import type { DocumentRuntime } from '../state/runtime';
@@ -57,6 +56,7 @@ export function useBelowStackPlacement({
   useEffect(() => {
     if (!active || runtime.editor === null || availableWidth <= 0) return;
     const document = runtime.document;
+    const index = structureIndexFor(document);
     const next = new Set<string>();
     // Parents that already live in a below stack: anchored callout rows plus
     // direct children already moved below. Their own direct children must also
@@ -65,14 +65,14 @@ export function useBelowStackPlacement({
     // product-owner report).
     const belowStackParents = new Set<string>(appliedRef.current);
     for (const outerParentId of Object.keys(document.blocks)) {
-      for (const branch of anchoredChildBranches(document, outerParentId)) {
+      for (const branch of index.anchoredChildren(outerParentId)) {
         if (document.blocks[branch.targetBlockId] !== undefined) {
           belowStackParents.add(branch.targetBlockId);
         }
       }
     }
     for (const parentId of Object.keys(document.blocks)) {
-      const direct = directChildBranches(document, parentId);
+      const direct = index.directChildren(parentId);
       if (direct.length === 0) continue;
       const parent = rects.get(parentId);
       if (parent === undefined) continue;
@@ -80,9 +80,9 @@ export function useBelowStackPlacement({
       // starts after max(parent.right, lane.right), so a narrow parent's
       // 240 px lane is part of the width budget instead of being ignored.
       // Broken targets are skipped by the adapter and do not get a lane.
-      const hasCallouts = anchoredChildBranches(document, parentId).some(
-        (branch) => document.blocks[branch.targetBlockId] !== undefined,
-      );
+      const hasCallouts = index
+        .anchoredChildren(parentId)
+        .some((branch) => document.blocks[branch.targetBlockId] !== undefined);
       // The lane width is rounded when published to CSS; round it here too so
       // the safe-zone wrap decision and the rendered lane never disagree by a
       // sub-pixel and oscillate between measure passes.

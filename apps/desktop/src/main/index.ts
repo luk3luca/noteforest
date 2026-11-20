@@ -995,7 +995,7 @@ function registerIpc(): void {
 
   ipcMain.handle(
     'debug:seed',
-    async (_event, kind: 'demo' | 'performance' | 'performance-1000' | 'performance-anchors') =>
+    async (_event, kind: 'demo' | 'performance' | 'performance-1000' | 'performance-anchors' | 'performance-mixed' | 'performance-mixed-2000') =>
       seedDocument(kind),
   );
 

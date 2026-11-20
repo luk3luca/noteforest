@@ -24,7 +24,8 @@ No batch is committed. The product owner picks the next one from the lists below
 - Library-wide content search (only a name filter exists today).
 - Multi-select blocks for bulk indent, move and delete.
 - Export range (chapter or page range).
-- Performance at 1,000 blocks and in large libraries.
+- Performance in large libraries (the editor's 1,000-block budget and 2,000-block scaling guard live in
+  `docs/architecture/performance.md`).
 
 **Deferred:**
 

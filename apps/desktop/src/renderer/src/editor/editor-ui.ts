@@ -141,3 +141,54 @@ export function useEditorUi(editor: Editor): UiState {
   void version;
   return state;
 }
+
+/**
+ * Subscribe to one derived slice of the editor UI state. A node view that only
+ * needs "is this block selected" or the interaction mode must not re-render on
+ * every unrelated selection, anchor or image-authoring change: at 1,000 blocks
+ * a whole-state subscription repaints the entire canvas on one click.
+ */
+function useEditorUiValue<T>(editor: Editor, select: (state: UiState) => T): T {
+  const subscribe = useCallback(
+    (listener: () => void) => {
+      const entry = stateFor(editor);
+      entry.listeners.add(listener);
+      return () => entry.listeners.delete(listener);
+    },
+    [editor],
+  );
+  const snapshot = useCallback(() => select(stateFor(editor).state), [editor, select]);
+  return useSyncExternalStore(subscribe, snapshot, snapshot);
+}
+
+/** Edit/read interaction mode for a node view. */
+export function useEditorInteractionMode(editor: Editor): InteractionMode {
+  return useEditorUiValue(editor, (state) => state.interactionMode);
+}
+
+/** Whether this exact block owns the block selection. */
+export function useEditorBlockSelected(editor: Editor, blockId: string): boolean {
+  return useEditorUiValue(editor, (state) => state.selectedBlockId === blockId);
+}
+
+/** True while the selected block's prose owns a text caret. */
+export function useEditorEditing(editor: Editor): boolean {
+  return useEditorUiValue(editor, (state) => state.editing);
+}
+
+/** The selected anchor when it belongs to this block, else null. */
+export function useEditorSelectedAnchor(
+  editor: Editor,
+  blockId: string,
+): EditorAnchorSelection | null {
+  return useEditorUiValue(editor, (state) =>
+    state.selectedAnchor !== null && state.selectedAnchor.blockId === blockId
+      ? state.selectedAnchor
+      : null,
+  );
+}
+
+/** One-shot chapter-title focus request for this chapter. */
+export function useEditorChapterFocus(editor: Editor, chapterId: string): boolean {
+  return useEditorUiValue(editor, (state) => state.focusChapterId === chapterId);
+}

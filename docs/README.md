@@ -31,6 +31,7 @@ git log --diff-filter=D --oneline -- docs/tasks docs/reports docs/reviews
 | `status.md` | What shipped, the current release, open gates |
 | `plan.md` | Next work, known issues, open decisions |
 | `definition-of-done.md` | What "done" means, test strategy, budgets |
+| `architecture/performance.md` | Performance workloads, budgets, scaling guard |
 | `review-checklist.md` | How to review, severity, verdicts, report template |
 | `agents/roles.md` | Role contracts, pipeline and handoff rules |
 | `agents/roles/` | Per-role prompts: orchestrator, planner, builder, sentinel, scout |

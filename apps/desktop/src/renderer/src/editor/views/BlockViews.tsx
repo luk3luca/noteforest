@@ -1,6 +1,5 @@
 import { ChevronRight, GripVertical, Plus, TriangleAlert } from 'lucide-react';
 import {
-  anchoredChildBranches,
   codePointSlice,
   formulaLatex,
   getNodeAtPath,
@@ -18,8 +17,15 @@ import {
   type PointerEvent,
 } from 'react';
 import { getEditorBindings, setDragBlockId } from '../bindings';
-import { useRuntimeVersion } from '../useRuntimeVersion';
-import { clearEditorChapterFocus, useEditorUi } from '../editor-ui';
+import { useRuntimeDocumentBlocks, useRuntimeVersion } from '../useRuntimeVersion';
+import {
+  clearEditorChapterFocus,
+  useEditorBlockSelected,
+  useEditorChapterFocus,
+  useEditorEditing,
+  useEditorInteractionMode,
+  useEditorSelectedAnchor,
+} from '../editor-ui';
 import { openDocumentHealth } from '../../actions';
 import { useSettingsStore } from '../../state/settings';
 import { calloutLaneWidth, placeCallout, GEOMETRY } from '../../lib/geometry';
@@ -32,6 +38,7 @@ import {
 import {
   anchorQuote,
   anchorState,
+  anchoredChildBranches,
   blockTitle,
   chapterIdOf,
   incomingReferenceBranches,
@@ -64,8 +71,7 @@ export function ChapterView({ node, editor }: NodeViewProps): JSX.Element {
   const title = stringAttr(node.attrs['title'], 'Untitled chapter');
   const chapterId = stringAttr(node.attrs['chapterId']);
   const bindings = getEditorBindings(editor);
-  const ui = useEditorUi(editor);
-  const readOnly = ui.interactionMode === 'read';
+  const readOnly = useEditorInteractionMode(editor) === 'read';
   // A writable document in Edit mode is the only state where chapter structure
   // may change; the runtime status can flip while the view is mounted (lock
   // lost, takeover), so subscribe to it instead of reading it once.
@@ -89,7 +95,7 @@ export function ChapterView({ node, editor }: NodeViewProps): JSX.Element {
   }, [readOnly, editing, title]);
 
   // One-shot request from "+ Add chapter": start editing the new title.
-  const focusRequested = ui.focusChapterId === chapterId;
+  const focusRequested = useEditorChapterFocus(editor, chapterId);
   useEffect(() => {
     if (!focusRequested || readOnly) return;
     clearEditorChapterFocus(editor, chapterId);
@@ -314,8 +320,11 @@ export function CalloutLaneView({ node }: NodeViewProps): JSX.Element {
       // parent body and the lane through separate React node views). Resolve it
       // on every pass instead of returning once at mount: otherwise the lane
       // never receives `--nf-lane-width`/`--nf-callout-offset` and can expand
-      // past the direct-child group.
+      // past the direct-child group. The resolved element is cached: a
+      // descendant-heavy host makes the attribute query itself measurable on
+      // every keystroke.
       const cardForHost = (): HTMLElement | null => {
+        if (observedCard !== null && observedCard.isConnected) return observedCard;
         const card = host.querySelector<HTMLElement>(`[data-block-card="${parentId}"]`);
         return card !== null && card.isConnected ? card : null;
       };
@@ -403,18 +412,19 @@ export function CalloutLaneView({ node }: NodeViewProps): JSX.Element {
         }
       };
 
-      observer.observe(lane);
-      observer.observe(host);
       // Text edits can move the anchor without changing the card's size.
       const cardMutation = new MutationObserver(schedule);
       // A second anchor/child may be inserted into an existing lane without a
-      // card resize; observe the lane's child list too.
+      // card resize; observe the lane's child list too. Character edits inside
+      // a callout row never move the parent's anchor, so they stay unobserved.
       const laneMutation = new MutationObserver(schedule);
-      laneMutation.observe(lane, { childList: true, subtree: true, characterData: true });
-      // The parent body may mount after this lane; observe the host so the first
-      // alignment pass runs as soon as the card appears.
+      laneMutation.observe(lane, { childList: true, subtree: true });
+      // The parent body may mount after this lane; observe the host's children
+      // so the first alignment pass runs as soon as the card appears. Never
+      // observe descendant text: that made every keystroke in a deep branch
+      // re-measure all ancestor lanes.
       const hostMutation = new MutationObserver(schedule);
-      hostMutation.observe(host, { childList: true, subtree: true, characterData: true });
+      hostMutation.observe(host, { childList: true, subtree: true });
       window.addEventListener('resize', schedule);
       void document.fonts.ready.then(schedule);
       frame = requestAnimationFrame(align);
@@ -609,14 +619,25 @@ export function BlockBodyView({ node, editor }: NodeViewProps): JSX.Element {
   const anchorId = stringAttr(node.attrs['anchorId']);
   const calloutParentId = stringAttr(node.attrs['calloutParentId']);
   const calloutBranchId = stringAttr(node.attrs['calloutBranchId']);
-  const ui = useEditorUi(editor);
   const bindings = getEditorBindings(editor);
-  const readOnly = ui.interactionMode === 'read';
-  const runtimeVersion = useRuntimeVersion(bindings?.runtime ?? null);
-  const active = ui.selectedBlockId === blockId;
+  const readOnly = useEditorInteractionMode(editor) === 'read';
+  const runtimeBlocks = useRuntimeDocumentBlocks(bindings?.runtime ?? null);
+  const active = useEditorBlockSelected(editor, blockId);
+  const editing = useEditorEditing(editor);
+  const selectedAnchor = useEditorSelectedAnchor(editor, blockId);
+  const selectedAnchorId = selectedAnchor?.anchorId ?? null;
+  const parentAnchor = useEditorSelectedAnchor(editor, calloutParentId);
   const markerLayerRef = useRef<HTMLDivElement | null>(null);
   const termLayerRef = useRef<HTMLDivElement | null>(null);
   const codeLayerRef = useRef<HTMLDivElement | null>(null);
+  // A hidden probe inside every card. `closest` resolves the card in O(depth);
+  // scanning the whole editor DOM once per block (the old
+  // `view.dom.querySelector` form) is quadratic because every content commit
+  // re-runs these effects for every block. The probe is always mounted, unlike
+  // the formula/code layers which exist only for blocks that need them.
+  const cardRef = useRef<HTMLSpanElement | null>(null);
+  const findCard = (): HTMLElement | null =>
+    cardRef.current?.closest<HTMLElement>('[data-block-card]') ?? null;
   // Tear down a drag whose pointerup never arrived (unmount, window blur).
   const dragCleanupRef = useRef<(() => void) | null>(null);
 
@@ -627,11 +648,21 @@ export function BlockBodyView({ node, editor }: NodeViewProps): JSX.Element {
     [],
   );
 
+  // One adjacency read per render; anchor markers, formula terms and code
+  // ranges all derive from the same anchored child list.
+  const anchored = useMemo(
+    () =>
+      bindings === null
+        ? []
+        : anchoredChildBranches(bindings.runtime.document, blockId),
+    [bindings, blockId, runtimeBlocks],
+  );
+
   const anchorMarkers = useMemo<AnchorMarkerInfo[]>(() => {
     if (bindings === null) return [];
     const document = bindings.runtime.document;
     const groups = new Map<string, AnchorMarkerInfo>();
-    for (const branch of anchoredChildBranches(document, blockId)) {
+    for (const branch of anchored) {
       const id = branch.source.anchorId;
       if (id === undefined || document.blocks[branch.targetBlockId] === undefined) continue;
       // Image anchors draw numbered markers on the image itself; the generic
@@ -651,12 +682,12 @@ export function BlockBodyView({ node, editor }: NodeViewProps): JSX.Element {
       }
     }
     return [...groups.values()];
-  }, [bindings, blockId, bindings?.runtime.version]);
+  }, [bindings, anchored]);
 
   const markerKey = anchorMarkers
     .map((marker) => `${marker.anchorId}:${marker.count}:${marker.state}`)
     .join('|');
-  const showMarkers = active && !ui.editing && anchorMarkers.length > 0;
+  const showMarkers = active && !editing && anchorMarkers.length > 0;
 
   const formulaTermTargets = useMemo<FormulaTermTarget[]>(() => {
     if (bindings === null) return [];
@@ -664,7 +695,7 @@ export function BlockBodyView({ node, editor }: NodeViewProps): JSX.Element {
     const block = runtimeDocument.blocks[blockId];
     if (block === undefined) return [];
     const targets = new Map<string, FormulaTermTarget>();
-    for (const branch of anchoredChildBranches(runtimeDocument, blockId)) {
+    for (const branch of anchored) {
       const id = branch.source.anchorId;
       if (id === undefined || targets.has(id)) continue;
       const anchor = runtimeDocument.anchors[id];
@@ -686,7 +717,7 @@ export function BlockBodyView({ node, editor }: NodeViewProps): JSX.Element {
       targets.set(id, { anchorId: id, term });
     }
     return [...targets.values()];
-  }, [bindings, blockId, bindings?.runtime.version]);
+  }, [bindings, blockId, anchored]);
 
   const termTargetsKey = JSON.stringify(
     formulaTermTargets.map((target) => [target.anchorId, target.term]),
@@ -696,7 +727,7 @@ export function BlockBodyView({ node, editor }: NodeViewProps): JSX.Element {
     if (bindings === null) return [];
     const runtimeDocument = bindings.runtime.document;
     const targets = new Map<string, CodeAnchorTarget>();
-    for (const branch of anchoredChildBranches(runtimeDocument, blockId)) {
+    for (const branch of anchored) {
       const id = branch.source.anchorId;
       if (id === undefined || targets.has(id)) continue;
       const anchor = runtimeDocument.anchors[id];
@@ -714,7 +745,7 @@ export function BlockBodyView({ node, editor }: NodeViewProps): JSX.Element {
       });
     }
     return [...targets.values()];
-  }, [bindings, blockId, bindings?.runtime.version]);
+  }, [bindings, blockId, anchored]);
 
   const codeTargetsKey = JSON.stringify(
     codeAnchorTargets.map((target) => [
@@ -725,11 +756,6 @@ export function BlockBodyView({ node, editor }: NodeViewProps): JSX.Element {
       target.lineEnd,
     ]),
   );
-  const selectedAnchorId =
-    ui.selectedAnchor !== null && ui.selectedAnchor.blockId === blockId
-      ? ui.selectedAnchor.anchorId
-      : null;
-
   const calloutAnchorCount = useMemo(() => {
     if (bindings === null || calloutParentId.length === 0 || anchorId.length === 0) return 0;
     return anchoredChildBranches(bindings.runtime.document, calloutParentId).filter(
@@ -741,10 +767,9 @@ export function BlockBodyView({ node, editor }: NodeViewProps): JSX.Element {
 
   const branchSelected =
     callout &&
-    ui.selectedAnchor !== null &&
-    ui.selectedAnchor.blockId === calloutParentId &&
-    ui.selectedAnchor.anchorId === anchorId &&
-    ui.selectedAnchor.branchId === calloutBranchId;
+    parentAnchor !== null &&
+    parentAnchor.anchorId === anchorId &&
+    parentAnchor.branchId === calloutBranchId;
   // Image anchors keep the durable label in the selector; the callout adds the
   // region/point kind so two branches on one image are distinguishable.
   const calloutImagePoint = useMemo(() => {
@@ -756,7 +781,7 @@ export function BlockBodyView({ node, editor }: NodeViewProps): JSX.Element {
       (selector as Record<string, unknown>)['kind'] === 'image' &&
       (selector as Record<string, unknown>)['point'] === true
     );
-  }, [anchorKind, anchorId, bindings, runtimeVersion]);
+  }, [anchorKind, anchorId, bindings, runtimeBlocks]);
   const chipQuote =
     anchorKind === 'image'
       ? `${quoteChipText('text', anchorQuoteText || 'Image')} · ${
@@ -775,7 +800,7 @@ export function BlockBodyView({ node, editor }: NodeViewProps): JSX.Element {
     return record['kind'] === 'formula' && typeof record['latex'] === 'string'
       ? record['latex']
       : '';
-  }, [anchorKind, anchorId, bindings, runtimeVersion]);
+  }, [anchorKind, anchorId, bindings, runtimeBlocks]);
   // Empty/very long/invalid LaTeX yields a null html and falls back to the Σ
   // glyph plus the plain quote; the title keeps the full source either way.
   const formulaChip = useMemo(
@@ -806,7 +831,7 @@ export function BlockBodyView({ node, editor }: NodeViewProps): JSX.Element {
     return document.anchors[anchorId] === undefined
       ? null
       : anchorState(bindings.runtime.anchorIndex, anchorId);
-  }, [bindings, callout, anchorId, runtimeVersion]);
+  }, [bindings, callout, anchorId, runtimeBlocks]);
   const effectiveAnchorState = liveCalloutState ?? anchorStateAttr;
 
   // Best-effort term geometry (M3c2b): overlay each uniquely resolved formula
@@ -819,7 +844,7 @@ export function BlockBodyView({ node, editor }: NodeViewProps): JSX.Element {
       layer.replaceChildren();
       return undefined;
     }
-    const card = editor.view.dom.querySelector<HTMLElement>(`[data-block-card="${blockId}"]`);
+    const card = findCard();
     if (card === null) {
       layer.replaceChildren();
       return undefined;
@@ -907,7 +932,7 @@ export function BlockBodyView({ node, editor }: NodeViewProps): JSX.Element {
       layer.replaceChildren();
       return undefined;
     }
-    const card = editor.view.dom.querySelector<HTMLElement>(`[data-block-card="${blockId}"]`);
+    const card = findCard();
     if (card === null) {
       layer.replaceChildren();
       return undefined;
@@ -1009,7 +1034,7 @@ export function BlockBodyView({ node, editor }: NodeViewProps): JSX.Element {
     let frame = 0;
     const position = (): void => {
       frame = 0;
-      const card = editor.view.dom.querySelector<HTMLElement>(`[data-block-card="${blockId}"]`);
+      const card = findCard();
       if (card === null) return;
       const cardRect = card.getBoundingClientRect();
       const factor = elementScale(card);
@@ -1038,7 +1063,7 @@ export function BlockBodyView({ node, editor }: NodeViewProps): JSX.Element {
     };
     frame = requestAnimationFrame(position);
     const observer = new ResizeObserver(schedule);
-    const card = editor.view.dom.querySelector<HTMLElement>(`[data-block-card="${blockId}"]`);
+    const card = findCard();
     if (card !== null) observer.observe(card);
     const canvas = card?.closest<HTMLElement>('.nf-canvas') ?? null;
     const canvasObserver = new MutationObserver(schedule);
@@ -1062,12 +1087,9 @@ export function BlockBodyView({ node, editor }: NodeViewProps): JSX.Element {
   // ranges. Marks are not React children, so this is a DOM-only view state.
   // A term highlight replaces the atomic formula highlight for that anchor.
   useEffect(() => {
-    const card = editor.view.dom.querySelector<HTMLElement>(`[data-block-card="${blockId}"]`);
+    const card = findCard();
     if (card === null) return;
-    const selected =
-      ui.selectedAnchor !== null && ui.selectedAnchor.blockId === blockId
-        ? ui.selectedAnchor.anchorId
-        : null;
+    const selected = selectedAnchorId;
     const termIds = new Set<string>();
     for (const term of card.querySelectorAll<HTMLElement>('[data-anchor-term-ids]')) {
       const ids = (term.dataset['anchorTermIds'] ?? '')
@@ -1091,7 +1113,7 @@ export function BlockBodyView({ node, editor }: NodeViewProps): JSX.Element {
         mark.removeAttribute('data-anchor-selected');
       }
     }
-  }, [ui.selectedAnchor, blockId, editor, bindings?.runtime.version, termTargetsKey]);
+  }, [selectedAnchorId, blockId, editor, bindings?.runtime.version, termTargetsKey]);
 
   const onHandlePointerDown = (event: PointerEvent<HTMLButtonElement>): void => {
     if (event.button !== 0 || bindings === null) return;
@@ -1198,8 +1220,8 @@ export function BlockBodyView({ node, editor }: NodeViewProps): JSX.Element {
       reason: string;
     }> = [];
     const seen = new Set<string>();
-    for (const branch of Object.values(document.branches)) {
-      if (branch.source.blockId !== blockId) continue;
+    const sources = [...anchored, ...outgoingReferenceBranches(document, blockId)];
+    for (const branch of sources) {
       const anchorId = branch.source.anchorId;
       if (anchorId === undefined || seen.has(anchorId)) continue;
       seen.add(anchorId);
@@ -1217,7 +1239,7 @@ export function BlockBodyView({ node, editor }: NodeViewProps): JSX.Element {
       }
     }
     return warnings;
-  }, [bindings, blockId, runtimeVersion]);
+  }, [bindings, anchored, blockId]);
 
   // Reference chips read the canonical reference edges of this block.
   const referenceChips = useMemo<ReferenceChipGroups>(() => {
@@ -1282,6 +1304,7 @@ export function BlockBodyView({ node, editor }: NodeViewProps): JSX.Element {
       data-has-references={referenceChipCount > 0 ? 'true' : undefined}
       onContextMenu={onContextMenu}
     >
+      <span ref={cardRef} hidden aria-hidden="true" />
       <div className="nf-gutter" contentEditable={false}>
         {readOnly ? null : (
           <button

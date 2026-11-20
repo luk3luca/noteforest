@@ -168,7 +168,7 @@ describe('block tree', () => {
       source: { blockId: 'A', anchorId: 'an1' },
       targetBlockId: 'missing',
     };
-    expect([...linkedAnchorIds(document)].sort()).toEqual(['reference-only']);
+    expect([...linkedAnchorIds(structuredClone(document))].sort()).toEqual(['reference-only']);
   });
 
   it('marks wrapped direct edges as below and keeps outline order', () => {

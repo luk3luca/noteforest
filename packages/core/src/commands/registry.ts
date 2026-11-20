@@ -172,7 +172,7 @@ export function executeCommand(
       // Destructive deletes cannot express their own inverse from the post-state:
       // capture the changed records before the revision bump so the same stack
       // can restore identity exactly.
-      inverse = captureRestoreCommand(document, working, command);
+      inverse = captureRestoreCommand(document, working, command, changes);
     }
   } catch (error) {
     if (error instanceof Rejection) {

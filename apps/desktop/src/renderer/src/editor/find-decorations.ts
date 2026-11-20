@@ -23,8 +23,11 @@ import { Extension } from '@tiptap/core';
 import type { Node as ProseNode } from '@tiptap/pm/model';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
-import { buildBlockAnchorIndex, type ContentNode } from '@noteforest/core';
-import { findRanges, findSearchUnits, normalizeFindQuery } from '../lib/find';
+import {
+  buildBlockAnchorIndex,
+  type ContentNode,
+} from '@noteforest/core';
+import { findRanges, findSearchUnits, normalizeFindQuery, type FindSearchUnit } from '../lib/find';
 import { pmToContent, type PMNode } from '../lib/adapter';
 
 export interface FindHighlight {
@@ -62,10 +65,11 @@ interface TextLocation {
 
 /**
  * Every text node and code block of one block body, keyed by canonical node
- * path. Paths start at the blockBody's own children, exactly as the canonical
- * projection numbers them.
+ * path. Offsets are relative to the body node: the caller adds the body's
+ * absolute ProseMirror position. Caching this with the body avoids walking the
+ * whole body on every keystroke for blocks that did not change.
  */
-function bodyLocations(body: ProseNode, position: number): Map<string, TextLocation> {
+function bodyLocations(body: ProseNode): Map<string, TextLocation> {
   const locations = new Map<string, TextLocation>();
   const visit = (node: ProseNode, start: number, path: number[]): void => {
     if (node.isText) {
@@ -87,9 +91,28 @@ function bodyLocations(body: ProseNode, position: number): Map<string, TextLocat
     });
   };
   body.forEach((child, offset, index) => {
-    visit(child, position + 1 + offset, [index]);
+    visit(child, 1 + offset, [index]);
   });
   return locations;
+}
+
+interface BodySearchCache {
+  units: FindSearchUnit[];
+  locations: Map<string, TextLocation>;
+}
+
+const bodySearchCache = new WeakMap<ProseNode, BodySearchCache>();
+
+function searchCacheFor(body: ProseNode, blockId: string): BodySearchCache {
+  const cached = bodySearchCache.get(body);
+  if (cached !== undefined) return cached;
+  const index = buildBlockAnchorIndex(blockId, canonicalBody(body));
+  const entry: BodySearchCache = {
+    units: findSearchUnits(index),
+    locations: bodyLocations(body),
+  };
+  bodySearchCache.set(body, entry);
+  return entry;
 }
 
 /** One block's canonical body as the core projection reads it. */
@@ -112,11 +135,11 @@ function buildDecorations(doc: ProseNode, highlight: FindHighlight | null): Deco
     const blockId =
       typeof body.attrs['blockId'] === 'string' ? (body.attrs['blockId'] as string) : null;
     if (blockId === null) return;
-    const index = buildBlockAnchorIndex(blockId, canonicalBody(body));
-    const locations = bodyLocations(body, position);
+    const cache = searchCacheFor(body, blockId);
+    const locations = cache.locations;
     let occurrence = 0;
 
-    for (const unit of findSearchUnits(index)) {
+    for (const unit of cache.units) {
       // Formulas are reported by the engine but have no inline text to mark;
       // formulas also never advance the block occurrence index.
       if (unit.kind === 'formula') continue;
@@ -139,19 +162,19 @@ function buildDecorations(doc: ProseNode, highlight: FindHighlight | null): Deco
             if (location === undefined) continue;
             const points = Array.from(part.text);
             const fromOffset =
-              location.from + points.slice(0, from - part.start).join('').length;
+              position + location.from + points.slice(0, from - part.start).join('').length;
             const toOffset =
-              location.from + points.slice(0, to - part.start).join('').length;
-            if (toOffset <= fromOffset || toOffset > location.to) continue;
+              position + location.from + points.slice(0, to - part.start).join('').length;
+            if (toOffset <= fromOffset || toOffset > position + location.to) continue;
             decorations.push(Decoration.inline(fromOffset, toOffset, attributes));
           }
         } else {
           const location = locations.get(pathKey(unit.nodePath));
           if (location === undefined) continue;
           const points = Array.from(unit.text);
-          const fromOffset = location.from + points.slice(0, range.start).join('').length;
-          const toOffset = location.from + points.slice(0, range.end).join('').length;
-          if (toOffset <= fromOffset || toOffset > location.to) continue;
+          const fromOffset = position + location.from + points.slice(0, range.start).join('').length;
+          const toOffset = position + location.from + points.slice(0, range.end).join('').length;
+          if (toOffset <= fromOffset || toOffset > position + location.to) continue;
           decorations.push(Decoration.inline(fromOffset, toOffset, attributes));
         }
         occurrence += 1;

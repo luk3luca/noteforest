@@ -176,6 +176,18 @@ export class ChangeSet {
   chapter(id: string): void {
     this.chapterIds.add(id);
   }
+  /** Changed block IDs, for structural delta capture. */
+  changedBlocks(): readonly string[] {
+    return [...this.blockIds];
+  }
+  /** Changed branch IDs, for structural delta capture. */
+  changedBranches(): readonly string[] {
+    return [...this.branchIds];
+  }
+  /** Changed anchor IDs, for structural delta capture. */
+  changedAnchors(): readonly string[] {
+    return [...this.anchorIds];
+  }
   block(id: string): void {
     this.blockIds.add(id);
   }

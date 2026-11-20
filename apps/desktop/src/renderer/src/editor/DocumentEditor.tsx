@@ -543,7 +543,7 @@ function EditorSurface({
   useEffect(() => {
     if (editor === null) return;
     const highlight =
-      findActive && findQuery.length > 0
+      active && visible && findActive && findQuery.length > 0
         ? {
             query: findQuery,
             wholeWord: findWholeWord,
@@ -552,7 +552,16 @@ function EditorSurface({
           }
         : null;
     editor.view.dispatch(editor.state.tr.setMeta(findHighlightKey, highlight));
-  }, [editor, findActive, findQuery, findWholeWord, findCurrentBlockId, findCurrentOccurrence]);
+  }, [
+    editor,
+    active,
+    visible,
+    findActive,
+    findQuery,
+    findWholeWord,
+    findCurrentBlockId,
+    findCurrentOccurrence,
+  ]);
 
   // The continuous editor is the authoring surface. Read mode keeps the same
   // ProseMirror state mounted and only flips editability: selection, scroll,
@@ -682,7 +691,7 @@ function EditorSurface({
       new Set(selectedId === null ? [] : ancestorPath(runtime.document, selectedId)),
     [runtime.document, selectedId, runtime.version],
   );
-  const rects = useBlockRects(contentRef, runtime.version, editor !== null, zoom);
+  const rects = useBlockRects(contentRef, runtime.version, editor !== null && active && visible, zoom);
   const canvasWidth = useCanvasWidth(
     contentRef,
     active && visible,
@@ -703,6 +712,73 @@ function EditorSurface({
     () => referenceEdgePairs(runtime.document),
     [runtime.document, runtime.version],
   );
+
+  const handleEdgeClick = useCallback(
+    (childId: string, anchor: { x: number; y: number }) => openBlockMenu(childId, anchor),
+    [],
+  );
+  const handleTrunkClick = useCallback(
+    (parentId: string) => {
+      void runtime.toggleCollapse(parentId);
+    },
+    [runtime],
+  );
+  const handleReferenceEdgeClick = useCallback(
+    (targetId: string) => {
+      runtime.focusBlock(targetId, { select: true });
+    },
+    [runtime],
+  );
+
+  /**
+   * Active-path styling is a class toggle over the already-rendered SVG.
+   *
+   * Re-rendering 1,100 edges on every block click made selection latency
+   * dominate at 1,000 blocks. The geometry is memoized on `edges`/`rects`;
+   * selection only changes classes and the `data-reference-active` marker.
+   */
+  useLayoutEffect(() => {
+    const svg = contentRef.current?.querySelector<SVGSVGElement>('svg.nf-edge-layer');
+    if (svg === null || svg === undefined) return;
+    const hasSelection = activePath.size > 0;
+    const activeTrunks = new Set<string>();
+    for (const edge of edges) {
+      if (activePath.has(edge.parentId) && activePath.has(edge.childId)) {
+        activeTrunks.add(`${edge.parentId}\u0000${edge.placement}`);
+      }
+    }
+    for (const group of svg.querySelectorAll<SVGGElement>('g[data-edge-id]')) {
+      const parentId = group.getAttribute('data-parent-id') ?? '';
+      const childId = group.getAttribute('data-child-id') ?? '';
+      const active = activePath.has(parentId) && activePath.has(childId);
+      const muted = hasSelection && !active;
+      for (const path of group.querySelectorAll<SVGPathElement>(
+        '[data-edge-path], [data-edge-arrow]',
+      )) {
+        path.classList.toggle('nf-edge-active', active);
+        path.classList.toggle('nf-edge-muted', muted);
+      }
+    }
+    for (const path of svg.querySelectorAll<SVGPathElement>('path[data-trunk-parent]')) {
+      const parentId = path.getAttribute('data-trunk-parent') ?? '';
+      const placement = path.getAttribute('data-trunk-placement');
+      const active =
+        placement !== null && activeTrunks.has(`${parentId}\u0000${placement}`);
+      path.classList.toggle('nf-edge-active', active);
+      path.classList.toggle('nf-edge-muted', hasSelection && !active);
+    }
+    for (const group of svg.querySelectorAll<SVGGElement>('g[data-reference-edge-id]')) {
+      const sourceId = group.getAttribute('data-reference-source') ?? '';
+      const targetId = group.getAttribute('data-reference-target') ?? '';
+      const active =
+        selectedId !== null && (selectedId === sourceId || selectedId === targetId);
+      if (active) group.setAttribute('data-reference-active', 'true');
+      else group.removeAttribute('data-reference-active');
+      for (const path of group.querySelectorAll<SVGPathElement>('[data-reference-path]')) {
+        path.classList.toggle('nf-edge-reference-active', active);
+      }
+    }
+  }, [activePath, selectedId, edges, referenceEdges, rects, runtime.version]);
 
   /** Ancestor chain + descendants of the focus anchor; null = whole document. */
   const focusSet = useMemo(() => {
@@ -830,16 +906,10 @@ function EditorSurface({
               edges={edges}
               referenceEdges={referenceEdges}
               rects={rects}
-              activePath={activePath}
               edgeStyle={continuousEdge}
-              selectedBlockId={selectedId}
-              onEdgeClick={(childId, anchor) => openBlockMenu(childId, anchor)}
-              onTrunkClick={(parentId) => {
-                void runtime.toggleCollapse(parentId);
-              }}
-              onReferenceEdgeClick={(targetId) => {
-                runtime.focusBlock(targetId, { select: true });
-              }}
+              onEdgeClick={handleEdgeClick}
+              onTrunkClick={handleTrunkClick}
+              onReferenceEdgeClick={handleReferenceEdgeClick}
             />
           </div>
           <div className="nf-canvas-footer" contentEditable={false}>

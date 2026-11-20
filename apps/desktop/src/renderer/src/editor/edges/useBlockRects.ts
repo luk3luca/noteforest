@@ -71,7 +71,7 @@ export function useBlockRects(
 
   useLayoutEffect(() => {
     const container = containerRef.current;
-    if (container === null) return undefined;
+    if (container === null || !ready) return undefined;
     frame.current = 0;
 
     const observer = new ResizeObserver(() => schedule());

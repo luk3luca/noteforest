@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import { CONTINUOUS_EDGE_STYLE, type SharedEdgeStyle } from '@noteforest/layout';
 import type { Rect } from '../../lib/geometry';
 import {
@@ -28,10 +28,8 @@ interface EdgeLayerProps {
   edges: readonly EdgeDescriptor[];
   referenceEdges?: readonly ReferenceEdgeDescriptor[];
   rects: ReadonlyMap<string, Rect>;
-  activePath: ReadonlySet<string>;
   /** Resolved Continuous edge style (R6); defaults to the canvas contract. */
   edgeStyle?: SharedEdgeStyle;
-  selectedBlockId?: string | null;
   onEdgeClick?: (childId: string, anchor: { x: number; y: number }) => void;
   onTrunkClick?: (parentId: string) => void;
   onReferenceEdgeClick?: (targetId: string) => void;
@@ -42,11 +40,7 @@ interface RoutedGroupResult {
   trunks: RoutedTrunk[];
 }
 
-export function EdgeLayer({ edges, referenceEdges = [], rects, activePath, edgeStyle = CONTINUOUS_EDGE_STYLE, selectedBlockId = null, onEdgeClick, onTrunkClick, onReferenceEdgeClick }: EdgeLayerProps): JSX.Element {
-  // Any selected block mutes the branches outside its path, including a
-  // top-level block (whose path contains only itself, so every branch is
-  // muted). Deeper selections additionally light their active path.
-  const hasSelection = activePath.size > 0;
+export const EdgeLayer = memo(function EdgeLayer({ edges, referenceEdges = [], rects, edgeStyle = CONTINUOUS_EDGE_STYLE, onEdgeClick, onTrunkClick, onReferenceEdgeClick }: EdgeLayerProps): JSX.Element {
 
   const routed = useMemo(() => {
     const started = performance.now();
@@ -112,6 +106,14 @@ export function EdgeLayer({ edges, referenceEdges = [], rects, activePath, edgeS
     return byParent;
   }, [edges, routed]);
 
+  const routedById = useMemo(() => {
+    const byId = new Map<string, RoutedEdge>();
+    for (const group of routed.values()) {
+      for (const edge of group.edges) byId.set(edge.id, edge);
+    }
+    return byId;
+  }, [routed]);
+
   // Reference edges are routed after node placement and never share the
   // primary trunk. A two-way pair gets symmetric lane offsets so both dashed
   // curves stay visible instead of painting on top of each other.
@@ -128,7 +130,6 @@ export function EdgeLayer({ edges, referenceEdges = [], rects, activePath, edgeS
       edge: ReferenceEdgeDescriptor;
       path: string;
       arrowPath: string;
-      active: boolean;
     }> = [];
     for (const edge of referenceEdges) {
       const source = rects.get(edge.sourceId);
@@ -144,76 +145,26 @@ export function EdgeLayer({ edges, referenceEdges = [], rects, activePath, edgeS
         edge,
         path: route.path,
         arrowPath: route.arrowPath,
-        active:
-          selectedBlockId !== null &&
-          (selectedBlockId === edge.sourceId || selectedBlockId === edge.targetId),
-      });
+        });
     }
     recordPerf('edge', performance.now() - started);
     return routes;
-  }, [referenceEdges, rects, selectedBlockId]);
-
-  const edgeClass = (descriptor: EdgeDescriptor, routedEdge: RoutedEdge): string => {
-    const parentActive = activePath.has(descriptor.parentId);
-    const childActive = activePath.has(descriptor.childId);
-    const active = parentActive && childActive;
-    const muted = hasSelection && !active;
-    return [
-      'nf-edge-path',
-      active ? 'nf-edge-active' : '',
-      muted ? 'nf-edge-muted' : '',
-      routedEdge.defect ? 'nf-edge-defect' : '',
-    ]
-      .filter((part) => part.length > 0)
-      .join(' ');
-  };
-
-  const arrowClass = (descriptor: EdgeDescriptor, routedEdge: RoutedEdge): string => {
-    const active = activePath.has(descriptor.parentId) && activePath.has(descriptor.childId);
-    const muted = hasSelection && !active;
-    return [
-      'nf-edge-arrow',
-      active ? 'nf-edge-active' : '',
-      muted ? 'nf-edge-muted' : '',
-      routedEdge.defect ? 'nf-edge-defect' : '',
-    ]
-      .filter((part) => part.length > 0)
-      .join(' ');
-  };
+  }, [referenceEdges, rects]);
 
   return (
     <svg className="nf-edge-layer" aria-hidden="true" focusable="false">
       <g>
         {[...groupedEdges.entries()].flatMap(([parentId, group]) =>
           group.trunks.map((trunk) => {
-            // Each trunk only owns its own placement group: a selected
-            // callout must not light the right trunk, and a selected direct
-            // child must not light the below trunk.
-            const trunkActive =
-              activePath.has(parentId) &&
-              edges.some(
-                (edge) =>
-                  edge.parentId === parentId &&
-                  edge.placement === trunk.placement &&
-                  activePath.has(edge.childId) &&
-                  group.edges.some((item) => item.id === edge.id),
-              );
-            const muted = hasSelection && !trunkActive;
-            const className = [
-              'nf-edge-trunk',
-              trunkActive ? 'nf-edge-active' : '',
-              muted ? 'nf-edge-muted' : '',
-            ]
-              .filter((part) => part.length > 0)
-              .join(' ');
             return (
               <g key={`${parentId}:${trunk.id}`}>
                 <path
                   d={trunk.path}
-                  className={className}
+                  className="nf-edge-trunk"
                   data-trunk-id={trunk.id}
                   data-trunk-kind={trunk.kind}
                   data-trunk-placement={trunk.placement}
+                  data-trunk-parent={parentId}
                   data-parent-id={parentId}
                   fill="none"
                 />
@@ -239,8 +190,7 @@ export function EdgeLayer({ edges, referenceEdges = [], rects, activePath, edgeS
       </g>
       <g>
         {edges.map((descriptor) => {
-          const group = routed.get(descriptor.parentId);
-          const edge = group?.edges.find((candidate) => candidate.id === descriptor.id);
+          const edge = routedById.get(descriptor.id);
           if (edge === undefined) return null;
           return (
             <g
@@ -254,13 +204,15 @@ export function EdgeLayer({ edges, referenceEdges = [], rects, activePath, edgeS
             >
               <path
                 d={edge.path}
-                className={edgeClass(descriptor, edge)}
+                className={`nf-edge-path${edge.defect ? ' nf-edge-defect' : ''}`}
+                data-edge-path="true"
                 vectorEffect="non-scaling-stroke"
                 fill="none"
               />
               <path
                 d={edge.arrow.path}
-                className={arrowClass(descriptor, edge)}
+                className={`nf-edge-arrow${edge.defect ? ' nf-edge-defect' : ''}`}
+                data-edge-arrow="true"
                 data-arrow="true"
                 data-arrow-direction={edge.arrow.direction}
                 fillRule="nonzero"
@@ -283,24 +235,25 @@ export function EdgeLayer({ edges, referenceEdges = [], rects, activePath, edgeS
         })}
       </g>
       <g className="nf-reference-edge-layer">
-        {referenceRoutes.map(({ edge, path, arrowPath, active }) => (
+        {referenceRoutes.map(({ edge, path, arrowPath }) => (
           <g
             key={edge.id}
             data-reference-edge-id={edge.id}
             data-reference-source={edge.sourceId}
             data-reference-target={edge.targetId}
             data-reference-anchor-id={edge.anchorId ?? undefined}
-            data-reference-active={active ? 'true' : undefined}
           >
             <path
               d={path}
-              className={`nf-edge-reference${active ? ' nf-edge-reference-active' : ''}`}
+              className="nf-edge-reference"
+              data-reference-path="true"
               vectorEffect="non-scaling-stroke"
               fill="none"
             />
             <path
               d={arrowPath}
-              className={`nf-edge-reference-arrow${active ? ' nf-edge-reference-active' : ''}`}
+              className="nf-edge-reference-arrow"
+              data-reference-path="true"
               data-reference-arrow="open"
               vectorEffect="non-scaling-stroke"
               fill="none"
@@ -324,4 +277,4 @@ export function EdgeLayer({ edges, referenceEdges = [], rects, activePath, edgeS
       </g>
     </svg>
   );
-}
+});

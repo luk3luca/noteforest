@@ -15,7 +15,7 @@
  */
 
 import type { AssetAvailabilityIndex } from './assets.js';
-import type { Document } from './types.js';
+import type { ContentNode, Document } from './types.js';
 import {
   buildBlockAnchorIndex,
   resolveDocumentAnchorsWithIndexes,
@@ -94,6 +94,8 @@ interface IndexState {
   indexes: Map<string, BlockAnchorIndex>;
   /** Key of the content each cached index actually indexed. */
   keys: Map<string, string>;
+  /** Content object each cached index actually indexed, for identity reuse. */
+  contents: Map<string, ContentNode>;
   resolutions: DocumentAnchorResolutions;
   stats: AnchorIndexStats;
   view: AnchorResolutionView | null;
@@ -128,6 +130,7 @@ class AnchorIndexImpl implements AnchorIndex {
     options: AnchorIndexBuildOptions,
     indexes: Map<string, BlockAnchorIndex>,
     keys: Map<string, string>,
+    contents: Map<string, ContentNode>,
     resolutions: DocumentAnchorResolutions,
     stats: AnchorIndexStats,
   ) {
@@ -137,6 +140,7 @@ class AnchorIndexImpl implements AnchorIndex {
       document,
       indexes,
       keys,
+      contents,
       resolutions,
       stats,
       view: null,
@@ -169,6 +173,7 @@ class AnchorIndexImpl implements AnchorIndex {
     const built = buildBlockAnchorIndex(blockId, block.content);
     this.state.indexes.set(blockId, built);
     this.state.keys.set(blockId, JSON.stringify(block.content));
+    this.state.contents.set(blockId, block.content);
     return built;
   }
 
@@ -203,7 +208,11 @@ class AnchorIndexImpl implements AnchorIndex {
     const supplied = change?.blockKeys;
     const indexes = new Map<string, BlockAnchorIndex>();
     const keys = new Map<string, string>();
-    const wanted = new Set<string>(this.state.indexes.keys());
+    const contents = new Map<string, ContentNode>();
+    // Only blocks that actually own an anchor need an index. Adding every
+    // lazily looked-up block here made each update re-verify an ever-growing
+    // set; a later `blockIndex()` call rebuilds on demand.
+    const wanted = new Set<string>();
     for (const anchor of Object.values(document.anchors)) wanted.add(anchor.blockId);
     let blocksIndexed = 0;
     let blocksReused = 0;
@@ -212,23 +221,30 @@ class AnchorIndexImpl implements AnchorIndex {
       if (block === undefined) continue;
       const cached = this.state.indexes.get(blockId);
       const cachedKey = this.state.keys.get(blockId);
+      const cachedContent = this.state.contents.get(blockId);
       const suppliedKey = supplied?.has(blockId) === true ? supplied.get(blockId) : undefined;
       // A supplied key can only skip work; it never proves freshness. When it
       // matches the key this index actually stored, verify against the content
-      // it is about to reuse. Identical content objects skip the re-serialise.
+      // it is about to reuse. Without a key, the content object's identity is
+      // the proof: consumers that spread a document (`{...document,
+      // revision}`) keep every block content reference.
       const verified =
         cached !== undefined &&
         cachedKey !== undefined &&
-        suppliedKey === cachedKey &&
         !edited.has(blockId) &&
-        (cached.content === block.content || JSON.stringify(block.content) === cachedKey);
+        (supplied === undefined
+          ? cachedContent === block.content
+          : suppliedKey === cachedKey &&
+            (cached.content === block.content || JSON.stringify(block.content) === cachedKey));
       if (verified) {
         indexes.set(blockId, cached);
         keys.set(blockId, cachedKey);
+        contents.set(blockId, block.content);
         blocksReused += 1;
       } else {
         indexes.set(blockId, buildBlockAnchorIndex(blockId, block.content));
         keys.set(blockId, JSON.stringify(block.content));
+        contents.set(blockId, block.content);
         blocksIndexed += 1;
       }
     }
@@ -237,7 +253,7 @@ class AnchorIndexImpl implements AnchorIndex {
       indexes,
       resolutionOptions(nextOptions),
     );
-    return new AnchorIndexImpl(document, nextOptions, indexes, keys, resolutions, {
+    return new AnchorIndexImpl(document, nextOptions, indexes, keys, contents, resolutions, {
       blocksIndexed,
       blocksReused,
       anchorsResolved: resolutions.anchorIds.length,
@@ -258,6 +274,7 @@ export function buildAnchorIndex(
 ): AnchorIndex {
   const indexes = new Map<string, BlockAnchorIndex>();
   const keys = new Map<string, string>();
+  const contents = new Map<string, ContentNode>();
   const wanted = new Set<string>();
   for (const anchor of Object.values(document.anchors)) wanted.add(anchor.blockId);
   for (const blockId of wanted) {
@@ -265,13 +282,14 @@ export function buildAnchorIndex(
     if (block === undefined) continue;
     indexes.set(blockId, buildBlockAnchorIndex(blockId, block.content));
     keys.set(blockId, JSON.stringify(block.content));
+    contents.set(blockId, block.content);
   }
   const resolutions = resolveDocumentAnchorsWithIndexes(
     document,
     indexes,
     resolutionOptions(options),
   );
-  return new AnchorIndexImpl(document, options, indexes, keys, resolutions, {
+  return new AnchorIndexImpl(document, options, indexes, keys, contents, resolutions, {
     blocksIndexed: indexes.size,
     blocksReused: 0,
     anchorsResolved: resolutions.anchorIds.length,

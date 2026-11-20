@@ -15,6 +15,7 @@ export * from './assets.js';
 export * from './serialize.js';
 export * from './fractional-order.js';
 export * from './structure.js';
+export * from './structure-index.js';
 export * from './anchors.js';
 export * from './anchor-index.js';
 export * from './highlights.js';

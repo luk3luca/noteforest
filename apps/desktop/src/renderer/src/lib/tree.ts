@@ -22,16 +22,24 @@ import {
   type ContentNode as LayoutContentNode,
 } from '@noteforest/layout';
 import {
-  anchoredChildBranches,
-  chapterIdForBlock,
-  directChildBranches,
-  directChildIds,
-  primaryParentBranch,
   sortedBranches,
-  subtreeBlockIds,
 } from '@noteforest/core';
+import { structureIndexFor } from './structure-cache';
 
-export { directChildBranches, directChildIds };
+/** Direct primary children in branch order (cached adjacency). */
+export function directChildBranches(document: Document, parentBlockId: string): Branch[] {
+  return [...structureIndexFor(document).directChildren(parentBlockId)];
+}
+
+/** Anchored primary children in anchor content order (cached adjacency). */
+export function anchoredChildBranches(document: Document, parentBlockId: string): Branch[] {
+  return [...structureIndexFor(document).anchoredChildren(parentBlockId)];
+}
+
+/** Every primary child (anchored first, then direct) in outline order. */
+export function directChildIds(document: Document, parentBlockId: string): string[] {
+  return [...structureIndexFor(document).childIds(parentBlockId)];
+}
 
 export interface BlockNode {
   id: string;
@@ -51,7 +59,9 @@ export interface ChapterNode {
 }
 
 /** Primary incoming branch (anchored sources included for M3 compatibility). */
-export const incomingBranch = primaryParentBranch;
+export function incomingBranch(document: Document, blockId: string): Branch | undefined {
+  return structureIndexFor(document).primaryParent(blockId);
+}
 
 /**
  * Outgoing reference branches from a block or any of its anchors. References
@@ -59,26 +69,16 @@ export const incomingBranch = primaryParentBranch;
  * layout input (spec §7.7). Sorted by reference order, then branch ID.
  */
 export function outgoingReferenceBranches(document: Document, blockId: string): Branch[] {
-  return sortedBranches(
-    Object.values(document.branches).filter(
-      (branch) =>
-        branch.role === 'reference' &&
-        branch.source.blockId === blockId &&
-        document.blocks[branch.targetBlockId] !== undefined,
-    ),
-  );
+  return structureIndexFor(document)
+    .outgoingReferences(blockId)
+    .filter((branch) => document.blocks[branch.targetBlockId] !== undefined);
 }
 
 /** Incoming reference branches targeting a block; sorted by reference order. */
 export function incomingReferenceBranches(document: Document, blockId: string): Branch[] {
-  return sortedBranches(
-    Object.values(document.branches).filter(
-      (branch) =>
-        branch.role === 'reference' &&
-        branch.targetBlockId === blockId &&
-        document.blocks[branch.source.blockId] !== undefined,
-    ),
-  );
+  return structureIndexFor(document)
+    .incomingReferences(blockId)
+    .filter((branch) => document.blocks[branch.source.blockId] !== undefined);
 }
 
 export interface ExternalReferenceParent {
@@ -98,7 +98,7 @@ function chapterTitleOfBlock(document: Document, blockId: string): {
   chapterId: string | null;
   chapterTitle: string;
 } {
-  const chapterId = chapterIdForBlock(document, blockId);
+  const chapterId = chapterIdOf(document, blockId);
   if (chapterId === null) return { chapterId: null, chapterTitle: 'No chapter' };
   const chapter = document.chapters.find((candidate) => candidate.id === chapterId);
   return {
@@ -203,11 +203,16 @@ export function referenceEdgePairs(document: Document): ReferenceEdgePair[] {
 }
 
 export function parentIdOf(document: Document, blockId: string): string | null {
-  return primaryParentBranch(document, blockId)?.source.blockId ?? null;
+  return structureIndexFor(document).primaryParent(blockId)?.source.blockId ?? null;
 }
 
-export const subtreeIds = subtreeBlockIds;
-export const chapterIdOf = chapterIdForBlock;
+export function subtreeIds(document: Document, blockId: string): string[] {
+  return structureIndexFor(document).subtreeIds(blockId);
+}
+
+export function chapterIdOf(document: Document, blockId: string): string | null {
+  return structureIndexFor(document).chapterIdFor(blockId);
+}
 
 function buildBlocks(
   document: Document,
@@ -215,19 +220,20 @@ function buildBlocks(
   depth: number,
   seen: Set<string>,
 ): BlockNode[] {
+  const index = structureIndexFor(document);
   const nodes: BlockNode[] = [];
   for (const id of ids) {
     if (seen.has(id)) continue;
     if (document.blocks[id] === undefined) continue;
     seen.add(id);
-    const incoming = primaryParentBranch(document, id);
+    const incoming = index.primaryParent(id);
     nodes.push({
       id,
       depth,
       topLevel: depth === 0,
       branchId: incoming?.id ?? null,
       anchorId: incoming?.source.anchorId ?? null,
-      children: buildBlocks(document, directChildIds(document, id), depth + 1, seen),
+      children: buildBlocks(document, index.childIds(id), depth + 1, seen),
     });
   }
   return nodes;
@@ -244,12 +250,15 @@ export function buildChapterTrees(document: Document): ChapterNode[] {
 
 /** Depth-first block order; the canonical reading order. */
 export function flattenBlocks(document: Document): string[] {
+  const index = structureIndexFor(document);
   const result: string[] = [];
+  const seen = new Set<string>();
   const walk = (ids: readonly string[]): void => {
     for (const id of ids) {
-      if (result.includes(id)) continue;
+      if (seen.has(id)) continue;
+      seen.add(id);
       result.push(id);
-      walk(directChildIds(document, id));
+      walk(index.childIds(id));
     }
   };
   for (const chapter of document.chapters) walk(chapter.topLevelBlockIds);
@@ -258,20 +267,22 @@ export function flattenBlocks(document: Document): string[] {
 
 /** Root → … → block (inclusive). */
 export function ancestorPath(document: Document, blockId: string): string[] {
+  const index = structureIndexFor(document);
   const path: string[] = [];
   const seen = new Set<string>();
   let current: string | null = blockId;
   while (current !== null && !seen.has(current)) {
     seen.add(current);
     path.unshift(current);
-    current = parentIdOf(document, current);
+    current = index.primaryParent(current)?.source.blockId ?? null;
   }
   return path;
 }
 
 export function siblingIds(document: Document, blockId: string): string[] {
-  const parent = parentIdOf(document, blockId);
-  if (parent !== null) return directChildIds(document, parent);
+  const index = structureIndexFor(document);
+  const parent = index.primaryParent(blockId);
+  if (parent !== undefined) return [...index.childIds(parent.source.blockId)];
   for (const chapter of document.chapters) {
     if (chapter.topLevelBlockIds.includes(blockId)) return [...chapter.topLevelBlockIds];
   }
@@ -333,14 +344,7 @@ export function anchorIsWarning(state: AnchorState): boolean {
  * is the renderer's idle test so a stale marker never outlives its branch.
  */
 export function linkedAnchorIds(document: Document): Set<string> {
-  const ids = new Set<string>();
-  for (const branch of Object.values(document.branches)) {
-    const anchorId = branch.source.anchorId;
-    if (anchorId !== undefined && document.blocks[branch.targetBlockId] !== undefined) {
-      ids.add(anchorId);
-    }
-  }
-  return ids;
+  return new Set(structureIndexFor(document).linkedAnchorIds());
 }
 
 export function blockTitle(block: ContentBlock | undefined): string {
@@ -375,12 +379,15 @@ export function visibleBlockIds(
   document: Document,
   collapsed: ReadonlySet<string>,
 ): string[] {
+  const index = structureIndexFor(document);
   const result: string[] = [];
+  const seen = new Set<string>();
   const walk = (ids: readonly string[]): void => {
     for (const id of ids) {
-      if (result.includes(id)) continue;
+      if (seen.has(id)) continue;
+      seen.add(id);
       result.push(id);
-      if (!collapsed.has(id)) walk(directChildIds(document, id));
+      if (!collapsed.has(id)) walk(index.childIds(id));
     }
   };
   for (const chapter of document.chapters) walk(chapter.topLevelBlockIds);
@@ -410,23 +417,22 @@ export function edgePairs(
   collapsed: ReadonlySet<string>,
   belowChildIds: ReadonlySet<string> = new Set(),
 ): EdgePair[] {
+  const index = structureIndexFor(document);
   const edges: EdgePair[] = [];
   const walk = (parentId: string): void => {
     if (collapsed.has(parentId)) return;
     // Outline order (D3): anchored primary children first, then direct ones.
     // The editor projects the anchored group and any wrapped direct children
     // into the below stack; unanchored children that fit stay right.
-    const anchored = anchoredChildBranches(document, parentId);
-    const direct = directChildBranches(document, parentId);
-    const branches = [...anchored, ...direct];
-    for (const [index, branch] of branches.entries()) {
+    const branches = index.childBranches(parentId);
+    for (const [indexInGroup, branch] of branches.entries()) {
       const anchorId = branch.source.anchorId;
       const kind: EdgeKind = anchorId === undefined ? 'direct' : 'callout';
       edges.push({
         id: branch.id,
         parentId,
         childId: branch.targetBlockId,
-        index,
+        index: indexInGroup,
         count: branches.length,
         kind,
         placement:

@@ -50,14 +50,25 @@ function canonicalBlockState(block: ContentBlock): string {
 function captureStructuralDelta(
   current: Document,
   target: Document,
+  changes: ChangeSet,
 ): StructureRestoreCommand | null {
+  // Only records the command layer marked as changed can differ in content.
+  // The full maps are still scanned for created and removed records (cheap),
+  // but the expensive canonical serialization is scoped to the command's own
+  // change set instead of every block and branch in the document.
+  const changedBlocks = new Set(changes.changedBlocks());
+  const changedBranches = new Set(changes.changedBranches());
+  const changedAnchors = new Set(changes.changedAnchors());
   const blocks: ContentBlock[] = [];
   const replaceBlocks: ContentBlock[] = [];
   const expectedReplaceBlocks: ContentBlock[] = [];
   for (const [blockId, block] of Object.entries(target.blocks)) {
     const existing = own(current.blocks, blockId);
     if (existing === undefined) blocks.push(structuredClone(block));
-    else if (canonicalJson(existing) !== canonicalJson(block)) {
+    else if (
+      changedBlocks.has(blockId) &&
+      canonicalJson(existing) !== canonicalJson(block)
+    ) {
       replaceBlocks.push(structuredClone(block));
       expectedReplaceBlocks.push(structuredClone(existing));
     }
@@ -69,7 +80,10 @@ function captureStructuralDelta(
   const branches: Branch[] = [];
   for (const [branchId, branch] of Object.entries(target.branches)) {
     const existing = own(current.branches, branchId);
-    if (existing === undefined || canonicalJson(existing) !== canonicalJson(branch)) {
+    if (
+      existing === undefined ||
+      (changedBranches.has(branchId) && canonicalJson(existing) !== canonicalJson(branch))
+    ) {
       branches.push(structuredClone(branch));
     }
   }
@@ -80,7 +94,10 @@ function captureStructuralDelta(
   const anchors: Anchor[] = [];
   for (const [anchorId, anchor] of Object.entries(target.anchors)) {
     const existing = own(current.anchors, anchorId);
-    if (existing === undefined || canonicalJson(existing) !== canonicalJson(anchor)) {
+    if (
+      existing === undefined ||
+      (changedAnchors.has(anchorId) && canonicalJson(existing) !== canonicalJson(anchor))
+    ) {
       anchors.push(structuredClone(anchor));
     }
   }
@@ -139,6 +156,7 @@ export function captureRestoreCommand(
   before: Document,
   after: Document,
   command: DocumentCommand,
+  changes: ChangeSet,
 ): DocumentCommand | null {
   const destructive = command.type === 'block.delete' || command.type === 'branch.delete';
   const snapshot =
@@ -158,7 +176,7 @@ export function captureRestoreCommand(
     command.type === 'branch.reorder' ||
     command.type === 'structure.restore';
   if (!snapshot) return null;
-  const restore = captureStructuralDelta(after, before);
+  const restore = captureStructuralDelta(after, before, changes);
   if (restore === null) return null;
   if (destructive) restore.redoCommand = structuredClone(command);
   return restore;

@@ -258,19 +258,20 @@ describe('core <-> ProseMirror adapter', () => {
     expect(projection.callouts.map((callout) => callout.blockId)).toEqual(['F', 'C', 'E']);
     expect(projection.direct.map((item) => item.blockId)).toEqual(['D']);
 
-    document.anchors['long'] = {
+    const extended = structuredClone(document);
+    extended.anchors['long'] = {
       id: 'long',
       blockId: 'A',
       kind: 'text',
       selector: { quote: 'x'.repeat(80) },
       quote: 'x'.repeat(80),
     };
-    document.branches['long'] = {
+    extended.branches['long'] = {
       ...branch('A', 'D', 'z'),
       id: 'long-branch',
       source: { blockId: 'A', anchorId: 'long' },
     };
-    const longQuote = projectPrimaryChildren(document, 'A').callouts.at(-1)?.quote ?? '';
+    const longQuote = projectPrimaryChildren(extended, 'A').callouts.at(-1)?.quote ?? '';
     expect(longQuote).toHaveLength(64);
     expect(longQuote.endsWith('…')).toBe(true);
   });

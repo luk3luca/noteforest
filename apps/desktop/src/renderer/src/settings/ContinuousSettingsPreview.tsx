@@ -20,7 +20,6 @@ import { EdgeLayer, type EdgeDescriptor } from '../editor/edges/EdgeLayer';
 import { buildContinuousPreview } from './continuous-preview';
 import { useMeasuredElement } from './useMeasuredSize';
 
-const EMPTY_PATH: ReadonlySet<string> = new Set();
 
 export function ContinuousSettingsPreview({
   settings,
@@ -144,7 +143,6 @@ export function ContinuousSettingsPreview({
             <EdgeLayer
               edges={edges}
               rects={rects}
-              activePath={EMPTY_PATH}
               edgeStyle={edgeStyle}
             />
           </div>
