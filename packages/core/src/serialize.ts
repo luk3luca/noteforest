@@ -11,6 +11,7 @@ import { coreError } from './errors.js';
 import { migrateDocument } from './migrations.js';
 import type { Document } from './types.js';
 import { validateDocument } from './validation.js';
+import { isRecord } from './guards.js';
 
 export interface ParseSuccess {
   ok: true;
@@ -29,10 +30,6 @@ export interface ParseFailure {
 }
 
 export type ParseResult = ParseSuccess | ParseFailure;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function validateParsedValue(value: unknown): ParseResult {
   if (!isRecord(value)) {

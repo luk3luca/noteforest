@@ -12,6 +12,7 @@
 
 import type { CoreError } from './errors.js';
 import type { Asset, Document } from './types.js';
+import { isRecord } from './guards.js';
 
 /** Lowercase hex SHA-256 of the stored bytes. */
 export type AssetId = string;
@@ -123,10 +124,6 @@ export interface AssetGcPlan {
     id: AssetId;
     reasons: Array<'live-image' | 'live-anchor' | 'retained-backup'>;
   }>;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function imageAssetIdOf(content: { type?: unknown; attrs?: unknown }): string {

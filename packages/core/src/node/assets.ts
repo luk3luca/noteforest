@@ -14,7 +14,7 @@
  * are a typed result, never an exception.
  */
 
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { constants as fsConstants, promises as fs } from 'node:fs';
 import path from 'node:path';
 import type {
@@ -26,6 +26,7 @@ import type {
   AssetStore,
 } from '../assets.js';
 import { coreError } from '../errors.js';
+import { writeFileAtomic } from './atomic.js';
 import type { Asset } from '../types.js';
 
 const ASSET_ID_PATTERN = /^[0-9a-f]{64}$/;
@@ -566,29 +567,16 @@ export class NodeAssetStore implements AssetStore {
     }
   }
 
-  /** Write to a temp file in the real assets root, then rename atomically. */
+  /** Write through the shared atomic writer in the real assets root. */
   private async writeAssetFile(
     assetsRoot: string,
     id: AssetId,
     bytes: Uint8Array,
   ): Promise<{ ok: true } | { ok: false; message: string }> {
-    const target = path.join(assetsRoot, id);
-    const tempPath = path.join(
-      assetsRoot,
-      `.${id}.${randomBytes(8).toString('hex')}.tmp`,
-    );
-    let handle: Awaited<ReturnType<typeof fs.open>> | undefined;
     try {
-      handle = await fs.open(tempPath, 'wx');
-      await handle.writeFile(bytes);
-      await handle.sync();
-      await handle.close();
-      handle = undefined;
-      await fs.rename(tempPath, target);
+      await writeFileAtomic(path.join(assetsRoot, id), bytes);
       return { ok: true };
     } catch (error) {
-      await handle?.close().catch(() => undefined);
-      await fs.rm(tempPath, { force: true }).catch(() => undefined);
       return { ok: false, message: errorMessage(error) };
     }
   }

@@ -11,15 +11,12 @@ import { imageAssetReferences } from '../assets.js';
 import type { CoreContext } from '../ids.js';
 import type { Asset, Document } from '../types.js';
 import { assertId, canonicalJson, own, reject, type ChangeSet } from './shared.js';
+import { isRecord } from '../guards.js';
 import type {
   AssetAddCommand,
   AssetRemoveCommand,
   DocumentCommand,
 } from './types.js';
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 /**
  * A package-relative POSIX path inside `assets/`. Absolute paths, drive
