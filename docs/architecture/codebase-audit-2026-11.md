@@ -349,6 +349,7 @@ However, the audit uncovered **real, reproducible defects** concentrated in six 
 
 - [ ] **`R-06` Extract ProseMirror DOM surgery from `state/runtime.ts` (2,725 LOC) into `EditorProjection`**
   - Move ~400 lines of direct transaction surgery (`insertCreatedBlock`, `moveBlockNode*`, `removeBlockNodeInEditor`) into `EditorProjection` behind shared `branchChildren` wrapper helpers; deduplicate `blockIdAtSelection` (3 copies) and `locateBlock` (6 copies).
+  - **Result:** `runtime.ts` 2,820 → 2,353 LOC; `insertCreatedBlock`, `moveBlockNodeToNewParent`, `moveBlockNodeInEditor` and `removeBlockNodeInEditor` now live on `EditorProjection`; one `blockIdAtSelection` export and one `locateBlockNode` helper remain. Desktop unit, critical e2e and boundary checks pass.
 
 - [ ] **`R-07` Deduplicate Page/Print/Preview fragment and sheet rendering**
   - Extract shared `PageFragmentBox` + `DefectBadge` (`page/PageFragment.tsx`), unify `PageSurface` and `PrintSheet`, and share `usePageProjection` across `PageView` and `PageSettingsPreview`.
