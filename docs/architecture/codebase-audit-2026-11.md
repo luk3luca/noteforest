@@ -345,6 +345,7 @@ However, the audit uncovered **real, reproducible defects** concentrated in six 
 
 - [ ] **`R-05` Decompose `packages/layout/src/layout.ts` (1,834 LOC) & consolidate geometry utilities**
   - Extract `layout-compaction.ts` (~350 LOC), `layout-beside-legacy.ts` (~80 LOC), and `anchor-resolution.ts`; consolidate `Rect`/`right`/`bottom`/`clamp`/`round`/`isRecord` in `geometry.ts`.
+  - **Result:** `layout.ts` 1,834 → 1,054 LOC over `layout-compaction.ts` (381), `anchor-resolution.ts` (192), `layout-internal.ts` (177) and `layout-beside-legacy.ts` (110); `isRecord` consolidated in `geometry.ts` (also migrated out of `page-settings.ts`/`continuous-settings.ts`). Page-token guard reads both layout sources. Unit, page-view, print-compositor and PDF-export suites pass.
 
 - [ ] **`R-06` Extract ProseMirror DOM surgery from `state/runtime.ts` (2,725 LOC) into `EditorProjection`**
   - Move ~400 lines of direct transaction surgery (`insertCreatedBlock`, `moveBlockNode*`, `removeBlockNodeInEditor`) into `EditorProjection` behind shared `branchChildren` wrapper helpers; deduplicate `blockIdAtSelection` (3 copies) and `locateBlock` (6 copies).
