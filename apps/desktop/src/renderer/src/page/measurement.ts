@@ -14,6 +14,7 @@
 import type {
   AnchorRecord,
   BlockMeasurement,
+  CodeFontId,
   ContentBlock,
   ContentNode,
   LayoutOptions,
@@ -24,7 +25,7 @@ import type {
   NoteDocument,
   PageSettings,
 } from '@noteforest/layout';
-import { pageLayoutOptions } from '@noteforest/layout';
+import { codeFontStack, pageLayoutOptions } from '@noteforest/layout';
 import { applyPageCssVariables, blockContentKey } from './adapter';
 import {
   buildSegments,
@@ -185,6 +186,7 @@ export function createDomPageMeasurement(
   noteDocument: NoteDocument,
   assetUrls: Readonly<Record<string, string>>,
   settings: PageSettings,
+  codeFont: CodeFontId,
 ): DomPageMeasurement {
   const layoutOptions: LayoutOptions = pageLayoutOptions(settings.theme);
   const chrome = 2 * (layoutOptions.cardPadding + layoutOptions.cardBorder);
@@ -194,6 +196,10 @@ export function createDomPageMeasurement(
   // The measurement host consumes exactly the page theme; no static box metric
   // may leak in from styles.css or the shell.
   applyPageCssVariables(host, settings.theme);
+  // C-06: `styles.css` hardcodes `:root` to JetBrains Mono, so a measured run
+  // would use another stack than `PrintDocument` publishes for the same code
+  // font. The host owns the stack it measures with.
+  host.style.setProperty('--mono-font', codeFontStack(codeFont));
   document.body.appendChild(host);
 
   const resolvedAssets: Record<string, string> = { ...assetUrls };

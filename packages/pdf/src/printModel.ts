@@ -194,8 +194,24 @@ export class PrintModelDocumentMismatchError extends PrintModelIdentityError {
   }
 }
 
+/**
+ * Canonical JSON: object keys are sorted recursively so a comparison does not
+ * depend on JS key insertion order (M-13). Arrays keep their order, which is
+ * significant for every record compared here.
+ */
+function canonicalizeJson(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalizeJson);
+  if (value !== null && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    const canonical: Record<string, unknown> = {};
+    for (const key of Object.keys(record).sort()) canonical[key] = canonicalizeJson(record[key]);
+    return canonical;
+  }
+  return value;
+}
+
 function sameJson(left: unknown, right: unknown): boolean {
-  return JSON.stringify(left) === JSON.stringify(right);
+  return JSON.stringify(canonicalizeJson(left)) === JSON.stringify(canonicalizeJson(right));
 }
 
 function paginationSignature(pages: readonly DerivedPage[]): string {
@@ -279,6 +295,10 @@ function assertSettingsIdentity(
 /**
  * R1/R5: the layout/pages must be the measured run of this document revision.
  * A mixed pair would print another document's content with this one's pages.
+ *
+ * M-13: a revision is identity, not an optional hint. Once either side states
+ * one, both must state the same value; a missing revision on one side is a
+ * mismatch, never an opt-out.
  */
 function assertDocumentIdentity(
   document: NoteDocument,
@@ -291,13 +311,10 @@ function assertDocumentIdentity(
       fingerprint,
     );
   }
-  if (
-    layout.revision !== undefined &&
-    document.revision !== undefined &&
-    layout.revision !== document.revision
-  ) {
+  // `undefined === undefined` still passes: only a stated revision is enforced.
+  if (layout.revision !== document.revision) {
     throw new PrintModelDocumentMismatchError(
-      `Print model does not match the document revision: the layout measured revision ${layout.revision}, the document is revision ${document.revision}.`,
+      `Print model does not match the document revision: the layout measured revision ${layout.revision ?? 'unknown'}, the document is revision ${document.revision ?? 'unknown'}.`,
       fingerprint,
     );
   }

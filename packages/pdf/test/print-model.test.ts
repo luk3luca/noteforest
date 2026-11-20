@@ -16,6 +16,7 @@ import {
   type BlockMeasurement,
   type BranchRecord,
   type ContentBlock,
+  type ContinuousLayout,
   type MeasurementMode,
   type MeasurementPort,
   type NoteDocument,
@@ -770,6 +771,70 @@ describe('print model identity (M4c2 R1/R4/R5)', () => {
         pageModelFingerprint: pageSettingsFingerprint(settings),
       }),
     ).toThrow(/revision/);
+  });
+
+  it('compares setup/layout/geometry records independent of key order (M-13)', () => {
+    const { document, specs } = modeADocument();
+    const { settings, layout, paginated } = layoutFor(document, specs);
+    const reverseKeyOrder = <T extends object>(value: T): T => {
+      const source = value as unknown as Record<string, unknown>;
+      const reversed: Record<string, unknown> = {};
+      for (const key of Object.keys(source).reverse()) reversed[key] = source[key];
+      // Same values in the opposite insertion order; the cast only expresses
+      // that a reversed object still satisfies the same structural type.
+      return reversed as unknown as T;
+    };
+    // Same values, different JS insertion order at every compared level.
+    const reordered: ContinuousLayout = {
+      ...layout,
+      pageSetup: {
+        margins: reverseKeyOrder(layout.pageSetup.margins),
+        orientation: layout.pageSetup.orientation,
+        size: layout.pageSetup.size,
+      },
+      layoutOptions:
+        layout.layoutOptions === undefined ? undefined : reverseKeyOrder(layout.layoutOptions),
+      geometry: {
+        marginsPx: reverseKeyOrder(layout.geometry.marginsPx),
+        contentHeightPx: layout.geometry.contentHeightPx,
+        contentWidthPx: layout.geometry.contentWidthPx,
+        pageHeightPx: layout.geometry.pageHeightPx,
+        pageWidthPx: layout.geometry.pageWidthPx,
+        pageHeightMm: layout.geometry.pageHeightMm,
+        pageWidthMm: layout.geometry.pageWidthMm,
+      },
+    };
+    expect(Object.keys(reordered.pageSetup)).not.toEqual(Object.keys(settings.setup));
+    const model = buildPrintModel(document, reordered, paginated, {
+      settings,
+      pageModelFingerprint: pageSettingsFingerprint(settings),
+    });
+    expect(model.pageCount).toBe(paginated.pageCount);
+  });
+
+  it('requires revision equality when only one side states a revision (M-13)', () => {
+    const { document, specs } = modeADocument();
+    const { settings, layout, paginated } = layoutFor(document, specs);
+    const fingerprint = pageSettingsFingerprint(settings);
+
+    const documentWithoutRevision: NoteDocument = { ...document };
+    delete documentWithoutRevision.revision;
+    const documentAttempt = (): PrintModel =>
+      buildPrintModel(documentWithoutRevision, layout, paginated, {
+        settings,
+        pageModelFingerprint: fingerprint,
+      });
+    expect(documentAttempt).toThrow(PrintModelDocumentMismatchError);
+    expect(documentAttempt).toThrow(/revision/);
+
+    const layoutWithoutRevision: ContinuousLayout = { ...layout, revision: undefined };
+    const layoutAttempt = (): PrintModel =>
+      buildPrintModel(document, layoutWithoutRevision, paginated, {
+        settings,
+        pageModelFingerprint: fingerprint,
+      });
+    expect(layoutAttempt).toThrow(PrintModelDocumentMismatchError);
+    expect(layoutAttempt).toThrow(/revision/);
   });
 
   it('takes defects and manual-break warnings from the validated run (R4)', () => {
