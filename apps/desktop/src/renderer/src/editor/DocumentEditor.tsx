@@ -1,5 +1,4 @@
 import { EditorContent, useEditor } from '@tiptap/react';
-import type { Editor } from '@tiptap/core';
 import { Fragment, Slice } from '@tiptap/pm/model';
 import { EditorState, NodeSelection } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
@@ -40,7 +39,7 @@ import {
   setEditorSelectedBlock,
 } from './editor-ui';
 import type { DocumentRuntime } from '../state/runtime';
-import { clearTextHistory } from '../state/editor-projection';
+import { blockIdAtSelection, clearTextHistory } from '../state/editor-projection';
 import { useShell, currentFindResult, findSurfaceActive } from '../state/shell';
 import { useSettingsStore } from '../state/settings';
 import type { InteractionMode } from '../../../shared/view-state';
@@ -97,23 +96,6 @@ function useCanvasWidth(
     };
   }, [ref, active, canvasMax]);
   return width;
-}
-
-function blockIdAtSelection(editor: Editor): string | null {
-  const selection = editor.state.selection;
-  if (selection instanceof NodeSelection && selection.node.type.name === 'branchBlock') {
-    const id = selection.node.attrs['blockId'];
-    return typeof id === 'string' ? id : null;
-  }
-  const { $from } = selection;
-  for (let depth = $from.depth; depth > 0; depth -= 1) {
-    const node = $from.node(depth);
-    if (node.type.name === 'branchBlock') {
-      const id = node.attrs['blockId'];
-      return typeof id === 'string' ? id : null;
-    }
-  }
-  return null;
 }
 
 /** Block that owns a document position (paste/drop image targeting). */
