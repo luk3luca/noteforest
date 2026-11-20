@@ -162,6 +162,13 @@ function wait(ms: number): Promise<void> {
 
 /** The single running export, or null; at most one flow may own the surface. */
 let activeRun = 0;
+/**
+ * A Cancel click that arrived after the job started rendering its progress but
+ * before the main process returned the job id. The intent is remembered and
+ * applied the moment the id is known; dropping it would leave the sheet
+ * running with a Cancel button that did nothing.
+ */
+let pendingCancelRun: number | null = null;
 let opening = false;
 let starting = false;
 let choosingFolder = false;
@@ -207,7 +214,7 @@ export function setExportBaseName(baseName: string): void {
   recomputeDestination();
 }
 
-async function openExportSheet(trigger: HTMLElement | null): Promise<void> {
+export async function openExportSheet(trigger: HTMLElement | null): Promise<void> {
   if (flowBusy()) {
     // Focus the existing modal sheet; never start a second job.
     return;
@@ -233,6 +240,9 @@ async function openExportSheet(trigger: HTMLElement | null): Promise<void> {
       return;
     }
     if (!(await commitPageEdit(runtime.packagePath))) {
+      // Reset before failing: the sheet must name this note, not inherit the
+      // destination and title of the previous export.
+      update({ ...IDLE, packagePath: runtime.packagePath, documentTitle: runtime.title });
       fail({
         code: 'snapshot-failed',
         message: 'Page Edit wasn’t saved before the export.',
@@ -394,6 +404,7 @@ async function runExport(outputPath: string, overwrite: boolean): Promise<void> 
     return;
   }
   const run = ++activeRun;
+  pendingCancelRun = null;
   update({
     ...current,
     status: 'running',
@@ -433,6 +444,20 @@ async function runExport(outputPath: string, overwrite: boolean): Promise<void> 
     return;
   }
   update({ jobId: started.jobId });
+  // A Cancel clicked while the job id was still in flight is honoured now.
+  if (pendingCancelRun === run) {
+    pendingCancelRun = null;
+    update({ cancelling: true });
+    record();
+    try {
+      await window.noteforest.cancelExport(started.jobId);
+    } catch {
+      // The poll observes the terminal state even when the cancel IPC races the
+      // job finishing; a failed cancel never turns the export into a failure.
+      update({ cancelling: false });
+      record();
+    }
+  }
   await pollExport(started.jobId, run);
 }
 
@@ -519,7 +544,15 @@ async function pollExport(jobId: string, run: number): Promise<void> {
 /** Stop the running job; the poll loop reports the terminal cancelled state. */
 export async function cancelActiveExport(): Promise<void> {
   const state = useExportUi.getState();
-  if (state.status !== 'running' || state.jobId === null || state.cancelling) return;
+  if (state.status !== 'running' || state.cancelling) return;
+  if (state.jobId === null) {
+    // The start call has not returned its job id yet. Remember the click; the
+    // id handler cancels the job as soon as it arrives.
+    pendingCancelRun = activeRun;
+    update({ cancelling: true, cancelPrompt: false });
+    record();
+    return;
+  }
   update({ cancelling: true, cancelPrompt: false });
   record();
   try {
@@ -553,6 +586,9 @@ export function dismissExportStatus(): void {
 export function retryExport(): void {
   const state = useExportUi.getState();
   if (state.status !== 'failed' && state.status !== 'cancelled') return;
+  // A run that failed before Configure (no destination yet) has nothing to
+  // retry in place; reopening Export starts a complete, correctly pinned flow.
+  if (state.folder === null || state.folder.trim().length === 0) return;
   update({
     ...state,
     status: 'configure',

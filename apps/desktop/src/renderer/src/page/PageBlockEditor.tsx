@@ -50,6 +50,12 @@ interface PageBlockEditorProps {
   geometry: PageGeometry;
   /** Resolved personal settings; the overlay uses the same page theme as Read. */
   settings: PageSettings;
+  /**
+   * False while another tab owns the screen. A background overlay keeps its
+   * typed buffer, but must never listen to global pointer/commit events: its
+   * hidden capture listener would swallow clicks in the active tab.
+   */
+  active: boolean;
   onCommitted: (reason: PageEditCommitReason) => void;
 }
 
@@ -66,6 +72,7 @@ export function PageBlockEditor({
   fragment,
   geometry,
   settings,
+  active,
   onCommitted,
 }: PageBlockEditorProps): JSX.Element {
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -183,11 +190,22 @@ export function PageBlockEditor({
     [blockId, initial.base, onCommitted, runtime],
   );
 
+  // Text that is not in the canonical document yet. Close/quit consult this to
+  // ask before discarding a Page Edit on an otherwise clean note.
+  const hasUncommittedText = useCallback((): boolean => {
+    if (closedRef.current) return false;
+    const currentEditor = editorRef.current;
+    if (currentEditor === null || currentEditor.isDestroyed) return false;
+    const base = initialJsonRef.current;
+    if (base === null) return false;
+    return JSON.stringify(currentEditor.getJSON()) !== base;
+  }, []);
+
   // One active overlay per document. Shell actions and page navigation call
   // this handle before changing the view.
   useEffect(
-    () => registerPageEdit(runtime.packagePath, { blockId, commit }),
-    [blockId, commit, runtime.packagePath],
+    () => registerPageEdit(runtime.packagePath, { blockId, commit, hasUncommittedText }),
+    [blockId, commit, hasUncommittedText, runtime.packagePath],
   );
 
   // Click outside commits. The event is captured before the page fragment and
@@ -195,6 +213,7 @@ export function PageBlockEditor({
   // the active editor first. Commit is idempotent and shares the in-flight
   // promise with those handlers.
   useEffect(() => {
+    if (!active) return undefined;
     const onPointerDown = (event: PointerEvent): void => {
       const root = rootRef.current;
       if (root === null) return;
@@ -211,11 +230,12 @@ export function PageBlockEditor({
     };
     document.addEventListener('pointerdown', onPointerDown, true);
     return () => document.removeEventListener('pointerdown', onPointerDown, true);
-  }, [commit]);
+  }, [active, commit]);
 
   // ⌘S is routed by the shell when the overlay owns focus. Commit first so the
   // saved file cannot omit the typed block.
   useEffect(() => {
+    if (!active) return undefined;
     const onCommitRequest = (): void => {
       void commit('shortcut').then((ok) => {
         if (ok) void runtime.saveNow();
@@ -223,7 +243,7 @@ export function PageBlockEditor({
     };
     window.addEventListener('nf:page-edit-commit', onCommitRequest);
     return () => window.removeEventListener('nf:page-edit-commit', onCommitRequest);
-  }, [commit, runtime]);
+  }, [active, commit, runtime]);
 
   // ⌘↵ inside body-mounted Page Edit chrome (the formula panel) is forwarded to
   // the same commit as the overlay's own key handler: the panel lives on the

@@ -60,18 +60,22 @@ export function PagePosition(): JSX.Element | null {
     if (!focused) setDraft(null);
   }, [focused, page, pageCount]);
 
-  // The store caught up with the jump (or moved elsewhere, e.g. a scroll): the
-  // pending request no longer describes where the arrows should step from.
+  // The store caught up with the jump: the request is satisfied and the next
+  // arrow step must base on the page the surface now shows. A rejected jump
+  // clears the request from its own promise handler below.
   useEffect(() => {
-    if (requested.current !== null && page !== requested.current) requested.current = null;
+    if (requested.current !== null && page === requested.current) requested.current = null;
   }, [page]);
 
   if (layout !== 'page' || activeTab === null) return null;
 
+  /** Jump and drop the pending request when the jump/commit is refused. */
   const requestPage = (target: number): void => {
     if (target === (requested.current ?? page)) return;
     requested.current = target;
-    goToActivePage(target);
+    void goToActivePage(target).then((moved) => {
+      if (!moved && requested.current === target) requested.current = null;
+    });
   };
 
   const step = (delta: number): void => {
@@ -81,7 +85,9 @@ export function PagePosition(): JSX.Element | null {
     if (target === base) return;
     requested.current = target;
     setDraft(null);
-    goToActivePage(target);
+    void goToActivePage(target).then((moved) => {
+      if (!moved && requested.current === target) requested.current = null;
+    });
   };
 
   /** Jump through the one page action; empty or unparsable restores. */

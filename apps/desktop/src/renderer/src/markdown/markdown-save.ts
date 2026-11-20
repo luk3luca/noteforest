@@ -78,6 +78,19 @@ export function cancelMarkdownAutosave(path: string): void {
   }
 }
 
+/**
+ * Forget every renderer-side save fact for one path: the pending autosave
+ * timer, the conflict block, and the write chain. A closed (or freshly
+ * reopened) guest file must start clean: an old conflict flag would otherwise
+ * silently disable autosave for the rest of the session, because the save
+ * coordinator keys conflicts by path.
+ */
+export function clearMarkdownSaveState(path: string): void {
+  cancelMarkdownAutosave(path);
+  conflictPaths.delete(path);
+  chains.delete(path);
+}
+
 /** Debounced autosave after a real editor change. */
 export function scheduleMarkdownAutosave(path: string): void {
   const entry = markdownEntry(path);

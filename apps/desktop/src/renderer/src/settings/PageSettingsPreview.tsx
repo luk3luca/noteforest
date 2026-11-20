@@ -524,6 +524,7 @@ export function PageSettingsPreview({
   }
   return (
     <DocumentPreview
+      key={runtime.packagePath}
       runtime={runtime}
       settings={settings}
       invalid={invalid}

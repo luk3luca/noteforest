@@ -10,10 +10,11 @@
  *
  * The hook is owned by `PageView` and mounted only while the Page layout is
  * active: Continuous has no pages and must not measure or paginate. It keys
- * completed work by `(document.revision, reloadToken, settingsFingerprint)`, so
- * a selection, a collapse toggle (view state), or a tab switch never re-measures
- * an unchanged revision. Collapse in particular must not change the page model:
- * Page/PDF always show the full document.
+ * completed work by `(document identity, document.revision, reloadToken,
+ * settingsFingerprint)`, so a selection or a collapse toggle (view state) never
+ * re-measures an unchanged revision, while switching to another note never
+ * serves the previous note's pages. Collapse in particular must not change the
+ * page model: Page/PDF always show the full document.
  */
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -65,6 +66,32 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/**
+ * Identity of the document a measured run belongs to. Two packages can share a
+ * revision and a settings fingerprint (a copy, or two tabs opened together), so
+ * the path and the canonical document id must join the key: a tab switch at the
+ * same revision must never reuse the previous note's pages.
+ */
+export function pageModelIdentityKey(runtime: {
+  packagePath: string;
+  document: { id: string };
+}): string {
+  return `${runtime.packagePath}:${runtime.document.id}`;
+}
+
+/**
+ * The completed-run key. Pure so the identity rule is testable without React:
+ * an unchanged revision under another document is a different run.
+ */
+export function pageModelRunKey(input: {
+  runtime: { packagePath: string; document: { id: string } };
+  revision: number;
+  reloadToken: number;
+  settingsFingerprint: string;
+}): string {
+  return `${pageModelIdentityKey(input.runtime)}:${input.revision}:${input.reloadToken}:${input.settingsFingerprint}`;
+}
+
 export function usePageModel(
   runtime: DocumentRuntime,
   active: boolean,
@@ -82,7 +109,14 @@ export function usePageModel(
   // (selection, focus, collapse, save-state chrome) bump `version` but not the
   // revision: they must not trigger a full measurement pass.
   const revision = runtime.document.revision;
-  const [model, setModel] = useState<PageModelData | null>(null);
+  const identity = pageModelIdentityKey(runtime);
+  // The completed model carries the identity it measured: a render that lands
+  // before the run for a newly activated document returns no pages instead of
+  // the previous document's pages.
+  const [completed, setCompleted] = useState<{
+    identity: string;
+    model: PageModelData;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [updating, setUpdating] = useState(false);
   const [failedAssetIds, setFailedAssetIds] = useState<ReadonlySet<string>>(new Set());
@@ -93,6 +127,7 @@ export function usePageModel(
   const [lastComputeMs, setLastComputeMs] = useState<number | null>(null);
   const hasRun = useRef(false);
   const completedKey = useRef<string | null>(null);
+  const identityRef = useRef(identity);
 
   const reload = useCallback(() => {
     setReloadToken((value) => value + 1);
@@ -105,9 +140,23 @@ export function usePageModel(
   );
   const settingsFingerprint = pageSettingsFingerprint(settings, codeFont);
 
+  // Switching tabs at the same revision/settings must not serve the previous
+  // document's pages. Clear the completed run and its companion surfaces as
+  // soon as the identity changes; the run effect below starts the new measure.
+  useEffect(() => {
+    if (identityRef.current === identity) return;
+    identityRef.current = identity;
+    completedKey.current = null;
+    hasRun.current = false;
+    setCompleted(null);
+    setError(null);
+    setFailedAssetIds(new Set());
+    setAssetUrls({});
+  }, [identity]);
+
   useEffect(() => {
     if (!active) return undefined;
-    const key = `${revision}:${reloadToken}:${settingsFingerprint}`;
+    const key = pageModelRunKey({ runtime, revision, reloadToken, settingsFingerprint });
     if (completedKey.current === key) return undefined;
     const controller = new AbortController();
     const delay = hasRun.current ? DEBOUNCE_MS : 0;
@@ -136,7 +185,7 @@ export function usePageModel(
             );
             const computeMs = performance.now() - computeStartedAt;
             if (controller.signal.aborted) return;
-            setModel(computed);
+            setCompleted({ identity, model: computed });
             setFailedAssetIds(new Set(measurement.failedAssetIds));
             setAssetUrls(urls);
             setError(null);
@@ -167,7 +216,10 @@ export function usePageModel(
     // are explicit: the resolved fingerprint joins the key and dependencies so
     // the same document re-paginates under the new page lens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, revision, reloadToken, runtime, settings, settingsFingerprint, codeFont]);
+  }, [active, identity, revision, reloadToken, runtime, settings, settingsFingerprint, codeFont]);
+
+  const model =
+    completed !== null && completed.identity === identity ? completed.model : null;
 
   return {
     document: model?.document ?? null,

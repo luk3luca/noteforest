@@ -20,7 +20,7 @@
  */
 
 import { useEffect } from 'react';
-import { usePageSettings } from '../state/settings';
+import { usePageSettings, useSettingsStore } from '../state/settings';
 import { useRuntime } from '../state/registry';
 import { useShell } from '../state/shell';
 import type { DocumentRuntime } from '../state/runtime';
@@ -33,6 +33,9 @@ import {
   MANUAL_BREAK_EMPTY,
 } from '../lib/manual-breaks';
 import { navigateToManualBreak, setManualBreak } from '../actions';
+import { pageSettingsFingerprint } from '../page/model';
+import { printPageModelSnapshot } from '../page/print-model-registry';
+import { reusablePrintPageModel } from '../page/print-model-reuse';
 import { usePageModel } from '../page/usePageModel';
 
 function BreaksHeader({ count }: { count: number }): JSX.Element {
@@ -54,13 +57,29 @@ function BreaksList({
   activePath: string;
 }): JSX.Element {
   const settings = usePageSettings(activePath, runtime.document.id);
+  const stored = settings.manualBreakBeforeBlockIds;
+  // Page Read/Edit already owns a completed run for this document and has
+  // registered it for the print surface; reuse it when it matches, so the list
+  // never pays for a second measurement pass. Continuous has no snapshot.
+  const codeFont = useSettingsStore((state) => state.app.appearance.codeFont);
+  const pageLayoutActive = useShell(
+    (state) => (state.viewByDoc[activePath]?.layout ?? 'continuous') === 'page',
+  );
+  const reused = pageLayoutActive
+    ? reusablePrintPageModel(
+        printPageModelSnapshot(activePath),
+        activePath,
+        runtime,
+        pageSettingsFingerprint(settings, codeFont),
+      )
+    : null;
   // The section is mounted only while its tab is active, so its page model runs
-  // exactly while the list is on screen.
-  const model = usePageModel(runtime, true, settings);
+  // exactly while the list is on screen. An empty list needs no pages at all: a
+  // hint is added from the block menu, never from this section.
+  const model = usePageModel(runtime, stored.length > 0 && reused === null, settings);
   const editingEnabled = useShell((state) =>
     pageSettingsAuthoringEnabled(runtime, state.viewByDoc[activePath]),
   );
-  const stored = settings.manualBreakBeforeBlockIds;
 
   // A hint must never outlive its block. The structural commit paths prune, but
   // a document written by an older build (or reloaded after an external edit)
@@ -75,14 +94,16 @@ function BreaksList({
   const rows = manualBreakRows({
     document: runtime.document,
     ids: stored,
-    pages: model.pages,
-    warnings: model.manualBreakWarnings,
+    pages: reused?.pages ?? model.pages,
+    warnings: reused?.manualBreakWarnings ?? model.manualBreakWarnings,
     // Before the first completed run every hint is healthy: a 0 ms flash of
     // "Can’t be honoured here." would be a lie, not a warning.
     rowLeaders:
-      model.ready && model.layout !== null
-        ? pageRowLeaderIds(model.layout)
-        : new Set<string>(stored),
+      reused !== null
+        ? pageRowLeaderIds(reused.layout)
+        : model.ready && model.layout !== null
+          ? pageRowLeaderIds(model.layout)
+          : new Set<string>(stored),
     titleOf: (blockId) => blockTitle(runtime.document.blocks[blockId]),
   });
 
@@ -155,5 +176,5 @@ export function BreaksSection(): JSX.Element {
     );
   }
 
-  return <BreaksList runtime={runtime} activePath={activePath} />;
+  return <BreaksList key={activePath} runtime={runtime} activePath={activePath} />;
 }

@@ -14,6 +14,7 @@ import { markdownEntry, useMarkdownFiles } from './state/markdown';
 import { markdownHistory } from './markdown/markdown-editor-registry';
 import {
   cancelMarkdownAutosave,
+  clearMarkdownSaveState,
   saveMarkdownNow,
 } from './markdown/markdown-save';
 import type { ApplyOutcome, DocumentRuntime } from './state/runtime';
@@ -82,7 +83,7 @@ import {
   READ_MODE_TITLE,
   READ_MODE_TOAST,
 } from './lib/editability';
-import { commitPageEdit } from './page/page-edit-state';
+import { commitPageEdit, pageEditHasUncommittedText } from './page/page-edit-state';
 import { printPageModelSnapshot } from './page/print-model-registry';
 import {
   continuousRowLeaderIds,
@@ -283,6 +284,9 @@ export function activeTabIsMarkdown(): boolean {
 }
 
 function adoptMarkdownFile(file: MarkdownFileView): void {
+  // A fresh open starts with no pending timer, conflict block, or write chain
+  // inherited from a previous session on the same path.
+  clearMarkdownSaveState(file.path);
   useMarkdownFiles.getState().openFile(file);
   shell().openTab({
     packagePath: file.path,
@@ -673,7 +677,7 @@ export async function closeTab(
         return;
       }
     }
-    cancelMarkdownAutosave(packagePath);
+    clearMarkdownSaveState(packagePath);
     useMarkdownFiles.getState().closeFile(packagePath);
     const tab = shell().tabs.find((item) => item.packagePath === packagePath);
     if (tab !== undefined) shell().pushClosed(tab);
@@ -682,21 +686,26 @@ export async function closeTab(
   }
   const runtime = getRuntime(packagePath);
   const tab = shell().tabs.find((item) => item.packagePath === packagePath);
+  // A clean note can still own an uncommitted Page Edit overlay: its typed
+  // text is not in the runtime until the block commits, so closing without
+  // asking would discard it silently.
+  const pageEditDirty = pageEditHasUncommittedText(packagePath);
   if (
     runtime !== null &&
-    runtime.dirty &&
-    runtime.saveState !== 'saved' &&
-    options.force !== true
+    options.force !== true &&
+    ((runtime.dirty && runtime.saveState !== 'saved') || pageEditDirty)
   ) {
     shell().openDialog({ kind: 'close-tab', packagePath });
     return;
   }
   if (runtime !== null) {
-    if (!(await commitPageEdit(packagePath))) {
-      toast.error('Page Edit wasn’t saved, so the tab stayed open.');
-      return;
-    }
+    // "Don't Save" discards the overlay too: committing it against the user's
+    // choice would write the text they explicitly declined to keep.
     if (options.save !== false) {
+      if (!(await commitPageEdit(packagePath))) {
+        toast.error('Page Edit wasn’t saved, so the tab stayed open.');
+        return;
+      }
       await runtime.flush();
       if (runtime.saveState === 'error') {
         toast.error(runtime.saveError ?? 'The note wasn’t saved, so the tab stayed open.');
@@ -922,14 +931,18 @@ function activePagePosition(path: string): { page: number; pageCount: number; pe
  * overlay commits first, and a rejected commit keeps the overlay and the
  * scroll position instead of dropping the text.
  */
-export function goToActivePage(pageNumber: number): void {
+export function goToActivePage(pageNumber: number): Promise<boolean> {
   const runtime = activeRuntime();
-  if (runtime === null) return;
+  if (runtime === null) return Promise.resolve(false);
   const path = runtime.packagePath;
   const target = Math.max(1, Math.round(pageNumber));
-  void commitPageEdit(path).then((committed) => {
-    if (!committed || getRuntime(path) !== runtime) return;
+  // Resolves false when the jump was refused (no runtime, a rejected Page Edit
+  // commit, or the document closed meanwhile): the caller's pending request is
+  // then stale and must be cleared, not retried against the next scroll.
+  return commitPageEdit(path).then((committed) => {
+    if (!committed || getRuntime(path) !== runtime) return false;
     shell().setDocumentPage(path, target);
+    return true;
   });
 }
 
@@ -941,7 +954,7 @@ export function stepActivePage(delta: number): void {
   if (pageCount <= 0) return;
   const target = page + (delta < 0 ? -1 : 1);
   if (target < 1 || target > pageCount) return;
-  goToActivePage(target);
+  void goToActivePage(target);
 }
 
 /**
@@ -1221,7 +1234,7 @@ export async function confirmTrashDocument(preflight: TrashPreflight): Promise<v
         return;
       }
       shell().setLibrary(result.library);
-      cancelMarkdownAutosave(packagePath);
+      clearMarkdownSaveState(packagePath);
       useMarkdownFiles.getState().closeFile(packagePath);
       shell().closeTab(packagePath);
     }
@@ -1371,6 +1384,7 @@ async function closeTabsForVaultChange(targetPath: string): Promise<ClosedVaultT
           return null;
         }
       }
+      clearMarkdownSaveState(path);
       useMarkdownFiles.getState().closeFile(path);
       shell().closeTab(path);
       closed.push({ path, kind: 'markdown', active: activeBefore === path });

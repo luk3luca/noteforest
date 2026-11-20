@@ -58,6 +58,7 @@ import { pageBlockEditingEnabledFor } from '../lib/editability';
 import { GEOMETRY } from '../lib/geometry';
 import { CanvasHeader } from '../shell/CanvasHeader';
 import { PageBlockEditor } from './PageBlockEditor';
+import { locatePageEditFragment, type PageEditLocation } from './edit-location';
 import { PageChromeView } from './PageChromeView';
 import { commitPageEdit, type PageEditCommitReason } from './page-edit-state';
 import { corePageGeometry } from './adapter';
@@ -369,11 +370,15 @@ export function PageView({
   const rootRef = useRef<HTMLDivElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
-  /** One active overlay: block + the fragment/page box that anchored it. */
+  /**
+   * One active overlay: the block id and the page the user opened. The box and
+   * page number are derived from the current model on every render, so a
+   * re-pagination (or a pending revision) never leaves the overlay anchored to
+   * frozen coordinates.
+   */
   const [editSession, setEditSession] = useState<{
     blockId: string;
     pageNumber: number;
-    fragment: PageFragment;
   } | null>(null);
   const editingBlockIdRef = useRef<string | null>(null);
   editingBlockIdRef.current = editSession?.blockId ?? null;
@@ -384,8 +389,6 @@ export function PageView({
   const pageCount = model.pages.length;
   const pageNumber = clampPageNumber(currentPage, pageCount);
   const page = pageCount > 0 ? model.pages[pageNumber - 1] ?? null : null;
-  const pageRef = useRef(page);
-  pageRef.current = page;
   // Page geometry is a personal lens: the sheet, content box, chrome, overlay,
   // and paginator all receive this one resolved setup (A4/A5/Letter).
   const geometry = useMemo(() => corePageGeometry(settings), [settings]);
@@ -662,23 +665,50 @@ export function PageView({
         ) {
           return;
         }
-        // Re-read the page after the commit: an earlier edit may have
-        // re-paginated the model between the click and this continuation.
-        const target = model.pages[pageOfBlock - 1] ?? pageRef.current;
-        const fragment = target?.fragments.find((item) => item.blockId === blockId);
-        if (fragment === undefined) {
+        // The box is not captured here: the commit above may already have
+        // started a re-pagination, and the model is the only source of truth
+        // for where the block sits now.
+        if (runtime.document.blocks[blockId] === undefined) {
           openBlockInContinuous(blockId);
           return;
         }
         runtime.selectBlock(blockId);
-        setEditSession({ blockId, pageNumber: pageOfBlock, fragment });
+        setEditSession({ blockId, pageNumber: pageOfBlock });
       })();
     },
-    [model.pages, pageEditing, runtime],
+    [pageEditing, runtime],
   );
+
+  // The overlay target is derived from the current model, never from the click
+  // closure. A block that moved to another page follows its fragment; while a
+  // revision is still pending the overlay opens as soon as the run settles.
+  // When the block disappears (deleted behind the open buffer) the last known
+  // box keeps the overlay on screen: a rejected commit must never drop the
+  // typed text, and a block restored with the same identity takes over again.
+  const locatedEdit = useMemo(() => {
+    if (editSession === null) return null;
+    return locatePageEditFragment(model.pages, editSession.blockId, editSession.pageNumber);
+  }, [editSession, model.pages]);
+  const lastEditLocation = useRef<PageEditLocation | null>(null);
+  if (locatedEdit !== null) lastEditLocation.current = locatedEdit;
+  const editLocation: PageEditLocation | null =
+    locatedEdit ??
+    (editSession !== null && lastEditLocation.current?.fragment.blockId === editSession.blockId
+      ? lastEditLocation.current
+      : null);
+
+  // Toggling Page Edit off (Read mode) must not leave a session behind: the
+  // overlay is discarded, and switching Edit back on must start from a click,
+  // never resurrect the old overlay.
+  useEffect(() => {
+    if (pageEditing || editSession === null) return;
+    lastEditLocation.current = null;
+    setEditSession(null);
+  }, [editSession, pageEditing]);
 
   const committed = useCallback(
     (blockId: string, reason: PageEditCommitReason) => {
+      lastEditLocation.current = null;
       setEditSession(null);
       if (reason === 'escape') {
         pendingFocusBlockId.current = blockId;
@@ -850,7 +880,7 @@ export function PageView({
   const placeholderSurface = model.ready && model.error === null && page === null;
   const showPlaceholder = placeholderSurface || !model.ready || model.error !== null;
   // The overlay's page stays mounted, so scrolling can never remount it.
-  const editPageNumber = editSession === null ? null : editSession.pageNumber;
+  const editPageNumber = editLocation === null ? null : editLocation.pageNumber;
   // Every page owns a slot: the mounted window renders the paper, the rest are
   // exact-size placeholders, so the scrollbar and the indicator stay truthful
   // at both ends of the note. An open overlay pins its page into the window.
@@ -1006,15 +1036,20 @@ export function PageView({
                             />
                           ))}
                         </PageSurface>
-                        {isEditing && editSession !== null && pageEditing ? (
+                        {isEditing && editLocation !== null && editSession !== null && pageEditing ? (
                           <PageBlockEditor
-                            key={`${editSession.blockId}:${editSession.fragment.page.y.toFixed(2)}`}
+                            // Keyed by block, not by box: a re-pagination moves
+                            // the overlay without remounting its live buffer.
+                            key={editSession.blockId}
                             runtime={runtime}
                             blockId={editSession.blockId}
-                            fragment={editSession.fragment}
+                            fragment={editLocation.fragment}
+                            active={active}
                             geometry={geometry}
                             settings={settings}
-                            onCommitted={(reason) => committed(editSession.blockId, reason)}
+                            onCommitted={(reason) =>
+                              committed(editSession.blockId, reason)
+                            }
                           />
                         ) : null}
                       </div>

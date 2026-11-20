@@ -32,8 +32,19 @@ interface PaletteItem {
  * an explicit empty state, keyboard navigation, and visible disabled reasons.
  * Read-mode gating comes from `paletteCommands`, which uses the shared
  * editability helper; this component never invents a second whitelist.
+ *
+ * The gate exists before the first store subscription: a closed palette must
+ * not subscribe to the runtime, flatten every block of the active note, or
+ * rebuild the command list on every shell change. The modal mounts on open and
+ * unmounts on close, so its autofocus and subscriptions follow the surface.
  */
 export function CommandPalette(): JSX.Element | null {
+  const open = useShell((state) => state.paletteOpen);
+  if (!open) return null;
+  return <CommandPaletteModal />;
+}
+
+function CommandPaletteModal(): JSX.Element | null {
   const open = useShell((state) => state.paletteOpen);
   const query = useShell((state) => state.paletteQuery);
   const documentsOnly = useShell((state) => state.paletteDocumentsOnly);
@@ -130,8 +141,6 @@ export function CommandPalette(): JSX.Element | null {
       showGroup: index === 0 || matched[index - 1]?.group !== item.group,
     }));
   }, [items, query]);
-
-  if (!open) return null;
 
   return (
     <ModalOverlay

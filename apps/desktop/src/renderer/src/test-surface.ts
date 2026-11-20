@@ -3,11 +3,13 @@
  *
  * UI suites drive the app through this object: state, structural commands,
  * personal settings, the export surface, the print test host and performance
- * probes. `App` installs it in an effect and deletes it on unmount; the shape is
- * the one `global.d.ts` declares, so suites keep calling the same bridge.
+ * probes. `App` imports this module lazily only in a dev/E2E launch and disposes
+ * the bridge on unmount; a production launch never loads it. The shape is the
+ * one `global.d.ts` declares, so suites keep calling the same bridge.
  */
 
 import { toast } from 'sonner';
+import './print/print.css';
 import type { MenuCommand } from '../../shared/api';
 import { NodeSelection, TextSelection } from '@tiptap/pm/state';
 import { buildPrintModel } from '@noteforest/pdf';
@@ -29,6 +31,16 @@ import { clearPrintTestSurface, mountPrintTestSurface } from './print/test-surfa
 import { perfSnapshot, summarize } from './lib/perf';
 import { openDetailsDialog, withDetailsOptions } from './lib/toast-details';
 
+declare global {
+  interface Window {
+    /**
+     * Preload flag for an explicit dev/E2E launch (`NOTEFOREST_E2E=1`). Normal
+     * production launches leave it false, so `App` never imports this module.
+     */
+    __noteforestTestMode?: boolean;
+  }
+}
+
 export type FlushTestMode = 'normal' | 'error' | 'hang';
 
 /** Test-only override, reachable through `window.__noteforestTest`. */
@@ -37,6 +49,19 @@ let flushTestMode: FlushTestMode = 'normal';
 /** The forced flush behavior the quit path must honor right now. */
 export function currentFlushMode(): FlushTestMode {
   return flushTestMode;
+}
+
+/**
+ * Install the bridge for the app's lifetime. Returns the disposer `App` runs on
+ * unmount; exposed as one function so the module stays the only owner of the
+ * global.
+ */
+export function installTestSurface(): () => void {
+  const surface = createTestSurface();
+  window.__noteforestTest = surface;
+  return () => {
+    if (window.__noteforestTest === surface) delete window.__noteforestTest;
+  };
 }
 
 /** The object `App` assigns to `window.__noteforestTest` for its lifetime. */

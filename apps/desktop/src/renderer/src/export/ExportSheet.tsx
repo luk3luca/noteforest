@@ -31,6 +31,7 @@ import {
   setExportBaseName,
   startExport,
   useExportUi,
+  type ExportUiStatus,
 } from './export-flow';
 
 const PHASE_LABELS: Record<string, string> = {
@@ -75,7 +76,24 @@ function WarningRows({ warnings }: { warnings: readonly ExportWarning[] }): JSX.
   );
 }
 
+/**
+ * The sheet is mounted only while the export surface is visible. The gate
+ * exists so the modal's mount/unmount lifecycle is real: focus capture runs on
+ * open and the cleanup restores focus (and clears the pending trigger) on
+ * close. A permanently mounted component returning `null` would run that
+ * capture once at app startup and never on dismiss.
+ */
+export function exportSheetVisible(status: ExportUiStatus): boolean {
+  return status !== 'idle';
+}
+
 export function ExportSheet(): JSX.Element | null {
+  const status = useExportUi((state) => state.status);
+  if (!exportSheetVisible(status)) return null;
+  return <ExportSheetModal />;
+}
+
+function ExportSheetModal(): JSX.Element | null {
   const status = useExportUi((state) => state.status);
   const folder = useExportUi((state) => state.folder);
   const baseName = useExportUi((state) => state.baseName);
@@ -144,8 +162,10 @@ export function ExportSheet(): JSX.Element | null {
         pageSetup.orientation === 'landscape' ? 'landscape' : 'portrait'
       } · ${pageSetup.margins.top} mm`;
   const densityPercent = density === null ? null : Math.round(density * 100);
-
-  if (status === 'idle') return null;
+  // Retry returns to Configure with the same destination. A sheet that failed
+  // before a folder existed (an export that could not open at all) has nothing
+  // to retry here; the user closes it and starts a fresh export.
+  const canRetry = folder !== null && folder.trim().length > 0;
 
   const close = (): void => {
     if (status === 'running') {
@@ -483,14 +503,16 @@ export function ExportSheet(): JSX.Element | null {
                 >
                   Close
                 </button>
-                <button
-                  type="button"
-                  className="nf-button nf-button-primary"
-                  data-export-retry="true"
-                  onClick={retryExport}
-                >
-                  Retry
-                </button>
+                {canRetry ? (
+                  <button
+                    type="button"
+                    className="nf-button nf-button-primary"
+                    data-export-retry="true"
+                    onClick={retryExport}
+                  >
+                    Retry
+                  </button>
+                ) : null}
               </>
             ) : null}
             {status === 'cancelled' ? (
@@ -503,14 +525,16 @@ export function ExportSheet(): JSX.Element | null {
                 >
                   Close
                 </button>
-                <button
-                  type="button"
-                  className="nf-button nf-button-primary"
-                  data-export-retry="true"
-                  onClick={retryExport}
-                >
-                  Retry
-                </button>
+                {canRetry ? (
+                  <button
+                    type="button"
+                    className="nf-button nf-button-primary"
+                    data-export-retry="true"
+                    onClick={retryExport}
+                  >
+                    Retry
+                  </button>
+                ) : null}
               </>
             ) : null}
           </footer>
