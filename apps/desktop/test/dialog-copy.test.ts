@@ -284,6 +284,19 @@ function normalize(value: string): string {
 
 async function sourceFor(modulePath: string): Promise<string> {
   if (modulePath === 'src/renderer/src/styles.css') return rendererStyles;
+  if (modulePath === 'src/renderer/src/shell/SettingsDialog.tsx') {
+    // R-08b1 split the dialog body into page modules; the copy audit still
+    // checks the old public path, so read all four sources as one text.
+    const parts = await Promise.all(
+      [
+        'src/renderer/src/shell/SettingsDialog.tsx',
+        'src/renderer/src/settings/pages/PageSettingsPage.tsx',
+        'src/renderer/src/settings/pages/EditorSettingsPage.tsx',
+        'src/renderer/src/settings/pages/DataSettingsPage.tsx',
+      ].map((path) => readFile(resolve(root, path), 'utf8')),
+    );
+    return parts.join('\n');
+  }
   return readFile(resolve(root, modulePath), 'utf8');
 }
 

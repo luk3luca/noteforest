@@ -785,6 +785,23 @@ export function usePageSettingsController(
     });
   };
 
+  /**
+   * One wrapper for every immediate Page write: the store snapshot, target,
+   * package path and document id are captured before the async flush.
+   */
+  const applyImmediate = (
+    apply: (
+      state: ReturnType<typeof useSettingsStore.getState>,
+      target: PageSettingsWriteTarget,
+      path: string | null,
+      id: string | null,
+    ) => void,
+  ): void => {
+    void runImmediate((target) => {
+      apply(useSettingsStore.getState(), target, target.packagePath, target.documentId);
+    });
+  };
+
   const canChangeSetup = (nextSize: PageSize, nextOrientation: Orientation): boolean => {
     // Validate the current draft (the value the user is about to keep) under
     // the new geometry. Never let the layout fallback silently reset margins.
@@ -804,10 +821,7 @@ export function usePageSettingsController(
   const setSize = (size: PageSize): void => {
     if (size === layerSetup.size) return;
     if (!canChangeSetup(size, layerSetup.orientation)) return;
-    void runImmediate((target) => {
-      const state = useSettingsStore.getState();
-      const path = target.packagePath;
-      const id = target.documentId;
+    applyImmediate((state, target, path, id) => {
       if (target.scope === 'document' && path !== null) {
         state.setPageSettingsOverride(
           path,
@@ -824,10 +838,7 @@ export function usePageSettingsController(
   const setOrientation = (orientation: Orientation): void => {
     if (orientation === layerSetup.orientation) return;
     if (!canChangeSetup(layerSetup.size, orientation)) return;
-    void runImmediate((target) => {
-      const state = useSettingsStore.getState();
-      const path = target.packagePath;
-      const id = target.documentId;
+    applyImmediate((state, target, path, id) => {
       if (target.scope === 'document' && path !== null) {
         state.setPageSettingsOverride(
           path,
@@ -923,9 +934,7 @@ export function usePageSettingsController(
 
   const useGlobalSetup = (): void => {
     if (scopeRef.current !== 'document' || packagePath === null) return;
-    void runImmediate((target) => {
-      const state = useSettingsStore.getState();
-      const path = target.packagePath;
+    applyImmediate((state, target, path) => {
       if (path === null) return;
       state.setPageSettingsOverride(
         path,
@@ -938,9 +947,7 @@ export function usePageSettingsController(
 
   const useGlobalSize = (): void => {
     if (scopeRef.current !== 'document' || packagePath === null) return;
-    void runImmediate((target) => {
-      const state = useSettingsStore.getState();
-      const path = target.packagePath;
+    applyImmediate((state, target, path) => {
       if (path === null) return;
       state.setPageSettingsOverride(
         path,
@@ -952,9 +959,7 @@ export function usePageSettingsController(
 
   const useGlobalOrientation = (): void => {
     if (scopeRef.current !== 'document' || packagePath === null) return;
-    void runImmediate((target) => {
-      const state = useSettingsStore.getState();
-      const path = target.packagePath;
+    applyImmediate((state, target, path) => {
       if (path === null) return;
       state.setPageSettingsOverride(
         path,
@@ -969,9 +974,7 @@ export function usePageSettingsController(
 
   const useGlobalMargin = (key: MarginKey): void => {
     if (scopeRef.current !== 'document' || packagePath === null) return;
-    void runImmediate((target) => {
-      const state = useSettingsStore.getState();
-      const path = target.packagePath;
+    applyImmediate((state, target, path) => {
       if (path === null) return;
       state.setPageSettingsOverride(
         path,
@@ -984,9 +987,7 @@ export function usePageSettingsController(
 
   const useGlobalMargins = (): void => {
     if (scopeRef.current !== 'document' || packagePath === null) return;
-    void runImmediate((target) => {
-      const state = useSettingsStore.getState();
-      const path = target.packagePath;
+    applyImmediate((state, target, path) => {
       if (path === null) return;
       state.setPageSettingsOverride(
         path,
@@ -999,7 +1000,7 @@ export function usePageSettingsController(
 
   const resetSetup = (): void => {
     if (scopeRef.current !== 'global') return;
-    void runImmediate(() => {
+    applyImmediate(() => {
       useSettingsStore.getState().updateAppSettings({
         page: { setup: DEFAULT_PAGE_SETTINGS.setup },
       });
@@ -1015,10 +1016,7 @@ export function usePageSettingsController(
    */
   const setChromeSource = (field: 'header' | 'footer', source: PageChromeSource): void => {
     if (source === layerChrome[field]) return;
-    void runImmediate((target) => {
-      const state = useSettingsStore.getState();
-      const path = target.packagePath;
-      const id = target.documentId;
+    applyImmediate((state, target, path, id) => {
       if (target.scope === 'document' && path !== null) {
         state.setPageSettingsOverride(
           path,
@@ -1040,10 +1038,7 @@ export function usePageSettingsController(
 
   const setChromePageNumber = (enabled: boolean): void => {
     if (enabled === layerChrome.pageNumber) return;
-    void runImmediate((target) => {
-      const state = useSettingsStore.getState();
-      const path = target.packagePath;
-      const id = target.documentId;
+    applyImmediate((state, target, path, id) => {
       if (target.scope === 'document' && path !== null) {
         state.setPageSettingsOverride(
           path,
@@ -1063,9 +1058,7 @@ export function usePageSettingsController(
 
   const useGlobalChrome = (): void => {
     if (scopeRef.current !== 'document' || packagePath === null) return;
-    void runImmediate((target) => {
-      const state = useSettingsStore.getState();
-      const path = target.packagePath;
+    applyImmediate((state, target, path) => {
       if (path === null) return;
       state.setPageSettingsOverride(
         path,
@@ -1077,9 +1070,7 @@ export function usePageSettingsController(
 
   const useGlobalChromeField = (key: ChromeKey): void => {
     if (scopeRef.current !== 'document' || packagePath === null) return;
-    void runImmediate((target) => {
-      const state = useSettingsStore.getState();
-      const path = target.packagePath;
+    applyImmediate((state, target, path) => {
       if (path === null) return;
       state.setPageSettingsOverride(
         path,
@@ -1091,7 +1082,7 @@ export function usePageSettingsController(
 
   const resetChrome = (): void => {
     if (scopeRef.current !== 'global') return;
-    void runImmediate(() => {
+    applyImmediate(() => {
       useSettingsStore.getState().updateAppSettings({
         page: { chrome: DEFAULT_PAGE_CHROME },
       });
@@ -1100,9 +1091,7 @@ export function usePageSettingsController(
 
   const useGlobalTheme = (): void => {
     if (scopeRef.current !== 'document' || packagePath === null) return;
-    void runImmediate((target) => {
-      const state = useSettingsStore.getState();
-      const path = target.packagePath;
+    applyImmediate((state, target, path) => {
       if (path === null) return;
       state.setPageSettingsOverride(
         path,
@@ -1115,9 +1104,7 @@ export function usePageSettingsController(
 
   const useGlobalDensity = (): void => {
     if (scopeRef.current !== 'document' || packagePath === null) return;
-    void runImmediate((target) => {
-      const state = useSettingsStore.getState();
-      const path = target.packagePath;
+    applyImmediate((state, target, path) => {
       if (path === null) return;
       const current = pageOverrideFor(state, path, target.documentId);
       state.setPageSettingsOverride(
@@ -1130,9 +1117,7 @@ export function usePageSettingsController(
 
   const useGlobalThemeField = (key: EditableThemeKey): void => {
     if (scopeRef.current !== 'document' || packagePath === null) return;
-    void runImmediate((target) => {
-      const state = useSettingsStore.getState();
-      const path = target.packagePath;
+    applyImmediate((state, target, path) => {
       if (path === null) return;
       state.setPageSettingsOverride(
         path,
@@ -1145,9 +1130,7 @@ export function usePageSettingsController(
 
   const useGlobalAdvanced = (keys: readonly EditableThemeKey[]): void => {
     if (scopeRef.current !== 'document' || packagePath === null) return;
-    void runImmediate((target) => {
-      const state = useSettingsStore.getState();
-      const path = target.packagePath;
+    applyImmediate((state, target, path) => {
       if (path === null) return;
       state.setPageSettingsOverride(
         path,
@@ -1160,7 +1143,7 @@ export function usePageSettingsController(
 
   const resetTheme = (): void => {
     if (scopeRef.current !== 'global') return;
-    void runImmediate(() => {
+    applyImmediate(() => {
       useSettingsStore.getState().updateAppSettings({
         page: { theme: DEFAULT_PAGE_SETTINGS.theme },
       });
@@ -1218,7 +1201,7 @@ export function usePageSettingsController(
       }
       state.updateAppSettings({ page: { theme: { preset, density: currentDensity } } });
     };
-    void runImmediate((target) => {
+    applyImmediate((_state, target) => {
       applyPreset(target);
       syncThemeDraftsFromStore(target.scope);
     });
