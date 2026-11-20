@@ -43,18 +43,46 @@ export interface PageChromeLayout {
 }
 
 /**
+ * One chrome text line plus a small gap. The header and ghost bands (and the
+ * footer and continues bands) may not come closer than this vertically: at
+ * small margins the raw fractions would overlap two text lines.
+ */
+export const PAGE_CHROME_MIN_BAND_GAP = 12;
+/** Minimum vertical separation between two cross-page labels on one margin side. */
+export const PAGE_EDGE_LABEL_MIN_GAP = 11;
+
+/**
  * The one chrome geometry function. Page Read and print both render at these
  * offsets; changing one fraction here moves both surfaces together.
+ *
+ * At the default 12 mm margins the documented fractions are preserved. When a
+ * margin is too small for two text bands, the pair shifts toward the paper edge
+ * and keeps at least `PAGE_CHROME_MIN_BAND_GAP` between the lines instead of
+ * overprinting the header and the ghost list.
  */
 export function pageChromeLayout(geometry: PageGeometry): PageChromeLayout {
   const margins = geometry.marginsPx;
+  let headerTop = margins.top * 0.3;
+  let ghostTop = margins.top * 0.62;
+  if (ghostTop < headerTop + PAGE_CHROME_MIN_BAND_GAP) {
+    const shift = headerTop + PAGE_CHROME_MIN_BAND_GAP - ghostTop;
+    headerTop = Math.max(0, headerTop - shift);
+    ghostTop = Math.max(ghostTop, headerTop + PAGE_CHROME_MIN_BAND_GAP);
+  }
+  let footerBottom = margins.bottom * 0.3;
+  let continuesBottom = margins.bottom * 0.6;
+  if (continuesBottom < footerBottom + PAGE_CHROME_MIN_BAND_GAP) {
+    const shift = footerBottom + PAGE_CHROME_MIN_BAND_GAP - continuesBottom;
+    footerBottom = Math.max(0, footerBottom - shift);
+    continuesBottom = Math.max(continuesBottom, footerBottom + PAGE_CHROME_MIN_BAND_GAP);
+  }
   return {
     left: margins.left,
     right: margins.right,
-    headerTop: margins.top * 0.3,
-    ghostTop: margins.top * 0.62,
-    footerBottom: margins.bottom * 0.3,
-    continuesBottom: margins.bottom * 0.6,
+    headerTop,
+    ghostTop,
+    footerBottom,
+    continuesBottom,
     // Paper-centered page number (R3): the footer text stays left.
     pageNumberShift: (margins.right - margins.left) / 2,
   };
@@ -125,8 +153,10 @@ function continuedFromEntry(
     blockId: continuation.blockId,
     fromPage: continuation.fromPage,
     toPage: continuation.toPage,
-    // A labeled block wins; otherwise the paginator's ghost label is kept.
-    blockLabel: block?.label ?? continuation.ghostParent.blockLabel,
+    // A labeled block wins; otherwise the canonical content title keeps the
+    // marker readable. The paginator's fallback only fills a truly missing
+    // block record.
+    blockLabel: block ? contentBlockTitle(block) : continuation.ghostParent.blockLabel,
     parentLabel: continuation.ghostParent.parentLabel,
     anchorQuote: continuation.ghostParent.anchorQuote,
   };
@@ -256,6 +286,25 @@ export function pageEdgeLabelLayout(
       top: edge.to.y,
       maxWidth: Math.max(18, margins.left - 4),
     });
+  }
+  // Two routes can leave or enter at nearly the same y. Stack them on their own
+  // margin side instead of overprinting two `p.N` markers.
+  for (const side of ['to-edge', 'from-edge'] as const) {
+    const entries = labels
+      .filter((label) => label.direction === side)
+      .sort((left, right) => {
+        if (left.top !== right.top) return left.top - right.top;
+        return left.edge.branchId < right.edge.branchId
+          ? -1
+          : left.edge.branchId > right.edge.branchId
+            ? 1
+            : 0;
+      });
+    let next = Number.NEGATIVE_INFINITY;
+    for (const label of entries) {
+      if (label.top < next) label.top = next;
+      next = label.top + PAGE_EDGE_LABEL_MIN_GAP;
+    }
   }
   return labels;
 }

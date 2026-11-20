@@ -1,4 +1,4 @@
-import { branchAnchorQuote, primaryBranches } from './document.js';
+import { branchAnchorQuote, contentBlockTitle, primaryParentMap } from './document.js';
 import type {
   ChapterLayout,
   ContinuousLayout,
@@ -14,12 +14,6 @@ import type {
 
 const EPSILON = 0.25;
 
-interface CandidatePoint {
-  y: number;
-  /** For a candidate that falls inside a block at a safe segment boundary. */
-  internal: Map<string, number>;
-}
-
 interface PageOptions {
   manualBreakBeforeBlockIds?: string[];
 }
@@ -29,50 +23,236 @@ interface FragmentWithPage {
   page: DerivedPage;
 }
 
+interface ActiveBlock {
+  values: number[];
+  index: number;
+}
+
+interface HeapEntry {
+  value: number;
+  blockId: string;
+  index: number;
+}
+
+/**
+ * Small binary heap over route values. The break sweep needs one min-heap for
+ * expired internal candidates and one max-heap for the farthest live candidate,
+ * so a chapter validates in `O((B + P) log B)` instead of rescanning every
+ * block for every page.
+ */
+class ValueHeap {
+  private readonly items: HeapEntry[] = [];
+
+  constructor(private readonly min: boolean) {}
+
+  get size(): number {
+    return this.items.length;
+  }
+
+  peek(): HeapEntry | undefined {
+    return this.items[0];
+  }
+
+  push(entry: HeapEntry): void {
+    this.items.push(entry);
+    let index = this.items.length - 1;
+    while (index > 0) {
+      const parent = (index - 1) >> 1;
+      if (!this.before(this.items[index]!, this.items[parent]!)) break;
+      [this.items[index], this.items[parent]] = [this.items[parent]!, this.items[index]!];
+      index = parent;
+    }
+  }
+
+  pop(): HeapEntry | undefined {
+    const first = this.items[0];
+    const last = this.items.pop();
+    if (first === undefined || last === undefined) return first;
+    if (this.items.length === 0) return first;
+    this.items[0] = last;
+    let index = 0;
+    for (;;) {
+      const left = index * 2 + 1;
+      const right = left + 1;
+      let best = index;
+      if (left < this.items.length && this.before(this.items[left]!, this.items[best]!)) {
+        best = left;
+      }
+      if (right < this.items.length && this.before(this.items[right]!, this.items[best]!)) {
+        best = right;
+      }
+      if (best === index) break;
+      [this.items[index], this.items[best]] = [this.items[best]!, this.items[index]!];
+      index = best;
+    }
+    return first;
+  }
+
+  private before(left: HeapEntry, right: HeapEntry): boolean {
+    if (left.value !== right.value) {
+      return this.min ? left.value < right.value : left.value > right.value;
+    }
+    return left.blockId < right.blockId;
+  }
+}
+
 function chapterBlocks(layout: ContinuousLayout, chapter: ChapterLayout): LayoutBlock[] {
   return layout.blocks
     .filter((block) => block.chapterId === chapter.id)
     .sort((a, b) => (a.y !== b.y ? a.y - b.y : a.x - b.x));
 }
 
-function candidatePoints(blocks: LayoutBlock[], chapterHeight: number): CandidatePoint[] {
-  const map = new Map<number, CandidatePoint>();
-  const add = (y: number, blockId?: string, segmentIndex?: number): void => {
+/**
+ * Every y where a page could end: block outer edges, safe internal segment
+ * boundaries, and the chapter bottom. Coordinates are rounded to 0.001 px so
+ * repeated measurement noise cannot create duplicate points.
+ */
+function candidatePoints(blocks: LayoutBlock[], chapterHeight: number): number[] {
+  const keys = new Set<number>();
+  const add = (y: number): void => {
     if (y < -EPSILON) return;
-    const key = Math.round(y * 1000) / 1000;
-    let point = map.get(key);
-    if (!point) {
-      point = { y: key, internal: new Map() };
-      map.set(key, point);
-    }
-    if (blockId && segmentIndex !== undefined) point.internal.set(blockId, segmentIndex);
+    keys.add(Math.round(y * 1000) / 1000);
   };
   for (const block of blocks) {
     add(block.y);
     add(block.y + block.height);
     for (const candidate of block.breakCandidates) {
-      add(block.y + block.contentTop + candidate.y, block.blockId, candidate.segmentIndex);
+      add(block.y + block.contentTop + candidate.y);
     }
   }
   add(chapterHeight);
-  return [...map.values()].sort((a, b) => a.y - b.y);
+  return [...keys].sort((a, b) => a - b);
 }
 
-function isValidBreakAt(y: number, blocks: LayoutBlock[], points: CandidatePoint[]): boolean {
-  const point = points.find((candidate) => Math.abs(candidate.y - y) < EPSILON);
-  if (!point) return false;
+/**
+ * Precompute every valid page break for one chapter.
+ *
+ * A break at `y` is valid when no block strictly spans `y` without a safe
+ * internal candidate within `EPSILON` of it. The sweep keeps the set of
+ * spanning blocks and each block's next internal candidate, so each candidate
+ * and each block edge is visited a bounded number of times. The previous
+ * per-page `points.find` also required an exact-enough point and rejected valid
+ * breaks when a block edge sat within 0.25 px before an internal boundary.
+ */
+function validBreakPoints(blocks: readonly LayoutBlock[], points: readonly number[]): number[] {
+  if (blocks.length === 0) return [...points];
+  const candidates = new Map<string, number[]>();
   for (const block of blocks) {
-    if (y > block.y + EPSILON && y < block.y + block.height - EPSILON) {
-      if (!point.internal.has(block.blockId)) return false;
+    const values = block.breakCandidates
+      .map((candidate) => block.y + block.contentTop + candidate.y)
+      .sort((a, b) => a - b);
+    candidates.set(block.blockId, values);
+  }
+  const starts = [...blocks].sort((a, b) => a.y - b.y);
+  const ends = [...blocks].sort(
+    (a, b) => a.y + a.height - (b.y + b.height),
+  );
+  const active = new Map<string, ActiveBlock>();
+  const withoutCandidate = new Set<string>();
+  const expiry = new ValueHeap(true);
+  const farthest = new ValueHeap(false);
+
+  const refresh = (blockId: string, y: number): void => {
+    const state = active.get(blockId);
+    if (state === undefined) return;
+    while (state.index < state.values.length && state.values[state.index]! < y - EPSILON) {
+      state.index += 1;
+    }
+    if (state.index >= state.values.length) {
+      withoutCandidate.add(blockId);
+      return;
+    }
+    withoutCandidate.delete(blockId);
+    const entry: HeapEntry = { value: state.values[state.index]!, blockId, index: state.index };
+    expiry.push(entry);
+    farthest.push(entry);
+  };
+
+  const result: number[] = [];
+  let startIndex = 0;
+  let endIndex = 0;
+  for (const y of points) {
+    while (startIndex < starts.length && starts[startIndex]!.y + EPSILON < y) {
+      const block = starts[startIndex]!;
+      active.set(block.blockId, { values: candidates.get(block.blockId) ?? [], index: 0 });
+      refresh(block.blockId, y);
+      startIndex += 1;
+    }
+    while (
+      endIndex < ends.length &&
+      ends[endIndex]!.y + ends[endIndex]!.height - EPSILON <= y
+    ) {
+      const blockId = ends[endIndex]!.blockId;
+      active.delete(blockId);
+      withoutCandidate.delete(blockId);
+      endIndex += 1;
+    }
+    while (expiry.size > 0 && expiry.peek()!.value < y - EPSILON) {
+      const entry = expiry.pop()!;
+      const state = active.get(entry.blockId);
+      if (state !== undefined && state.index === entry.index) refresh(entry.blockId, y);
+    }
+    while (farthest.size > 0) {
+      const top = farthest.peek()!;
+      const state = active.get(top.blockId);
+      if (state !== undefined && state.index === top.index) break;
+      farthest.pop();
+    }
+    const farthestValue = farthest.peek()?.value;
+    if (
+      withoutCandidate.size === 0 &&
+      (farthestValue === undefined || farthestValue <= y + EPSILON)
+    ) {
+      result.push(y);
     }
   }
-  return true;
+  return result;
+}
+
+/** True when a valid break candidate sits within `EPSILON` of `y`. */
+function validPointNear(points: readonly number[], y: number): boolean {
+  let low = 0;
+  let high = points.length - 1;
+  while (low <= high) {
+    const middle = (low + high) >> 1;
+    const value = points[middle]!;
+    if (value < y - EPSILON) low = middle + 1;
+    else if (value > y + EPSILON) high = middle - 1;
+    else return true;
+  }
+  return false;
+}
+
+/** First index at or after `from` whose value is greater than `value`. */
+function firstGreaterThan(points: readonly number[], value: number, from: number): number {
+  let low = from;
+  let high = points.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (points[middle]! <= value) low = middle + 1;
+    else high = middle;
+  }
+  return low;
 }
 
 function contentBetween(yStart: number, yEnd: number, blocks: LayoutBlock[]): boolean {
   return blocks.some(
     (block) => block.y < yEnd - EPSILON && block.y + block.height > yStart + EPSILON,
   );
+}
+
+/**
+ * The lowest top edge of a block that still has content at or below `yStart`.
+ * Used to skip an inter-block gap instead of emitting a blank page whose
+ * `fragments` list is empty.
+ */
+function nextContentTop(yStart: number, blocks: readonly LayoutBlock[]): number | null {
+  let lowest = Number.POSITIVE_INFINITY;
+  for (const block of blocks) {
+    if (block.y + block.height <= yStart + EPSILON) continue;
+    if (block.y < lowest) lowest = block.y;
+  }
+  return lowest === Number.POSITIVE_INFINITY ? null : lowest;
 }
 
 function segmentStartAt(block: LayoutBlock, y: number): number | null {
@@ -97,6 +277,10 @@ function tableRowTooTall(block: LayoutBlock, contentHeight: number): boolean {
   );
 }
 
+function defectKey(defect: LayoutDefect): string {
+  return `${defect.code}\u0000${defect.blockId ?? ''}\u0000${defect.pageNumber ?? ''}\u0000${defect.message}`;
+}
+
 export function paginate(
   layout: ContinuousLayout,
   document: NoteDocument,
@@ -104,20 +288,21 @@ export function paginate(
 ): PaginatedDocument {
   const pages: DerivedPage[] = [];
   const defects: LayoutDefect[] = [...layout.defects];
+  const defectKeys = new Set(defects.map(defectKey));
   const manualBreakWarnings: LayoutDefect[] = [];
   const contentHeight = layout.geometry.contentHeightPx;
   const hints = new Set(options.manualBreakBeforeBlockIds ?? []);
-  const hintValidation = new Map<string, { chapterId: string; y: number; valid: boolean }>();
+  const parentBranches = primaryParentMap(document);
 
-  const addDefect = (defect: LayoutDefect): void => {
-    const duplicate = defects.some(
-      (existing) =>
-        existing.code === defect.code &&
-        existing.blockId === defect.blockId &&
-        existing.pageNumber === defect.pageNumber &&
-        existing.message === defect.message,
-    );
-    if (!duplicate) defects.push(defect);
+  const addDefect = (defect: LayoutDefect): boolean => {
+    const key = defectKey(defect);
+    if (defectKeys.has(key)) return false;
+    defectKeys.add(key);
+    defects.push(defect);
+    return true;
+  };
+  const addWarning = (defect: LayoutDefect): void => {
+    if (addDefect(defect)) manualBreakWarnings.push(defect);
   };
 
   // Preflight: table rows taller than the page content area are defects, never cuts.
@@ -136,56 +321,52 @@ export function paginate(
     }
   }
 
+  // Unknown hints are a document-level mistake: report each one exactly once,
+  // not once per chapter.
+  const unknownHints = new Set<string>();
+  for (const blockId of hints) {
+    if (layout.blockById[blockId]) continue;
+    unknownHints.add(blockId);
+    addWarning({
+      code: 'impossible-hint',
+      severity: 'warning',
+      message: `Manual break hint names unknown block ${blockId}; it is ignored.`,
+      blockId,
+      blocksExport: false,
+    });
+  }
+
   for (const chapter of layout.chapters) {
     const blocks = chapterBlocks(layout, chapter);
     if (blocks.length === 0 || chapter.height <= EPSILON) continue;
     const points = candidatePoints(blocks, chapter.height);
+    const validPoints = validBreakPoints(blocks, points);
 
-    // Resolve manual hints before pagination so impossible hints are reported once.
-    for (const blockId of hints) {
-      const block = layout.blockById[blockId];
-      if (!block) {
-        const warning: LayoutDefect = {
+    // Resolve this chapter's manual hints once against the precomputed break set.
+    const validHints: number[] = [];
+    const validHintIds = new Set<string>();
+    for (const block of blocks) {
+      if (!hints.has(block.blockId) || unknownHints.has(block.blockId)) continue;
+      if (block.y <= EPSILON) continue;
+      if (!validPointNear(validPoints, block.y)) {
+        addWarning({
           code: 'impossible-hint',
           severity: 'warning',
-          message: `Manual break hint names unknown block ${blockId}; it is ignored.`,
-          blockId,
-          blocksExport: false,
-        };
-        manualBreakWarnings.push(warning);
-        addDefect(warning);
-        continue;
-      }
-      if (block.chapterId !== chapter.id) {
-        if (!hintValidation.has(blockId)) {
-          hintValidation.set(blockId, { chapterId: block.chapterId, y: block.y, valid: false });
-        }
-        continue;
-      }
-      const y = block.y;
-      const valid = y <= EPSILON || isValidBreakAt(y, blocks, points);
-      hintValidation.set(blockId, { chapterId: chapter.id, y, valid });
-      if (!valid) {
-        const warning: LayoutDefect = {
-          code: 'impossible-hint',
-          severity: 'warning',
-          message: `Manual break hint before block ${blockId} cannot be honored without cutting another block; it is ignored.`,
-          blockId,
+          message: `Manual break hint before block ${block.blockId} cannot be honored without cutting another block; it is ignored.`,
+          blockId: block.blockId,
           chapterId: chapter.id,
           blocksExport: false,
-        };
-        manualBreakWarnings.push(warning);
-        addDefect(warning);
+        });
+        continue;
       }
+      validHints.push(block.y);
+      validHintIds.add(block.blockId);
     }
-
-    const validHints = [...hintValidation.values()]
-      .filter((hint) => hint.chapterId === chapter.id && hint.valid && hint.y > EPSILON)
-      .map((hint) => hint.y)
-      .sort((a, b) => a - b);
+    validHints.sort((a, b) => a - b);
 
     let yStart = 0;
     let pageIndex = 0;
+    let lowerIndex = 0;
     while (yStart < chapter.height - EPSILON) {
       if (pageIndex > 10000) {
         addDefect({
@@ -197,44 +378,37 @@ export function paginate(
         });
         break;
       }
+      // C-04: after a page ends inside an inter-block gap, advance to the next
+      // block's top. Starting the page in the gap emitted a blank page and
+      // pushed a hinted block down by the gap.
+      const contentTop = nextContentTop(yStart, blocks);
+      if (contentTop !== null && contentTop > yStart + EPSILON) yStart = contentTop;
+
       const limit = yStart + contentHeight;
-      const validInRange = points.filter(
-        (point) =>
-          point.y > yStart + EPSILON && point.y <= limit + EPSILON && isValidBreakAt(point.y, blocks, points),
-      );
+      while (lowerIndex < validPoints.length && validPoints[lowerIndex]! <= yStart + EPSILON) {
+        lowerIndex += 1;
+      }
+      const upperIndex = firstGreaterThan(validPoints, limit + EPSILON, lowerIndex);
       let naturalEnd: number;
       let overflow = false;
-      if (validInRange.length > 0) {
-        naturalEnd = validInRange[validInRange.length - 1]!.y;
+      if (upperIndex > lowerIndex) {
+        naturalEnd = validPoints[upperIndex - 1]!;
       } else {
-        const beyond = points.find(
-          (point) => point.y > yStart + EPSILON && isValidBreakAt(point.y, blocks, points),
-        );
-        naturalEnd = beyond ? beyond.y : chapter.height;
+        naturalEnd = validPoints[upperIndex] ?? chapter.height;
         overflow = naturalEnd > limit + EPSILON;
       }
 
       let pageEnd = naturalEnd;
-      const nextHint = validHints.find(
-        (hint) => hint > yStart + EPSILON && hint <= pageEnd + EPSILON,
-      );
-      if (nextHint !== undefined) {
-        if (Math.abs(nextHint - pageEnd) < EPSILON) {
-          // The page naturally ends at the hinted block: honored.
-        } else if (contentBetween(yStart, nextHint, blocks)) {
-          pageEnd = nextHint;
-          overflow = pageEnd > limit + EPSILON;
-        } else {
-          const warning: LayoutDefect = {
-            code: 'impossible-hint',
-            severity: 'warning',
-            message: `Manual break hint at y=${Math.round(nextHint)} would create an empty page; it is ignored.`,
-            chapterId: chapter.id,
-            blocksExport: false,
-          };
-          manualBreakWarnings.push(warning);
-          addDefect(warning);
-        }
+      // C-04: walk past hints that would start an empty page instead of
+      // stopping at the first `.find()` match and dropping later hints.
+      for (const hint of validHints) {
+        if (hint <= yStart + EPSILON) continue;
+        if (hint > pageEnd + EPSILON) break;
+        if (Math.abs(hint - pageEnd) < EPSILON) break;
+        if (!contentBetween(yStart, hint, blocks)) continue;
+        pageEnd = hint;
+        overflow = pageEnd > limit + EPSILON;
+        break;
       }
 
       if (pageEnd <= yStart + EPSILON) {
@@ -380,13 +554,29 @@ export function paginate(
       yStart = pageEnd;
       pageIndex += 1;
     }
+
+    // Any valid hint that never became a page start was not honored.
+    for (const blockId of validHintIds) {
+      const block = layout.blockById[blockId];
+      if (!block || block.y <= EPSILON) continue;
+      const honored = pages.some(
+        (page) =>
+          page.chapterId === chapter.id && Math.abs(page.yStart - block.y) < EPSILON,
+      );
+      if (!honored) {
+        addWarning({
+          code: 'impossible-hint',
+          severity: 'warning',
+          message: `Manual break hint before block ${blockId} was not honored by the final pagination; no empty page was created.`,
+          blockId,
+          chapterId: chapter.id,
+          blocksExport: false,
+        });
+      }
+    }
   }
 
   // Link continuations after page numbers exist.
-  const fragmentPages = new Map<PageFragment, DerivedPage>();
-  for (const page of pages) {
-    for (const fragment of page.fragments) fragmentPages.set(fragment, page);
-  }
   const byBlock = new Map<string, FragmentWithPage[]>();
   for (const page of pages) {
     for (const fragment of page.fragments) {
@@ -426,9 +616,7 @@ export function paginate(
       const documentBlock = document.blocks[blockId];
       const parentId = block?.parentBlockId ?? null;
       const parent = parentId ? document.blocks[parentId] : undefined;
-      const primary = primaryBranches(document).find(
-        (branch) => branch.targetBlockId === blockId,
-      );
+      const primary = parentBranches.get(blockId);
       const anchorQuote = primary ? branchAnchorQuote(document, primary) : null;
       const incoming: ContinuationIn = {
         blockId,
@@ -438,34 +626,12 @@ export function paginate(
         endSegment: next.fragment.endSegment,
         ghostParent: {
           parentBlockId: parentId,
-          parentLabel: parent?.label ?? (block ? chapterTitleFor(layout, block.chapterId) : 'Document'),
-          blockLabel: documentBlock?.label ?? blockId,
+          parentLabel: parent ? contentBlockTitle(parent) : block ? chapterTitleFor(layout, block.chapterId) : 'Document',
+          blockLabel: contentBlockTitle(documentBlock),
           anchorQuote,
         },
       };
       next.page.continuationIn.push(incoming);
-    }
-  }
-
-  // Any valid hint that never became a page start was not honored.
-  for (const [blockId, hint] of hintValidation) {
-    if (!hint.valid) continue;
-    if (hint.y <= EPSILON) continue;
-    const honored = pages.some(
-      (page) =>
-        page.chapterId === hint.chapterId && Math.abs(page.yStart - hint.y) < EPSILON,
-    );
-    if (!honored) {
-      const warning: LayoutDefect = {
-        code: 'impossible-hint',
-        severity: 'warning',
-        message: `Manual break hint before block ${blockId} was not honored by the final pagination; no empty page was created.`,
-        blockId,
-        chapterId: hint.chapterId,
-        blocksExport: false,
-      };
-      manualBreakWarnings.push(warning);
-      addDefect(warning);
     }
   }
 

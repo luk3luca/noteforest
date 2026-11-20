@@ -600,13 +600,15 @@ describe('page callout stacked fallback (R2j)', () => {
     const k1 = result.blockById['k1']!;
     const k2 = result.blockById['k2']!;
 
-    // A callout whose anchor starts left of the callout lane uses the lane, so
-    // the below trunk (+24) stays outside the card; a farther anchor keeps its
-    // measured stack x.
+    // A callout whose anchor starts left of the callout lane uses the lane.
+    // The far-right anchor is clamped to the readable lane too (H-16): on this
+    // narrow page `rightLimit - requiredCalloutWidth` is left of the lane, so
+    // neither card may start at the unclamped measured x.
     const contentLeft = root.x + THEME.cardPadding + THEME.cardBorder;
     const laneX = root.x + THEME.calloutCardIndent;
     expect(c1.x).toBe(laneX);
-    expect(c2.x).toBe(contentLeft + 40);
+    expect(c2.x).toBe(laneX);
+    expect(contentLeft + 40).toBeGreaterThan(laneX);
     expect(c1.placement).toBe('below');
     expect(c2.placement).toBe('below');
     expect(c1.y).toBe(root.y + root.height + THEME.calloutGap);

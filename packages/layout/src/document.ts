@@ -135,10 +135,34 @@ export function documentPlainText(document: NoteDocument): string {
     .join('\n');
 }
 
-function collectNodeText(node: ContentNode, out: string[]): string[] {
-  if (typeof node.text === 'string' && node.text.length > 0) out.push(node.text);
-  for (const child of node.children ?? []) collectNodeText(child, out);
-  return out;
+function nodePlainText(node: ContentNode): string {
+  const out: string[] = [];
+  blockText(node, out);
+  return out.filter((line) => line.length > 0).join(' ');
+}
+
+function titleText(node: ContentNode): string {
+  switch (node.type) {
+    case 'codeBlock': {
+      const text = typeof node.attrs?.['text'] === 'string' ? node.attrs['text'] : '';
+      return text.split('\n')[0] ?? '';
+    }
+    case 'mathBlock':
+      return typeof node.attrs?.['latex'] === 'string' ? node.attrs['latex'] : '';
+    case 'paragraph':
+    case 'heading':
+    case 'text':
+    case 'hardBreak':
+    case 'inlineMath':
+    case 'image':
+      // `inlineText` already renders `inlineMath` as its LaTeX and an image as
+      // its alt text, and concatenates a paragraph's inline children.
+      return inlineText(node);
+    default:
+      // Block containers (lists, tables, blockquotes) keep one separator
+      // between their paragraphs instead of concatenating them.
+      return nodePlainText(node);
+  }
 }
 
 /**
@@ -146,6 +170,8 @@ function collectNodeText(node: ContentNode, out: string[]): string[] {
  *
  * The label wins; otherwise the first non-empty content node supplies the
  * title, and a whole-block text fallback keeps empty/unknown content visible.
+ * A leading code block, display formula, image, or inline formula contributes
+ * its text/latex/alt instead of being skipped for a later paragraph.
  * Page/print use this one function so a continuation marker cannot drift.
  */
 export function contentBlockTitle(block: ContentBlock | undefined): string {
@@ -153,14 +179,11 @@ export function contentBlockTitle(block: ContentBlock | undefined): string {
   if (typeof block.label === 'string' && block.label.trim().length > 0) {
     return block.label.trim();
   }
-  const first = block.content.children?.find((node) => {
-    const text = collectNodeText(node, []).join(' ').trim();
-    return text.length > 0;
-  });
+  const first = block.content.children?.find((node) => titleText(node).trim().length > 0);
   const text =
     first === undefined
       ? blockPlainText(block)
-      : collectNodeText(first, []).join(' ').replace(/\s+/g, ' ').trim();
+      : titleText(first).replace(/\s+/g, ' ').trim();
   if (text.length === 0) return 'Empty block';
   return text.length > 72 ? `${text.slice(0, 71)}…` : text;
 }
@@ -214,28 +237,40 @@ export function validateDocument(document: NoteDocument): LayoutDefect[] {
     }
   }
 
-  // Primary cycle detection (reference cycles are allowed).
+  // Primary cycle detection (reference cycles are allowed). Every node is
+  // verified once: a chain that reaches a safe node stops, and a detected
+  // cycle is reported once for the whole cycle instead of once per member.
   const parent = new Map<string, string>();
   for (const [child, branch] of seenPrimary) {
     const branchRecord = document.branches[branch];
     if (branchRecord) parent.set(child, branchRecord.source.blockId);
   }
+  const state = new Map<string, 'visiting' | 'safe'>();
   for (const blockId of Object.keys(document.blocks)) {
-    const path = new Set<string>();
+    if (state.get(blockId) === 'safe') continue;
+    const path: string[] = [];
     let current: string | undefined = blockId;
-    while (current) {
-      if (path.has(current)) {
-        defects.push({
-          code: 'primary-cycle',
-          severity: 'blocking',
-          message: `Primary-parent cycle detected at block ${current}.`,
-          blockId,
-          blocksExport: true,
-        });
+    let cycleAt: string | null = null;
+    while (current !== undefined) {
+      const known = state.get(current);
+      if (known === 'safe') break;
+      if (known === 'visiting') {
+        cycleAt = current;
         break;
       }
-      path.add(current);
+      state.set(current, 'visiting');
+      path.push(current);
       current = parent.get(current);
+    }
+    for (const id of path) state.set(id, 'safe');
+    if (cycleAt !== null) {
+      defects.push({
+        code: 'primary-cycle',
+        severity: 'blocking',
+        message: `Primary-parent cycle detected at block ${cycleAt}.`,
+        blockId: cycleAt,
+        blocksExport: true,
+      });
     }
   }
 

@@ -138,6 +138,8 @@ interface PrimaryGroupEdge {
   edge: EdgeLayout;
   target: BlockPageLocation;
   laneIndex: number;
+  /** This entry's own below-trunk inset (12 by default). */
+  trunkInset: number;
 }
 
 interface PrimaryGroup {
@@ -585,7 +587,7 @@ export function buildPageEdgeModel(
           parentId: edge.fromBlockId,
           placement,
           trunkGroup,
-          trunkInset: targetBlock?.trunkInset ?? PAGE_EDGE_STYLE.trunkInset,
+          trunkInset: PAGE_EDGE_STYLE.trunkInset,
           isCallout: targetBlock?.role === 'callout',
           entries: [],
         };
@@ -595,7 +597,12 @@ export function buildPageEdgeModel(
       const laneIndex = laneCounts.get(laneKey) ?? 0;
       laneCounts.set(laneKey, laneIndex + 1);
       group.isCallout = group.isCallout && targetBlock?.role === 'callout';
-      group.entries.push({ edge, target: toLocation, laneIndex });
+      group.entries.push({
+        edge,
+        target: toLocation,
+        laneIndex,
+        trunkInset: targetBlock?.trunkInset ?? PAGE_EDGE_STYLE.trunkInset,
+      });
       continue;
     }
 
@@ -648,6 +655,15 @@ export function buildPageEdgeModel(
     return leftKey < rightKey ? -1 : leftKey > rightKey ? 1 : 0;
   });
   for (const group of orderedGroups) {
+    // M-11: the shared below trunk inset must not depend on which branch id was
+    // collected first. A pure callout group keeps the inner 24 px inset; every
+    // other group uses the smallest inset any entry asked for (12 by default).
+    group.trunkInset = group.isCallout
+      ? PAGE_EDGE_GEOMETRY.calloutTrunkInset
+      : group.entries.reduce(
+          (smallest, entry) => Math.min(smallest, entry.trunkInset),
+          PAGE_EDGE_STYLE.trunkInset,
+        );
     const built = buildPrimaryGroup({ group, locations, bounds });
     if (built === null) continue;
     for (const edge of built.edges) {

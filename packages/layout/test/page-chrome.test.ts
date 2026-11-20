@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_PAGE_CHROME,
+  PAGE_CHROME_MIN_BAND_GAP,
+  PAGE_EDGE_LABEL_MIN_GAP,
   pageChromeContent,
   pageChromeLabel,
   pageChromeLayout,
@@ -134,6 +136,24 @@ describe('pageChromeLayout', () => {
     }
   });
 
+  it('enforces a minimum separation between the two top and two bottom bands', () => {
+    // 4 mm margins are too small for the raw 0.3/0.62 and 0.3/0.6 fractions.
+    const small: PageSetup = {
+      size: 'A5',
+      orientation: 'portrait',
+      margins: { top: 4, right: 10, bottom: 4, left: 10 },
+    };
+    const layout = pageChromeLayout(pageGeometry(small));
+    expect(layout.headerTop).toBeGreaterThanOrEqual(0);
+    expect(layout.ghostTop - layout.headerTop).toBeGreaterThanOrEqual(
+      PAGE_CHROME_MIN_BAND_GAP - 0.001,
+    );
+    expect(layout.footerBottom).toBeGreaterThanOrEqual(0);
+    expect(layout.continuesBottom - layout.footerBottom).toBeGreaterThanOrEqual(
+      PAGE_CHROME_MIN_BAND_GAP - 0.001,
+    );
+  });
+
   it('centers the page number on the paper with asymmetric margins', () => {
     // Symmetric margins keep today's output exactly.
     expect(pageChromeLayout(pageGeometry(A4_LANDSCAPE)).pageNumberShift).toBe(0);
@@ -175,7 +195,9 @@ describe('pageChromeContent', () => {
         blockId: 'b',
         fromPage: 1,
         toPage: 2,
-        blockLabel: 'Paginator fallback',
+        // M-12: the canonical content title wins over the paginator's raw
+        // fallback for an unlabeled continuation block.
+        blockLabel: 'First unlabeled block text',
         parentLabel: 'Parent label',
         anchorQuote: 'quote',
       },
@@ -280,5 +302,45 @@ describe('pageEdgeLabelLayout', () => {
     expect(from.top).toBe(80);
     expect(from.maxWidth).toBe(Math.max(18, margins.left - 4));
     expect(from.accessibleLabel).toBe('Reference · continued from page 2');
+  });
+
+  it('stacks crossing labels on one margin side instead of overprinting them', () => {
+    const geometry = pageGeometry(A4_LANDSCAPE);
+    const labels = pageEdgeLabelLayout(
+      [
+        edge({
+          branchId: 'a',
+          direction: 'to-edge',
+          targetPage: 3,
+          from: { x: 900, y: 120 },
+          to: { x: 900, y: 120 },
+        }),
+        edge({
+          branchId: 'b',
+          direction: 'to-edge',
+          targetPage: 4,
+          from: { x: 900, y: 121 },
+          to: { x: 900, y: 121 },
+        }),
+        edge({
+          branchId: 'c',
+          direction: 'from-edge',
+          targetPage: 2,
+          from: { x: 0, y: 120 },
+          to: { x: 10, y: 120 },
+        }),
+      ],
+      geometry,
+    );
+    const toEdge = labels
+      .filter((label) => label.direction === 'to-edge')
+      .sort((left, right) => left.top - right.top);
+    expect(toEdge).toHaveLength(2);
+    expect(toEdge[0]!.top).toBe(120);
+    expect(toEdge[1]!.top - toEdge[0]!.top).toBeGreaterThanOrEqual(
+      PAGE_EDGE_LABEL_MIN_GAP - 0.001,
+    );
+    // The opposite margin side is independent.
+    expect(labels.find((label) => label.direction === 'from-edge')!.top).toBe(120);
   });
 });

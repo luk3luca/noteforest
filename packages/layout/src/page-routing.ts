@@ -199,6 +199,21 @@ function uniqueSorted(values: readonly number[]): number[] {
   return result;
 }
 
+/**
+ * Make sure an exact endpoint exists on a grid axis.
+ *
+ * Snapping a start or approach x/y to a nearby rect edge is what turned a
+ * right-angle route into a 0.1 px diagonal at its joins. The exact endpoint
+ * replaces the near value instead, so every grid node and the final tip stay
+ * axis-aligned.
+ */
+function withExact(values: readonly number[], exact: number): number[] {
+  const result = values.filter((value) => Math.abs(value - exact) > 0.01);
+  result.push(exact);
+  result.sort((left, right) => left - right);
+  return result;
+}
+
 function coordinateIndex(values: readonly number[], value: number): number {
   let best = -1;
   let distance = Infinity;
@@ -209,7 +224,7 @@ function coordinateIndex(values: readonly number[], value: number): number {
       best = index;
     }
   }
-  return distance <= 0.1 ? best : -1;
+  return distance <= 0.011 ? best : -1;
 }
 
 interface EntryCandidate {
@@ -437,25 +452,37 @@ function searchOrthogonal(input: SearchInput): EdgePoint[] | null {
   for (let index = 0; index < 4; index += 1) {
     xs.push(start.x + index * PAGE_EDGE_STYLE.pageLaneStep);
   }
-  const xValues = uniqueSorted(
-    xs.filter(
-      (value) =>
-        value >= 0 &&
-        value <= bounds.width &&
-        ((value >= margin - 0.01 && value <= maxX + 0.01) ||
-          Math.abs(value - start.x) < 0.01 ||
-          Math.abs(value - approach.x) < 0.01),
+  let xValues = withExact(
+    uniqueSorted(
+      xs.filter(
+        (value) =>
+          value >= 0 &&
+          value <= bounds.width &&
+          ((value >= margin - 0.01 && value <= maxX + 0.01) ||
+            Math.abs(value - start.x) < 0.01 ||
+            Math.abs(value - approach.x) < 0.01),
+      ),
     ),
+    start.x,
   );
-  const yValues = uniqueSorted(
-    ys.filter(
-      (value) =>
-        value >= 0 &&
-        value <= bounds.height &&
-        ((value >= margin - 0.01 && value <= maxY + 0.01) ||
-          Math.abs(value - start.y) < 0.01 ||
-          Math.abs(value - approach.y) < 0.01),
+  xValues = withExact(xValues, approach.x).filter(
+    (value) => value >= 0 && value <= bounds.width,
+  );
+  let yValues = withExact(
+    uniqueSorted(
+      ys.filter(
+        (value) =>
+          value >= 0 &&
+          value <= bounds.height &&
+          ((value >= margin - 0.01 && value <= maxY + 0.01) ||
+            Math.abs(value - start.y) < 0.01 ||
+            Math.abs(value - approach.y) < 0.01),
+      ),
     ),
+    start.y,
+  );
+  yValues = withExact(yValues, approach.y).filter(
+    (value) => value >= 0 && value <= bounds.height,
   );
   const startX = coordinateIndex(xValues, start.x);
   const startY = coordinateIndex(yValues, start.y);
@@ -616,8 +643,37 @@ function searchOrthogonal(input: SearchInput): EdgePoint[] | null {
   return simplifyPath(points);
 }
 
+/** Arrowhead direction implied by the last real segment of a polyline. */
+function finalSegmentDirection(
+  points: readonly EdgePoint[],
+  fallback: EdgeArrowDirection,
+): EdgeArrowDirection {
+  const last = points.at(-1);
+  const previous = points.at(-2);
+  if (last === undefined || previous === undefined) return fallback;
+  const dx = last.x - previous.x;
+  const dy = last.y - previous.y;
+  if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) return fallback;
+  if (Math.abs(dx) >= Math.abs(dy)) return dx >= 0 ? 'right' : 'left';
+  return dy >= 0 ? 'down' : 'up';
+}
+
+/**
+ * The hidden anchor/port stub, kept orthogonal. A right-side exit always shares
+ * the source y; a bottom exit may be clamped horizontally, so the stub turns
+ * once at the anchor x instead of becoming a diagonal.
+ */
+function startStub(from: EdgePoint, exit: EdgePoint): EdgePoint[] {
+  if (Math.abs(from.x - exit.x) < 0.01 && Math.abs(from.y - exit.y) < 0.01) return [from];
+  if (Math.abs(from.y - exit.y) < 0.01 || Math.abs(from.x - exit.x) < 0.01) {
+    return [from, exit];
+  }
+  return [from, { x: from.x, y: exit.y }, exit];
+}
+
 function fallbackRoute(
-  start: EdgePoint,
+  from: EdgePoint,
+  exit: EdgePoint,
   input: PageRouteInput,
   entry: EntryCandidate | null,
 ): PageRoute {
@@ -630,27 +686,28 @@ function fallbackRoute(
         rectBottom(input.targetRect) - 0.5,
       ),
     };
-  const direction = entry?.direction ?? (input.sourceSide === 'bottom' ? 'down' : 'right');
+  const stub = startStub(from, exit);
+  const fallbackDirection = entry?.direction ?? (input.sourceSide === 'bottom' ? 'down' : 'right');
   if (input.requiredEntry === 'left') {
     // Keep the semantic tree entry even when the obstacle search found no
     // candidate: the visible fallback still points into the target's left edge.
     const railX =
       input.sourceSide === 'bottom'
-        ? Math.max(0, Math.min(start.x, tip.x - 0.5))
+        ? Math.max(0, Math.min(exit.x, tip.x - 0.5))
         : Math.max(
             MARGIN,
-            Math.min(start.x + PAGE_EDGE_STYLE.laneMin, Math.max(MARGIN, tip.x - 1)),
+            Math.min(exit.x + PAGE_EDGE_STYLE.laneMin, Math.max(MARGIN, tip.x - 1)),
           );
     const points = simplifyPath([
-      start,
-      { x: railX, y: start.y },
+      ...stub,
+      { x: railX, y: exit.y },
       { x: railX, y: tip.y },
       tip,
     ]);
     return {
       points,
       tip,
-      direction: 'right',
+      direction: finalSegmentDirection(points, fallbackDirection),
       entry: 'left',
       stem: Math.max(0, tip.x - railX),
       blocked: true,
@@ -658,27 +715,27 @@ function fallbackRoute(
   }
   if (input.sourceSide === 'bottom') {
     const points = simplifyPath([
-      start,
-      { x: start.x, y: tip.y },
+      ...stub,
+      { x: exit.x, y: tip.y },
       { x: tip.x, y: tip.y },
       tip,
     ]);
     return {
       points,
       tip,
-      direction,
+      direction: finalSegmentDirection(points, fallbackDirection),
       entry: entry?.entry ?? 'top',
       stem: entry?.stem ?? 0,
       blocked: true,
     };
   }
   const railX = Math.min(
-    Math.max(start.x + PAGE_EDGE_STYLE.laneMin, MARGIN),
+    Math.max(exit.x + PAGE_EDGE_STYLE.laneMin, MARGIN),
     Math.max(MARGIN, input.bounds.width - MARGIN),
   );
   const points = simplifyPath([
-    start,
-    { x: railX, y: start.y },
+    ...stub,
+    { x: railX, y: exit.y },
     { x: railX, y: tip.y },
     { x: tip.x, y: tip.y },
     tip,
@@ -686,11 +743,55 @@ function fallbackRoute(
   return {
     points,
     tip,
-    direction,
+    direction: finalSegmentDirection(points, fallbackDirection),
     entry: entry?.entry ?? 'left',
     stem: entry?.stem ?? 0,
     blocked: true,
   };
+}
+
+/**
+ * A direct L/Z: leave the source, turn once at the target approach x/y, then run
+ * the final stem into the target. This is the common right-lane → left-entry
+ * case and avoids the visibility grid for most edges.
+ */
+function directRoute(
+  from: EdgePoint,
+  exit: EdgePoint,
+  searchStart: EdgePoint,
+  sourceSide: 'right' | 'bottom',
+  entry: EntryCandidate,
+  input: PageRouteInput,
+  obstacles: readonly PageRouteRect[],
+): EdgePoint[] | null {
+  // The lane keeps its per-index offset, so two duplicate edges still draw two
+  // parallel rails.
+  const leading =
+    sourceSide === 'bottom'
+      ? { x: exit.x, y: searchStart.y }
+      : { x: searchStart.x, y: exit.y };
+  const corner =
+    sourceSide === 'bottom'
+      ? { x: entry.approach.x, y: searchStart.y }
+      : { x: searchStart.x, y: entry.approach.y };
+  for (const point of [leading, corner]) {
+    if (point.x < 0 || point.x > input.bounds.width) return null;
+    if (point.y < 0 || point.y > input.bounds.height) return null;
+    if (insideAny(obstacles, point)) return null;
+  }
+  if (!segmentFree(exit, leading, obstacles)) return null;
+  if (!segmentFree(leading, corner, obstacles)) return null;
+  if (!segmentFree(corner, entry.approach, obstacles)) return null;
+  if (!segmentFree(entry.approach, entry.tip, obstacles)) return null;
+  const points = simplifyPath([
+    ...startStub(from, exit),
+    leading,
+    corner,
+    entry.approach,
+    entry.tip,
+  ]);
+  if (!isOrthogonalRoute(points)) return null;
+  return points;
 }
 
 /**
@@ -753,36 +854,81 @@ export function routePageEdge(input: PageRouteInput): PageRoute {
     ...(input.sourceRect ? [input.sourceRect] : []),
     target,
   ];
-  const searchStart =
-    sourceSide === 'bottom'
-      ? {
-          x: exit.x,
-          y: Math.min(
-            input.bounds.height - MARGIN,
-            Math.max(MARGIN, exit.y + PAGE_EDGE_STYLE.pageClearance + 1),
-          ),
-        }
-      : input.sourceRect
-        ? {
-            x: Math.min(
-              input.bounds.width,
-              Math.max(
-                exit.x,
-                exit.x +
-                  Math.max(
-                    PAGE_EDGE_STYLE.pageClearance,
-                    PAGE_EDGE_STYLE.laneMin + (input.laneIndex ?? 0) * PAGE_EDGE_STYLE.pageLaneStep,
-                  ),
-              ),
-            ),
-            y: exit.y,
-          }
-        : exit;
+  const otherSearchObstacles = others.map((rect) =>
+    clampToBounds(inflate(rect, clearance), input.bounds),
+  );
+  const laneFree = (point: EdgePoint): boolean =>
+    !insideAny(otherSearchObstacles, point) && segmentFree(exit, point, finalObstacles);
+  const laneOffsets = (full: number): number[] => {
+    const offsets: number[] = [];
+    for (const offset of [full, clearance, 2, 1, 0]) {
+      const value = Math.max(0, offset);
+      if (!offsets.includes(value)) offsets.push(value);
+    }
+    return offsets;
+  };
+  let searchStart: EdgePoint;
+  if (sourceSide === 'bottom') {
+    const full = Math.max(
+      PAGE_EDGE_STYLE.pageClearance + 1,
+      PAGE_EDGE_STYLE.laneMin,
+    );
+    searchStart = { x: exit.x, y: exit.y };
+    for (const offset of laneOffsets(full)) {
+      const point = {
+        x: exit.x,
+        y: Math.min(
+          input.bounds.height - MARGIN,
+          Math.max(MARGIN, exit.y + offset),
+        ),
+      };
+      if (laneFree(point)) {
+        searchStart = point;
+        break;
+      }
+    }
+  } else if (input.sourceRect) {
+    const full = Math.max(
+      PAGE_EDGE_STYLE.pageClearance,
+      PAGE_EDGE_STYLE.laneMin + (input.laneIndex ?? 0) * PAGE_EDGE_STYLE.pageLaneStep,
+    );
+    searchStart = { x: exit.x, y: exit.y };
+    for (const offset of laneOffsets(full)) {
+      const point = { x: Math.min(input.bounds.width, exit.x + offset), y: exit.y };
+      if (laneFree(point)) {
+        searchStart = point;
+        break;
+      }
+    }
+  } else {
+    searchStart = exit;
+  }
   const entries = buildEntries(input, target, searchObstacles, finalObstacles);
   if (entries.length === 0) {
-    return fallbackRoute(exit, input, null);
+    return fallbackRoute(from, exit, input, null);
   }
   for (const entry of entries) {
+    // H-18: a direct two-turn L/Z is the common case (right lane to a left
+    // entry). Try it before paying for the visibility grid on every edge.
+    const direct = directRoute(
+      from,
+      exit,
+      searchStart,
+      sourceSide,
+      entry,
+      input,
+      finalObstacles,
+    );
+    if (direct !== null) {
+      return {
+        points: direct,
+        tip: entry.tip,
+        direction: finalSegmentDirection(direct, entry.direction),
+        entry: entry.entry,
+        stem: entry.stem,
+        blocked: false,
+      };
+    }
     const points = searchOrthogonal({
       start: searchStart,
       approach: entry.approach,
@@ -792,17 +938,21 @@ export function routePageEdge(input: PageRouteInput): PageRoute {
         sourceSide === 'bottom' ? ['down', 'left', 'right'] : undefined,
     });
     if (points === null) continue;
-    const routePoints = simplifyPath([from, exit, ...points, entry.tip]);
+    const routePoints = simplifyPath([
+      ...startStub(from, exit),
+      ...points,
+      entry.tip,
+    ]);
     return {
       points: routePoints,
       tip: entry.tip,
-      direction: entry.direction,
+      direction: finalSegmentDirection(routePoints, entry.direction),
       entry: entry.entry,
       stem: entry.stem,
       blocked: false,
     };
   }
-  return fallbackRoute(exit, input, entries[0] ?? null);
+  return fallbackRoute(from, exit, input, entries[0] ?? null);
 }
 
 /** Straight horizontal page-edge indicator; still uses the shared arrow style. */

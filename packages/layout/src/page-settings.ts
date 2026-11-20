@@ -439,6 +439,26 @@ export function pageGeometry(setup: PageSetup): PageGeometry {
 }
 
 /**
+ * JSON with object keys in canonical (sorted) order.
+ *
+ * `JSON.stringify` preserves insertion order, so two settings objects with the
+ * same values could fingerprint differently after a load/merge path rebuilt
+ * them in another key order. Arrays keep their order (it is semantic).
+ */
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map((entry) => canonicalJson(entry)).join(',')}]`;
+  }
+  if (isRecord(value)) {
+    const keys = Object.keys(value).sort();
+    return `{${keys
+      .map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+
+/**
  * Deterministic identity of the resolved page settings.
  *
  * The page model and the print model both compute this from the same resolved
@@ -457,7 +477,7 @@ export function pageSettingsFingerprint(
   settings: PageSettings,
   codeFont: CodeFontId = DEFAULT_CODE_FONT,
 ): string {
-  return JSON.stringify([
+  return canonicalJson([
     settings.setup.size,
     settings.setup.orientation,
     settings.setup.margins,
@@ -551,7 +571,33 @@ export function effectivePageTheme(theme: PageTheme): PageTheme {
       PAGE_GAP_MAX,
     ),
   } satisfies Partial<PageTheme>;
-  if (density === 1) return { ...theme, ...corridor, ...verticalGaps };
+  // Wrap indents are Page origin tokens, not type/box metrics: like the edge
+  // corridor they stay fixed so density never changes the nested-list geometry.
+  const wrapIndent = roundTo(theme.wrapIndent);
+  const maxWrapIndent = Math.max(wrapIndent, roundTo(theme.maxWrapIndent));
+  /**
+   * The heading floors are a theme invariant, not a density-only clamp: a
+   * hand-built or stale theme at density 1 must not produce a heading below
+   * its body either. The returned theme is always `density: 1`, so applying
+   * the lens twice is the identity.
+   */
+  const invariantHeadings = (bodyPt: number): Pick<PageTheme, 'heading1Pt' | 'heading2Pt' | 'heading3Pt'> => ({
+    heading1Pt: Math.max(bodyPt + 3, theme.heading1Pt),
+    heading2Pt: Math.max(bodyPt + 1.5, theme.heading2Pt),
+    heading3Pt: Math.max(bodyPt + 1, theme.heading3Pt),
+  });
+  if (density === 1) {
+    return {
+      ...theme,
+      ...corridor,
+      ...verticalGaps,
+      density: 1,
+      wrapIndent,
+      maxWrapIndent,
+      maxCardWidth: Math.max(theme.minContentWidth, theme.maxCardWidth),
+      ...invariantHeadings(theme.bodyPt),
+    };
+  }
 
   const scale = (value: number): number => roundTo(value * density);
   // Position inside the low-density band: 0 at 60%, 1 at 100%.
@@ -576,10 +622,6 @@ export function effectivePageTheme(theme: PageTheme): PageTheme {
   const heading1Pt = Math.max(bodyPt + 3, type(theme.heading1Pt, bodyFloor + 3));
   const heading2Pt = Math.max(bodyPt + 1.5, type(theme.heading2Pt, bodyFloor + 1.5));
   const heading3Pt = Math.max(bodyPt + 1, type(theme.heading3Pt, bodyFloor + 1));
-  // Wrap indents are Page origin tokens, not type/box metrics: like the edge
-  // corridor they stay fixed so density never changes the nested-list geometry.
-  const wrapIndent = roundTo(theme.wrapIndent);
-  const maxWrapIndent = Math.max(wrapIndent, roundTo(theme.maxWrapIndent));
   const minContentWidth = scaledContentWidthFloor(
     theme.minContentWidth,
     scale(theme.minContentWidth),
@@ -740,6 +782,54 @@ function finiteNumber(value: unknown, fallback: number, min: number, max: number
   return Math.min(max, Math.max(min, value));
 }
 
+/**
+ * Canonical clamp for one theme number. `resolveTheme` and
+ * `normalizePageSettingsOverride` share this table: an override keeps the
+ * individual value (for example a 120 px custom card cap) and cross-field
+ * invariants stay in the merge step.
+ */
+const THEME_NUMERIC_LIMITS = {
+  fontScale: { min: 0.5, max: 2 },
+  bodyPt: { min: 6, max: 24 },
+  bodyLine: { min: 1, max: 2.5 },
+  headingScale: { min: 0.5, max: 2 },
+  heading1Pt: { min: 8, max: 40 },
+  heading2Pt: { min: 7, max: 32 },
+  heading3Pt: { min: 6, max: 28 },
+  codePt: { min: 5, max: 20 },
+  codeLine: { min: 1, max: 2.5 },
+  tablePt: { min: 5, max: 20 },
+  tableLine: { min: 1, max: 2.5 },
+  labelPt: { min: 5, max: 20 },
+  chromePt: { min: 5, max: 16 },
+  markerPt: { min: 5, max: 16 },
+  cardPadding: { min: 0, max: 40 },
+  cardBorder: { min: 0, max: 8 },
+  segmentGap: { min: 0, max: 32 },
+  siblingGap: { min: PAGE_GAP_MIN, max: PAGE_GAP_MAX },
+  chapterGap: { min: PAGE_GAP_MIN, max: PAGE_GAP_MAX },
+  wrapIndent: { min: 0, max: 96 },
+  maxWrapIndent: { min: 0, max: 192 },
+  childIndent: { min: 0, max: 96 },
+  childTrunkInset: { min: 0, max: 96 },
+  calloutTrunkInset: { min: 0, max: 96 },
+  calloutCardIndent: { min: 0, max: 160 },
+  // A below-stem minimum keeps mode A's leader visible even for a custom gap;
+  // 0 produced a zero-length route at the parent's right edge (R2 seam review F6).
+  calloutRightGap: { min: PAGE_EDGE_STYLE.stemMin, max: 96 },
+  calloutModeMinWidth: { min: 0, max: 800 },
+  calloutGap: { min: PAGE_GAP_MIN, max: PAGE_GAP_MAX },
+  maxCardWidth: { min: 120, max: 2000 },
+  minContentWidth: { min: 80, max: 800 },
+} as const satisfies Record<string, { min: number; max: number }>;
+
+type ThemeNumericLimitKey = keyof typeof THEME_NUMERIC_LIMITS;
+
+function clampThemeNumber(key: ThemeNumericLimitKey, value: number): number {
+  const limit = THEME_NUMERIC_LIMITS[key];
+  return Math.min(limit.max, Math.max(limit.min, value));
+}
+
 function sanitizeSetup(input: unknown): PageSetup {
   const defaults = DEFAULT_PAGE_SETTINGS.setup;
   const record = isRecord(input) ? input : {};
@@ -782,34 +872,34 @@ function resolveTheme(
     const value = base[key];
     return typeof value === 'number' ? value : fallback;
   };
-  const clamp = (key: keyof PageTheme, fallback: number, min: number, max: number): number =>
-    finiteNumber(override[key], baseFor(key, fallback), min, max);
+  const clamp = (key: ThemeNumericLimitKey, fallback: number): number =>
+    finiteNumber(
+      override[key],
+      baseFor(key, fallback),
+      THEME_NUMERIC_LIMITS[key].min,
+      THEME_NUMERIC_LIMITS[key].max,
+    );
 
-  const fontScale = clamp('fontScale', 1, 0.5, 2);
-  const headingScale = clamp('headingScale', 1, 0.5, 2);
+  const fontScale = clamp('fontScale', 1);
+  const headingScale = clamp('headingScale', 1);
   // Density is a lens over the preset, not a preset value: a preset switch
   // keeps the user's current density unless the override names one.
   const density = normalizePageDensity(
     override['density'] ?? baseTheme?.density ?? presetBase.density ?? PAGE_DENSITY_DEFAULT,
   );
-  const wrapIndent = clamp('wrapIndent', 12, 0, 96);
-  const maxWrapIndent = Math.max(wrapIndent, clamp('maxWrapIndent', 36, 0, 192));
-  const childIndent = clamp('childIndent', 26, 0, 96);
-  const childTrunkInset = clamp('childTrunkInset', 12, 0, 96);
-  const calloutTrunkInset = clamp('calloutTrunkInset', 24, 0, 96);
+  const wrapIndent = clamp('wrapIndent', 12);
+  const maxWrapIndent = Math.max(wrapIndent, clamp('maxWrapIndent', 36));
+  const childIndent = clamp('childIndent', 26);
+  const childTrunkInset = clamp('childTrunkInset', 12);
+  const calloutTrunkInset = clamp('calloutTrunkInset', 24);
   // The corridor fields are sanitized for settings compatibility, but
   // `effectivePageTheme`/`pageLayoutOptions` always resolve the fixed
   // PAGE_EDGE_GEOMETRY values; a legacy override cannot move an arrow.
-  const calloutCardIndent = Math.max(
-    calloutTrunkInset,
-    clamp('calloutCardIndent', 38, 0, 160),
-  );
-  // A below-stem minimum keeps mode A's leader visible even for a custom gap;
-  // 0 produced a zero-length route at the parent's right edge (R2 seam review F6).
-  const calloutRightGap = clamp('calloutRightGap', 24, PAGE_EDGE_STYLE.stemMin, 96);
-  const calloutModeMinWidth = clamp('calloutModeMinWidth', 240, 0, 800);
-  const minContentWidth = clamp('minContentWidth', 160, 80, 800);
-  const maxCardWidth = Math.max(minContentWidth, clamp('maxCardWidth', 420, 120, 2000));
+  const calloutCardIndent = Math.max(calloutTrunkInset, clamp('calloutCardIndent', 38));
+  const calloutRightGap = clamp('calloutRightGap', 24);
+  const calloutModeMinWidth = clamp('calloutModeMinWidth', 240);
+  const minContentWidth = clamp('minContentWidth', 160);
+  const maxCardWidth = Math.max(minContentWidth, clamp('maxCardWidth', 420));
   const pagePacking = isPagePacking(override['pagePacking'])
     ? override['pagePacking']
     : base?.pagePacking ?? 'stacked';
@@ -817,24 +907,24 @@ function resolveTheme(
     preset,
     density,
     fontScale,
-    bodyPt: clamp('bodyPt', 9, 6, 24),
-    bodyLine: clamp('bodyLine', 1.3, 1, 2.5),
+    bodyPt: clamp('bodyPt', 9),
+    bodyLine: clamp('bodyLine', 1.3),
     headingScale,
-    heading1Pt: clamp('heading1Pt', 14, 8, 40),
-    heading2Pt: clamp('heading2Pt', 12, 7, 32),
-    heading3Pt: clamp('heading3Pt', 10.5, 6, 28),
-    codePt: clamp('codePt', 8, 5, 20),
-    codeLine: clamp('codeLine', 1.3, 1, 2.5),
-    tablePt: clamp('tablePt', 8.5, 5, 20),
-    tableLine: clamp('tableLine', 1.25, 1, 2.5),
-    labelPt: clamp('labelPt', 9, 5, 20),
-    chromePt: clamp('chromePt', 7.5, 5, 16),
-    markerPt: clamp('markerPt', 7, 5, 16),
-    cardPadding: clamp('cardPadding', 8, 0, 40),
-    cardBorder: clamp('cardBorder', 1, 0, 8),
-    segmentGap: clamp('segmentGap', 4, 0, 32),
-    siblingGap: clamp('siblingGap', PAGE_CHILD_GAP_DEFAULT, PAGE_GAP_MIN, PAGE_GAP_MAX),
-    chapterGap: clamp('chapterGap', PAGE_TOP_LEVEL_GAP_DEFAULT, PAGE_GAP_MIN, PAGE_GAP_MAX),
+    heading1Pt: clamp('heading1Pt', 14),
+    heading2Pt: clamp('heading2Pt', 12),
+    heading3Pt: clamp('heading3Pt', 10.5),
+    codePt: clamp('codePt', 8),
+    codeLine: clamp('codeLine', 1.3),
+    tablePt: clamp('tablePt', 8.5),
+    tableLine: clamp('tableLine', 1.25),
+    labelPt: clamp('labelPt', 9),
+    chromePt: clamp('chromePt', 7.5),
+    markerPt: clamp('markerPt', 7),
+    cardPadding: clamp('cardPadding', 8),
+    cardBorder: clamp('cardBorder', 1),
+    segmentGap: clamp('segmentGap', 4),
+    siblingGap: clamp('siblingGap', PAGE_CHILD_GAP_DEFAULT),
+    chapterGap: clamp('chapterGap', PAGE_TOP_LEVEL_GAP_DEFAULT),
     wrapIndent,
     maxWrapIndent,
     childIndent,
@@ -843,7 +933,7 @@ function resolveTheme(
     calloutCardIndent,
     calloutRightGap,
     calloutModeMinWidth,
-    calloutGap: clamp('calloutGap', PAGE_CALLOUT_GAP_DEFAULT, PAGE_GAP_MIN, PAGE_GAP_MAX),
+    calloutGap: clamp('calloutGap', PAGE_CALLOUT_GAP_DEFAULT),
     maxCardWidth,
     minContentWidth,
     pagePacking,
@@ -941,18 +1031,16 @@ const MARGIN_KEYS = ['top', 'right', 'bottom', 'left'] as const;
  * settings object.
  *
  * Only fields that were actually present survive, so a later global preset
- * change still affects every field the document did not override. Values are
- * clamped through the same merge path as `normalizePageSettings`; unknown keys
- * and invalid values are dropped.
+ * change still affects every field the document did not override. Each field is
+ * clamped on its own range (a portrait margin pair or a custom card cap is kept
+ * exactly); cross-field invariants are applied later by `mergePageSettings`,
+ * where the base page setup and theme are known. Unknown keys and invalid
+ * values are dropped.
  */
 export function normalizePageSettingsOverride(
   input?: unknown,
 ): PageSettingsOverride | undefined {
   if (!isRecord(input)) return undefined;
-  const resolved = mergePageSettings(
-    DEFAULT_PAGE_SETTINGS,
-    input as PageSettingsOverride,
-  );
   const override: PageSettingsOverride = {};
 
   const rawSetup = isRecord(input['setup']) ? input['setup'] : null;
@@ -966,7 +1054,11 @@ export function normalizePageSettingsOverride(
       for (const key of MARGIN_KEYS) {
         const value = rawMargins[key];
         if (typeof value === 'number' && Number.isFinite(value)) {
-          margins[key] = resolved.setup.margins[key];
+          // Clamp the field on its own range. The hardcoded landscape default
+          // page would otherwise reject a valid portrait margin pair (for
+          // example top/bottom 100 mm) before the document's own setup is
+          // merged in. Cross-field validation stays in `mergePageSettings`.
+          margins[key] = finiteNumber(value, DEFAULT_PAGE_SETTINGS.setup.margins[key], 0, 100);
         }
       }
       if (Object.keys(margins).length > 0) setup.margins = margins;
@@ -980,27 +1072,30 @@ export function normalizePageSettingsOverride(
     if (isPreset(rawTheme['preset'])) theme.preset = rawTheme['preset'];
     for (const key of PAGE_THEME_NUMERIC_KEYS) {
       const value = rawTheme[key];
-      if (typeof value === 'number' && Number.isFinite(value)) {
-        (theme as Record<string, number>)[key] = resolved.theme[key];
-      }
+      if (typeof value !== 'number' || !Number.isFinite(value)) continue;
+      // Each field is clamped independently so an explicit narrow card cap or
+      // a large content width survives normalization; the merge step applies
+      // the cross-field invariants (`maxCardWidth >= minContentWidth`, ...).
+      (theme as Record<string, number>)[key] =
+        key === 'density' ? normalizePageDensity(value) : clampThemeNumber(key, value);
     }
     if (isPagePacking(rawTheme['pagePacking'])) {
-      theme.pagePacking = resolved.theme.pagePacking;
+      theme.pagePacking = rawTheme['pagePacking'];
     }
     if (Object.keys(theme).length > 0) override.theme = theme;
   }
 
   if (Array.isArray(input['manualBreakBeforeBlockIds'])) {
-    override.manualBreakBeforeBlockIds = resolved.manualBreakBeforeBlockIds;
+    override.manualBreakBeforeBlockIds = sanitizeManualBreaks(input['manualBreakBeforeBlockIds']);
   }
 
   const rawChrome = isRecord(input['chrome']) ? input['chrome'] : null;
   if (rawChrome !== null) {
     const chrome: Partial<PageChrome> = {};
-    if (isPageChromeSource(rawChrome['header'])) chrome.header = resolved.chrome.header;
-    if (isPageChromeSource(rawChrome['footer'])) chrome.footer = resolved.chrome.footer;
+    if (isPageChromeSource(rawChrome['header'])) chrome.header = rawChrome['header'];
+    if (isPageChromeSource(rawChrome['footer'])) chrome.footer = rawChrome['footer'];
     if (typeof rawChrome['pageNumber'] === 'boolean') {
-      chrome.pageNumber = resolved.chrome.pageNumber;
+      chrome.pageNumber = rawChrome['pageNumber'];
     }
     if (Object.keys(chrome).length > 0) override.chrome = chrome;
   }

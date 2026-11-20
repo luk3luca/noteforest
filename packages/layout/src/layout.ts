@@ -175,6 +175,8 @@ class LayoutBuilder {
   readonly anchors: AnchorAttachment[] = [];
   readonly edges: EdgeLayout[] = [];
   readonly defects: LayoutDefect[] = [];
+  /** Defect identity for deduplication, aligned with `defects`. */
+  readonly defectKeys = new Set<string>();
   readonly childrenMap: Map<string, BranchRecord[]>;
   readonly measurementCache = new Map<string, BlockMeasurement>();
   /** Page-compaction preferred subtree widths, keyed by block + available width. */
@@ -211,13 +213,10 @@ class LayoutBuilder {
   }
 
   addDefect(defect: LayoutDefect): void {
-    const duplicate = this.defects.some(
-      (existing) =>
-        existing.code === defect.code &&
-        existing.blockId === defect.blockId &&
-        existing.message === defect.message,
-    );
-    if (!duplicate) this.defects.push(defect);
+    const key = `${defect.code}\u0000${defect.blockId ?? ''}\u0000${defect.message}`;
+    if (this.defectKeys.has(key)) return;
+    this.defectKeys.add(key);
+    this.defects.push(defect);
   }
 
   measure(block: ContentBlock, mode: MeasurementMode): BlockMeasurement {
@@ -360,6 +359,19 @@ class LayoutBuilder {
   }
 
   /**
+   * The one per-level wrap indent shared by the wrapped-group origin and the
+   * visible-stem guard. The child indent is a hard floor (it keeps the 12 px
+   * trunk and its 14 px stem clear); `maxWrapIndent` is the cap, so both
+   * callers cannot disagree about `min`/`max` order.
+   */
+  private effectiveWrapIndent(): number {
+    return Math.max(
+      this.options.childIndent,
+      Math.min(this.options.maxWrapIndent, this.options.wrapIndent),
+    );
+  }
+
+  /**
    * Left origin for a child group that wraps below its parent.
    *
    * Product-owner tree rule (8 November 2026): the group starts one wrap
@@ -392,10 +404,7 @@ class LayoutBuilder {
     wrapFloor: number,
     minimumStemOrigin = PAGE_CONTENT_LEFT,
   ): number {
-    const indent = Math.max(
-      this.options.childIndent,
-      Math.min(this.options.maxWrapIndent, this.options.wrapIndent),
-    );
+    const indent = this.effectiveWrapIndent();
     const preferred = Math.max(parentX + indent, minimumStemOrigin);
     const maxStart = Math.max(PAGE_CONTENT_LEFT, rightLimit - groupWidth);
     const start = Math.max(minimumStemOrigin, maxStart);
@@ -668,7 +677,7 @@ class LayoutBuilder {
       });
     }
 
-    const anchorAttachments = this.resolveAnchors(block, measurement, x, y, chapterId);
+    const anchorAttachments = this.resolveAnchors(block, measurement, width, x, y, chapterId);
     const incoming = this.resolveIncomingAnchor(context.incomingAnchor ?? null);
     const breakCandidates: BreakCandidate[] = measurement.segments
       .filter((segment) => segment.breakableBefore)
@@ -773,22 +782,27 @@ class LayoutBuilder {
     const groupFitsRight = candidates.every((candidate) => candidate.fitsRight);
     const wrapAll = this.options.wrapPolicy === 'group-left-origin' && !groupFitsRight;
     const chrome = 2 * (this.options.cardPadding + this.options.cardBorder);
+    const groupCeiling = Math.max(0, context.rightLimit - context.wrapFloor);
+    // The wrapped group's width uses the same width rule as `resolveBlockBox`:
+    // an unbreakable card (wide table, long code line) or a rendered inline
+    // formula may need more than the readable max, and ignoring that minimum
+    // made the origin shift too little and report a false `content-too-wide`.
     const groupWidth = candidates.reduce((widest, candidate) => {
       const max = this.measure(candidate.target, { kind: 'max-content' });
-      return Math.max(
-        widest,
-        Math.min(max.contentWidth, this.options.maxContentWidth) + chrome,
-      );
+      const wanted =
+        Math.max(
+          Math.min(max.contentWidth, this.options.maxContentWidth),
+          max.minContentWidth,
+          max.inlineFormulaWidth,
+        ) + chrome;
+      return Math.max(widest, Math.min(wanted, groupCeiling));
     }, 0);
     // R2j1: the below group must keep a visible 12 px left stem. The old
     // shift-to-fit moved a nearly full-width child group to the content left,
     // so the trunk sat on the card edge and the arrowhead vanished. Reserve
     // the stem only when every direct-child card is still readable there;
     // unbreakable content keeps the old shift and its explicit width defect.
-    const effectiveIndent = Math.min(
-      this.options.maxWrapIndent,
-      Math.max(this.options.wrapIndent, this.options.childIndent),
-    );
+    const effectiveIndent = this.effectiveWrapIndent();
     const stemOrigin = Math.max(
       context.wrapFloor,
       x + PAGE_EDGE_STYLE.trunkInset + PAGE_EDGE_STYLE.stemMin,
@@ -929,6 +943,13 @@ class LayoutBuilder {
         subtreeBottom = Math.max(subtreeBottom, placed.subtreeBottom);
       }
     } else {
+      // H-16: the stacked fallback is the one callout path without a
+      // precomputed lane. A measured anchor can sit far right, so clamp the
+      // card into the readable lane instead of letting it leave the page.
+      const calloutLaneX = x + this.options.calloutCardIndent;
+      const requiredCalloutWidth =
+        this.options.minContentWidth + 2 * (this.options.cardPadding + this.options.cardBorder);
+      const calloutMaxX = Math.max(calloutLaneX, context.rightLimit - requiredCalloutWidth);
       for (const branch of anchored) {
         const target = this.document.blocks[branch.targetBlockId];
         if (!target) continue;
@@ -940,13 +961,12 @@ class LayoutBuilder {
         const attachment = anchorId
           ? anchorAttachments.find((candidate) => candidate.anchorId === anchorId)
           : undefined;
-        const warningPoint = attachment?.warningPoint ?? {
-          x: x + width - 16,
-          y: y + 8,
-        };
         // The card keeps its measured/fallback lane even when the anchor is a
-        // dot; the dot and the edge stay at the warning point.
-        const calloutX = attachment?.calloutX ?? warningPoint.x;
+        // dot; the dot and the edge stay at the warning point. A missing
+        // attachment (an unindexed anchor) starts at the callout indent, never
+        // at the parent's right edge.
+        const desiredX = attachment?.calloutX ?? calloutLaneX;
+        const calloutX = Math.min(Math.max(desiredX, calloutLaneX), calloutMaxX);
         const placed = this.layoutBlock(target, chapterId, calloutX, calloutCursor, {
           chapterId,
           role: 'callout',
@@ -1567,6 +1587,7 @@ class LayoutBuilder {
   private resolveAnchors(
     block: ContentBlock,
     measurement: BlockMeasurement,
+    width: number,
     x: number,
     y: number,
     chapterId: string,
@@ -1657,7 +1678,9 @@ class LayoutBuilder {
       // binding still resolved. A range with no measured rect uses the callout
       // indent so the card cannot touch the page border.
       const warningPoint = {
-        x: x + measurement.cardWidth - 16,
+        // The dot sits on the placed (possibly clamped) card, never on the
+        // unclamped measurement width.
+        x: x + width - 16,
         y: y + Math.max(8, measurement.contentTop / 2),
       };
       const hasRects = rects.length > 0;
@@ -1804,12 +1827,13 @@ export function layoutDocument(
       );
     }
     if (
-      anchorView.revision !== undefined &&
-      document.revision !== undefined &&
-      anchorView.revision !== document.revision
+      (anchorView.revision === undefined) !== (document.revision === undefined) ||
+      (anchorView.revision !== undefined &&
+        document.revision !== undefined &&
+        anchorView.revision !== document.revision)
     ) {
       throw new Error(
-        `layout: anchor view revision ${anchorView.revision} does not match document revision ${document.revision}`,
+        `layout: anchor view revision ${anchorView.revision ?? 'none'} does not match document revision ${document.revision ?? 'none'}`,
       );
     }
   }

@@ -241,8 +241,20 @@ describe('layout anchor picker', () => {
   it('throws on a view identity or revision mismatch', () => {
     expect(() => layout(view('another-document'))).toThrow(/anchor view is for/);
     expect(() => layout(view('picker-document', 2))).toThrow(/revision 2/);
+    // M-13: a one-sided missing revision is a stale/unknown projection too, so
+    // it is rejected instead of silently trusting the other side.
     expect(() =>
       layout({ ...view('picker-document', 3), revision: undefined }),
-    ).not.toThrow();
+    ).toThrow(/revision none/);
+    const { revision: _revision, ...withoutRevision } = document();
+    expect(() =>
+      layoutDocument(
+        withoutRevision,
+        port(),
+        {},
+        DEFAULT_PAGE_SETTINGS.setup,
+        view('picker-document', 3),
+      ),
+    ).toThrow(/revision 3/);
   });
 });

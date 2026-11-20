@@ -28,10 +28,20 @@ function sameX(left: EdgePoint, right: EdgePoint): boolean {
   return Math.abs(left.x - right.x) < 0.01;
 }
 
-/** Remove duplicate and collinear intermediate points. */
+/**
+ * Remove duplicate and collinear intermediate points while keeping the exact
+ * first and last point. The last point is the arrowhead tip: a final run shorter
+ * than 0.25 px must never be folded away, or the rendered head floats short of
+ * the target edge.
+ */
 export function simplifyPath(points: readonly EdgePoint[]): EdgePoint[] {
   const compact: EdgePoint[] = [];
-  for (const point of points) {
+  const lastIndex = points.length - 1;
+  for (const [index, point] of points.entries()) {
+    if (index === 0 || index === lastIndex) {
+      compact.push(point);
+      continue;
+    }
     const last = compact.at(-1);
     if (last !== undefined && Math.abs(last.x - point.x) < 0.25 && Math.abs(last.y - point.y) < 0.25) {
       continue;
