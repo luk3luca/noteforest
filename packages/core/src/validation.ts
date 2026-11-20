@@ -23,10 +23,7 @@ import type { ValidationCode, ValidationIssue, ValidationReport, ValidationSever
 import { formatIssues } from './errors.js';
 import type { Anchor, AnchorKind, Branch, ContentNode, Document } from './types.js';
 import { CURRENT_SCHEMA_VERSION } from './types.js';
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
+import { isRecord } from './guards.js';
 
 function isString(value: unknown): value is string {
   return typeof value === 'string';
