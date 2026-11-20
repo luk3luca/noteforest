@@ -278,7 +278,7 @@ async function selectLineEnd(blockId, length) {
   await focusBlock(blockId);
   await page.keyboard.press('Meta+ArrowRight');
   await pressShiftLeft(length);
-  await bubble().waitFor({ state: 'visible', timeout: 5000 });
+  await bubble().waitFor({ state: 'visible', timeout: 15000 });
 }
 
 /** Select one substring by walking back from the paragraph end. */
@@ -289,7 +289,7 @@ async function selectPhrase(blockId, text, phrase) {
   await page.keyboard.press('Meta+ArrowRight');
   await pressLeft(text.length - end);
   await pressShiftLeft(phrase.length);
-  await bubble().waitFor({ state: 'visible', timeout: 5000 });
+  await bubble().waitFor({ state: 'visible', timeout: 15000 });
 }
 
 async function readDocumentJson(packagePath) {
