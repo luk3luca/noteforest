@@ -1,0 +1,1037 @@
+/* ---------------------------------------------------------------- sidebar */
+
+.nf-sidebar {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+  background: var(--bg-sidebar);
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-panel);
+  overflow: hidden;
+}
+
+/* Expanded: activity bar + content row, then the full-width Settings footer.
+   Collapsed: the same row with the bar only (the rail is exactly 48 px). */
+.nf-sidebar-main {
+  display: flex;
+  flex-direction: row;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* S1 activity bar: the card's leading 48 px column. It renders in both states,
+   so the chevron, the section tabs, the health action and the Settings gear keep
+   their x across a collapse; only the content column is added or removed. */
+.nf-activity-bar {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 48px;
+  width: 48px;
+  padding: 8px 0;
+}
+
+.nf-activity-sections {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  width: 100%;
+}
+
+/* One 28 x 28 box for the chevron, both sections, Health and Settings. The
+   active section is a stroked icon (never filled: Lucide is stroke-only, so a
+   fill turns the outline into a blob) on surface-2; the 1.9 stroke width carries
+   the active state. There is no accent stripe and no edge indicator
+   (product-owner decision, 15 November 2026, amended 16 November 2026). The new
+   chrome uses the 4/8 px radii from the design, not the 3 px control radius. */
+.nf-activity-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  color: var(--text-3);
+}
+
+.nf-activity-button:hover {
+  background: var(--surface-1);
+  color: var(--text-1);
+}
+
+.nf-activity-button[aria-selected='true'] {
+  background: var(--surface-2);
+  color: var(--text-1);
+}
+
+.nf-activity-button:focus-visible {
+  outline: 2px solid var(--accent-ring);
+  outline-offset: 1px;
+}
+
+.nf-activity-icon {
+  flex: none;
+  width: 17px;
+  height: 17px;
+}
+
+.nf-activity-spacer {
+  flex: 1;
+  min-height: 8px;
+}
+
+/* The Settings group is collapsed-only (S2 Part A): the expanded card shows the
+   full-width footer instead, so there is never a second gear. */
+.nf-activity-foot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  align-self: stretch;
+  width: 100%;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-1);
+}
+
+/* The needs-repair indicator is a status dot, not a counter (design §8): a
+   6 px circle in --danger at the top-right of the 28 px button. Nothing at
+   zero — no empty box, no outline. The count moves to `aria-label`/`title`, so
+   VoiceOver and the tooltip keep it; the Health header carries the number. */
+.nf-activity-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--danger);
+}
+
+.nf-activity-section {
+  position: relative;
+}
+
+.nf-sidebar-content {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Collapsed: the card is exactly the bar, so nothing shifts. */
+.nf-sidebar-rail {
+  align-items: stretch;
+}
+
+/* Expanded footer: one full-width row under both columns, above a 1 px divider.
+   The 8/2 px inset puts the 28 px gear box at x 10, exactly where the collapsed
+   bar's gear sits, and the 6/8 px padding keeps the same vertical centre. */
+.nf-sidebar-foot {
+  display: flex;
+  align-items: center;
+  flex: none;
+  border-top: 1px solid var(--border-1);
+  padding: 6px 8px 8px;
+}
+
+.nf-sidebar-settings {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1;
+  min-width: 0;
+  height: var(--sb-row-height);
+  border-radius: 4px;
+  color: var(--text-2);
+  font-size: var(--sb-row);
+  text-align: left;
+}
+
+.nf-sidebar-settings-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin-inline-start: 2px;
+}
+
+.nf-sidebar-settings:hover {
+  background: var(--surface-1);
+  color: var(--text-1);
+}
+
+.nf-sidebar-settings:focus-visible {
+  outline: 2px solid var(--accent-ring);
+  outline-offset: 1px;
+}
+
+.nf-sidebar-head {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  height: 44px;
+  padding: 0 8px;
+}
+
+.nf-sidebar-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  height: var(--sb-row-height);
+  padding: 0 8px;
+  background: var(--surface-1);
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-control);
+  color: var(--text-3);
+  font-size: var(--sb-result);
+  text-align: left;
+}
+
+.nf-sidebar-search:hover {
+  border-color: var(--border-2);
+}
+
+.nf-sidebar-search span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The palette button shows the icon and ⌘K only; the spacer keeps ⌘K at the
+   right edge without the removed `Search` word. */
+.nf-sidebar-palette-spacer {
+  flex: 1;
+}
+
+.nf-sidebar-search kbd {
+  font-family: var(--ui-font);
+  font-size: var(--sb-meta);
+  color: var(--text-3);
+}
+
+.nf-palette-hint,
+.nf-menu-shortcut {
+  font-family: var(--ui-font);
+  font-size: calc(10.5px * var(--ui-scale));
+  color: var(--text-3);
+}
+
+.nf-icon-button.nf-sidebar-collapse {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  color: var(--text-2);
+}
+
+/* The activity bar replaces the old Library/Outline segmented control; the bar
+   column is the boundary above the scroll panel, not an inner strip. */
+.nf-sidebar-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  /* One scroll owner (design §7). The 10 px classic scrollbar is reserved from
+     the start, so a section that starts to overflow never shrinks the content
+     box or shifts it sideways. The gutter is internal to this box; the
+     persisted panel width is unchanged. At the 264 default the card is 312 px,
+     so the scroll box is 312 − 2 card borders − 48 bar = 262 px and the
+     content box is 262 − 8 − 8 − 10 = 236 px in every state (design §7's 238
+     is the same arithmetic without the card borders). */
+  scrollbar-gutter: stable;
+  padding: 0 8px 8px;
+}
+
+/* One horizontal grid: the scroll container owns the lateral inset; sections,
+   lists and the tree add none, so search, filter, headers, rows and the footer
+   share one content box. Sections separate with space and a single divider. */
+.nf-sidebar-section {
+  padding: 4px 0 0;
+}
+
+/* A group owns its divider and its spacing (design §4): the rule belongs to the
+   group, never to the header that follows it, so the last card of a group is
+   always 8 px above the next rule. No header carries a border-top. */
+.nf-sidebar-group {
+  min-width: 0;
+  padding: 8px 0;
+  border-top: 1px solid var(--border-1);
+}
+
+.nf-sidebar-group:first-child {
+  padding-top: 2px;
+  border-top: 0;
+}
+
+.nf-library-section {
+  padding-bottom: 12px;
+}
+
+/* One section header for all four sections (design §4): a 28 px row, the title
+   at 13/600 in the title slot, the count 11 px tabular at the right, then up to
+   two 22 px controls. Library puts its switcher in the title slot; Health keeps
+   its refresh next to the filter field and carries the title and the summary
+   count only; Search keeps its `ab` toggle and close after the count. */
+.nf-section-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--sb-row-height);
+  padding: 2px 6px 4px;
+}
+
+.nf-section-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-1);
+  font-size: var(--sb-title);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nf-section-count {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--sb-count);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.nf-library-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 22px;
+  padding: 0 4px;
+  border-radius: var(--radius-control);
+  color: var(--text-1);
+}
+
+.nf-library-switcher:hover {
+  background: var(--surface-1);
+}
+
+.nf-library-missing {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 6px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-control);
+  background: var(--surface-1);
+}
+
+.nf-library-missing-title {
+  margin: 0;
+  color: var(--text-1);
+  font-size: var(--sb-row);
+  font-weight: 500;
+}
+
+.nf-library-missing-path {
+  margin: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--sb-meta);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nf-library-missing-copy {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--sb-result);
+  line-height: 1.4;
+}
+
+.nf-library-missing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  margin-top: 2px;
+}
+
+/* The switcher is the Library title (design §4): 13/600, no second line above. */
+.nf-library-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--sb-title);
+  font-weight: 600;
+}
+
+.nf-section-tail {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  margin-inline-start: auto;
+}
+
+.nf-icon-button.nf-section-add {
+  width: 22px;
+  height: 22px;
+}
+
+.nf-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-control);
+  color: var(--text-3);
+}
+
+.nf-icon-button:hover {
+  background: var(--surface-2);
+  color: var(--text-1);
+}
+
+.nf-icon-button:disabled,
+.nf-text-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* The Library header refresh (plan #8): the same 28 px bordered control as
+   Health's manual re-check, so a section action reads as one control language.
+   A standalone class, never `.nf-icon-button`: that one is the 22 px row icon. */
+.nf-library-refresh {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  /* The shared header is 28 px tall with 2/4 px padding: the matching negative
+     margins let the 28 px control fill the row without growing it. */
+  margin-top: -2px;
+  margin-bottom: -4px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-control);
+  background: var(--surface-1);
+  color: var(--text-2);
+}
+
+.nf-library-refresh:hover {
+  border-color: var(--border-2);
+  background: var(--surface-2);
+  color: var(--text-1);
+}
+
+.nf-icon-button:disabled:hover,
+.nf-text-button:disabled:hover {
+  background: transparent;
+  color: var(--text-3);
+}
+
+.nf-library-search,
+.nf-health-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+  padding: 0 6px;
+  height: 28px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-control);
+  color: var(--text-3);
+  background: var(--surface-1);
+}
+
+.nf-library-search:focus-within,
+.nf-health-search:focus-within {
+  border-color: var(--border-2);
+}
+
+.nf-library-search input,
+.nf-health-search input {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  background: transparent;
+  border: 0;
+  outline: none;
+  font-size: var(--sb-result);
+  color: var(--text-1);
+}
+
+.nf-library-search input::placeholder,
+.nf-health-search input::placeholder {
+  color: var(--text-3);
+}
+
+.nf-library-list {
+  padding: 0;
+}
+
+.nf-library-row {
+  display: flex;
+  align-items: center;
+  min-height: var(--sb-row-height);
+  border-radius: var(--radius-control);
+}
+
+.nf-library-row:hover {
+  background: var(--surface-1);
+}
+
+/* The selection surface is the whole 224 px row: the hidden `…` menu stays
+   inside it instead of stealing 20 px from the selected background. */
+.nf-library-row[data-active="true"] {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+/* Navigation row (design §5): 28 px, --sb-row, hover surface-1 + text-1,
+   selection accent-soft with a 1 px inset accent ring. */
+.nf-library-open {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1;
+  min-width: 0;
+  height: var(--sb-row-height);
+  padding: 0 6px;
+  color: var(--text-2);
+  font-size: var(--sb-row);
+  text-align: left;
+  border-radius: var(--radius-control);
+}
+
+.nf-library-open:hover {
+  color: var(--text-1);
+}
+
+.nf-library-row[data-active="true"] .nf-library-open {
+  background: transparent;
+  color: var(--text-1);
+}
+
+.nf-library-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nf-library-copy {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.nf-library-reason {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--sb-meta);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nf-library-open[data-doc-status="unreadable"],
+.nf-library-open[data-doc-status="missing"],
+.nf-library-open[data-doc-status="newer-schema"] {
+  align-items: flex-start;
+  height: auto;
+  min-height: 34px;
+  padding-block: 5px;
+}
+
+.nf-library-open[data-doc-status="unreadable"] .nf-library-status,
+.nf-library-open[data-doc-status="missing"] .nf-library-status,
+.nf-library-open[data-doc-status="newer-schema"] .nf-library-status {
+  margin-top: 1px;
+}
+
+.nf-library-warning-icon {
+  flex: 0 0 13px;
+  margin-top: 1px;
+  color: var(--warning);
+}
+
+.nf-library-status {
+  flex: none;
+  margin-left: auto;
+  color: var(--warning);
+  font-size: var(--sb-label);
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.nf-library-open[data-doc-status="unreadable"] .nf-library-title,
+.nf-library-open[data-doc-status="missing"] .nf-library-title {
+  color: var(--text-2);
+}
+
+.nf-library-open[data-doc-status="newer-schema"] .nf-library-status {
+  color: var(--accent);
+}
+
+.nf-open-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+
+.nf-row-menu {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-control);
+  color: var(--text-3);
+  opacity: 0;
+}
+
+.nf-library-row:hover .nf-row-menu,
+.nf-row-menu:focus-visible {
+  opacity: 1;
+}
+
+.nf-row-menu:hover {
+  background: var(--surface-3);
+  color: var(--text-1);
+}
+
+/* Phase 3: recursive library tree. Folder rows use the same row rhythm as note
+   rows; indentation is per level and the chevron rotates when expanded. */
+.nf-library-folder-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-height: var(--sb-row-height);
+  padding: 0 6px;
+  border-radius: var(--radius-control);
+  color: var(--text-2);
+  font-size: var(--sb-row);
+  text-align: left;
+}
+
+/* A note row keeps the folder chevron's width so icons align per level. */
+.nf-library-chevron-spacer {
+  flex: 0 0 12px;
+}
+
+.nf-library-folder-row:hover {
+  background: var(--surface-1);
+}
+
+.nf-library-folder-row:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--border-2);
+}
+
+.nf-library-folder-chevron {
+  flex: 0 0 12px;
+  color: var(--text-3);
+  transition: transform 120ms ease;
+}
+
+.nf-library-folder-chevron.nf-chevron-open {
+  transform: rotate(90deg);
+}
+
+.nf-library-folder-icon {
+  flex: 0 0 13px;
+  color: var(--text-3);
+}
+
+.nf-library-note-icon {
+  flex: 0 0 13px;
+  color: var(--text-2);
+}
+
+.nf-library-markdown-icon {
+  flex: 0 0 13px;
+  color: var(--text-3);
+}
+
+/* The `.md` extension is a separate, dimmer suffix: the row kind never depends
+   on colour alone. */
+.nf-library-suffix {
+  color: var(--text-3);
+}
+
+.nf-library-folder-row .nf-library-title {
+  flex: 1;
+  color: var(--text-1);
+  font-weight: 500;
+}
+
+.nf-library-children {
+  display: flex;
+  flex-direction: column;
+}
+
+.nf-row-menu-spacer {
+  width: 20px;
+  flex: none;
+}
+
+.nf-move-targets {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 320px;
+  overflow: auto;
+}
+
+.nf-move-target {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: var(--radius-control);
+  color: var(--text-1);
+  font-size: calc(12.5px * var(--ui-scale));
+  cursor: pointer;
+}
+
+.nf-move-target:hover {
+  background: var(--surface-1);
+}
+
+.nf-move-target input {
+  accent-color: var(--accent);
+}
+
+.nf-empty-line {
+  margin: 4px 8px;
+  color: var(--text-3);
+  font-size: var(--sb-result);
+}
+
+/* ---------------------------------------------------------------- breaks */
+/*
+ * The `Breaks` list (`docs/design/manual-breaks.md` §6) is a plain navigation
+ * list in the sidebar rhythm: 28 px rows, no card, no reordering. A broken hint
+ * keeps its row and adds one 10.5 px reason line; the row is then 40 px, the
+ * two-line height the system already owns. The remove `×` is the library row
+ * pattern: 20 px, hover/focus only, disabled in Read but still visible so the
+ * state is explainable.
+ */
+.nf-breaks-section {
+  padding-bottom: 12px;
+}
+
+.nf-breaks-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 2px 0 0;
+}
+
+.nf-breaks-item {
+  display: flex;
+  align-items: center;
+  min-height: var(--sb-row-height);
+  border-radius: var(--radius-control);
+}
+
+.nf-breaks-item:hover {
+  background: var(--surface-1);
+}
+
+.nf-breaks-open {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  flex: 1;
+  min-width: 0;
+  min-height: var(--sb-row-height);
+  padding: 0 6px;
+  border-radius: var(--radius-control);
+  color: var(--text-2);
+  font-size: var(--sb-row);
+  text-align: left;
+}
+
+.nf-breaks-open:hover {
+  color: var(--text-1);
+}
+
+.nf-breaks-item[data-break-broken="true"] .nf-breaks-open {
+  min-height: var(--sb-result-height);
+  padding-block: 4px;
+}
+
+.nf-breaks-line {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: var(--sb-row);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nf-breaks-note {
+  color: var(--danger);
+  font-size: var(--sb-meta);
+}
+
+.nf-breaks-item:hover .nf-row-menu,
+.nf-breaks-item:focus-within .nf-row-menu {
+  opacity: 1;
+}
+
+.nf-breaks-remove {
+  font-size: var(--sb-row);
+}
+
+/* ------------------------------------------------------------------ topics */
+
+.nf-tree {
+  outline: none;
+  padding: 0;
+  font-size: var(--sb-row);
+}
+
+.nf-topics-section {
+  padding-top: 0;
+}
+
+.nf-tree-item {
+  outline: none;
+}
+
+.nf-tree-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: var(--sb-row-height);
+  padding-right: 6px;
+  border-radius: var(--radius-control);
+  color: var(--text-2);
+  font-size: var(--sb-row);
+  position: relative;
+}
+
+.nf-tree-row:hover {
+  background: var(--surface-1);
+  color: var(--text-1);
+}
+
+.nf-tree-item[data-selected] .nf-tree-row {
+  background: var(--accent-soft);
+  color: var(--text-1);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.nf-tree-item[data-focus-visible] .nf-tree-row {
+  outline: 2px solid var(--accent-ring);
+  outline-offset: -2px;
+}
+
+.nf-tree-row[data-selected="true"] {
+  background: var(--accent-soft);
+  color: var(--text-1);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.nf-tree-chapter-row {
+  color: var(--text-1);
+  font-weight: 500;
+}
+
+.nf-tree-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  border-radius: var(--radius-control);
+  color: var(--text-3);
+}
+
+.nf-tree-chevron:hover {
+  background: var(--surface-3);
+  color: var(--text-1);
+}
+
+.nf-tree-chevron-spacer {
+  width: 16px;
+  flex: 0 0 16px;
+}
+
+.nf-chevron {
+  transition: transform 120ms var(--motion);
+}
+
+.nf-chevron-open {
+  transform: rotate(90deg);
+}
+
+.nf-tree-icon {
+  color: var(--text-3);
+  flex: 0 0 13px;
+}
+
+.nf-tree-bullet {
+  width: 4px;
+  height: 4px;
+  flex: 0 0 4px;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+
+.nf-tree-bullet[data-child="true"] {
+  background: var(--border-2);
+}
+
+.nf-tree-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nf-tree-count {
+  font-size: var(--sb-meta);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Anchored outline rows: indentation and the quote group the branch. No left
+   accent bar: selection is the same full-row ring as every other row. */
+.nf-tree-anchor-row[data-anchor-selected="true"] {
+  background: var(--accent-soft);
+  color: var(--text-1);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.nf-tree-anchor-prefix {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 46%;
+  color: var(--accent);
+  font-size: var(--sb-meta);
+  line-height: 1.3;
+}
+
+.nf-tree-anchor-arrow {
+  color: var(--text-3);
+  flex: 0 0 auto;
+}
+
+.nf-tree-anchor-quote {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nf-tree-anchor-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+  padding: 0 4px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-control);
+  color: var(--text-3);
+  font-size: var(--sb-label);
+  line-height: 1.5;
+}
+
+.nf-tree-anchor-warning {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+  color: var(--warning);
+  font-size: var(--sb-label);
+}
+
+.nf-tree-anchor-branches {
+  color: var(--accent);
+}
+
+.nf-tree-shared {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 5px;
+  border: 1px dashed var(--border-2);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-3);
+  font-family: var(--ui-font);
+  font-size: var(--sb-label);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.nf-tree-shared:hover {
+  border-color: var(--accent);
+  color: var(--text-1);
+}
+
+.nf-tree-shared:focus-visible {
+  outline: 2px solid var(--accent-ring);
+  outline-offset: 1px;
+}
+
+.nf-tree-rename {
+  flex: 1;
+  min-width: 0;
+  height: 20px;
+  padding: 0 4px;
+  background: var(--surface-1);
+  border: 1px solid var(--border-2);
+  border-radius: var(--radius-control);
+  font-size: var(--sb-row);
+  color: var(--text-1);
+  outline: none;
+}
+
+.nf-section-foot {
+  padding: 6px 12px 0;
+}
+
+.nf-text-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 4px;
+  color: var(--text-3);
+  font-size: calc(11.5px * var(--ui-scale));
+  border-radius: var(--radius-control);
+}
+
+.nf-text-button:hover {
+  color: var(--text-1);
+  background: var(--surface-1);
+}

@@ -1,0 +1,1433 @@
+/* ---------------------------------------------------------------- overlays */
+
+.nf-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 108px;
+  background: var(--overlay);
+}
+
+.nf-palette-modal {
+  width: 560px;
+  max-width: calc(100vw - 48px);
+  max-height: 520px;
+  background: var(--surface-3);
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-overlay);
+  box-shadow: var(--shadow-overlay);
+  overflow: hidden;
+}
+
+.nf-palette {
+  outline: none;
+  display: flex;
+  flex-direction: column;
+}
+
+.nf-palette-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border-1);
+  color: var(--text-3);
+}
+
+.nf-palette-input {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text-1);
+  font-size: calc(14px * var(--ui-scale));
+}
+
+.nf-palette-input::placeholder {
+  color: var(--text-3);
+}
+
+.nf-palette-scroller {
+  max-height: 340px;
+  overflow-y: auto;
+  outline: none;
+}
+
+.nf-palette-list {
+  padding: 4px;
+  outline: none;
+}
+
+.nf-palette-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: var(--radius-control);
+  color: var(--text-2);
+  font-size: calc(12.5px * var(--ui-scale));
+  cursor: default;
+}
+
+.nf-palette-item[data-focused],
+.nf-palette-item[data-hovered] {
+  background: var(--accent-soft);
+  color: var(--text-1);
+}
+
+.nf-palette-item[data-selected] {
+  background: var(--accent-soft);
+}
+
+.nf-palette-item[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.nf-palette-item[aria-disabled="true"][data-focused],
+.nf-palette-item[aria-disabled="true"][data-hovered] {
+  background: transparent;
+  color: var(--text-2);
+}
+
+.nf-palette-group {
+  width: 74px;
+  flex: 0 0 74px;
+  font-size: calc(10px * var(--ui-scale));
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.nf-palette-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nf-palette-hint {
+  font-family: var(--ui-font);
+}
+
+.nf-palette-reason {
+  flex: 0 1 auto;
+  max-width: 190px;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: calc(10.5px * var(--ui-scale));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nf-palette-empty {
+  margin: 0;
+  padding: 18px 12px;
+  color: var(--text-3);
+  font-size: calc(12px * var(--ui-scale));
+}
+
+.nf-palette-foot {
+  display: flex;
+  gap: 14px;
+  padding: 7px 12px;
+  border-top: 1px solid var(--border-1);
+  color: var(--text-3);
+  font-size: calc(11px * var(--ui-scale));
+}
+
+.nf-palette-foot kbd {
+  display: inline-block;
+  padding: 0 4px;
+  margin-right: 3px;
+  border: 1px solid var(--border-1);
+  border-radius: 3px;
+  font-family: var(--ui-font);
+  font-size: calc(10px * var(--ui-scale));
+  line-height: calc(15px * var(--ui-scale));
+  color: var(--text-3);
+}
+
+.nf-dialog-modal {
+  width: 480px;
+  max-width: calc(100vw - 48px);
+  max-height: 70vh;
+  background: var(--surface-3);
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-overlay);
+  box-shadow: var(--shadow-overlay);
+  overflow: hidden;
+}
+
+/* 560 is only for a body that is a list or a record; long copy is cut, never
+   widened into a 640 `wide` variant. */
+.nf-dialog-modal-records {
+  width: 560px;
+}
+
+.nf-dialog {
+  outline: none;
+  display: flex;
+  flex-direction: column;
+  max-height: 70vh;
+}
+
+/* Header: optional kicker, the labelled title, and the 28 px close X. The X is
+   the same action as Cancel/Esc; it never confirms and never saves. */
+.nf-dialog-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  flex: none;
+  padding: 14px 14px 4px 16px;
+}
+
+.nf-dialog-heading {
+  flex: 1;
+  min-width: 0;
+}
+
+.nf-dialog-kicker {
+  margin: 0 0 2px;
+  color: var(--text-3);
+  font-size: calc(9.5px * var(--ui-scale));
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.nf-dialog-title {
+  margin: 0;
+  padding: 0;
+  font-size: calc(14px * var(--ui-scale));
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.nf-dialog-close {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  color: var(--text-3);
+}
+
+.nf-dialog-close:hover {
+  background: var(--surface-1);
+  color: var(--text-1);
+}
+
+/* One line, always: the full value stays in the title. */
+.nf-dialog-description {
+  margin: 0;
+  padding: 0 16px 8px;
+  color: var(--text-2);
+  font-size: calc(12px * var(--ui-scale));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nf-dialog-body {
+  padding: 8px 16px;
+  overflow-y: auto;
+}
+
+/* Fixed slots: [navigation] … [secondary] [primary]. The footer never scrolls. */
+.nf-dialog-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex: none;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--border-1);
+}
+
+.nf-dialog-navigation {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nf-dialog-spacer {
+  flex: 1;
+}
+
+.nf-new-library-parent {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.nf-field-error {
+  margin: 8px 0 0;
+  color: var(--danger);
+  font-size: calc(11.5px * var(--ui-scale));
+}
+
+.nf-dialog-text {
+  margin: 4px 0 10px;
+  color: var(--text-2);
+  font-size: calc(12.5px * var(--ui-scale));
+}
+
+.nf-dialog-note {
+  margin: 12px 0 0;
+  color: var(--text-3);
+  font-size: calc(11.5px * var(--ui-scale));
+  line-height: 1.5;
+}
+
+.nf-dialog-note code {
+  font-family: var(--mono-font);
+  font-size: calc(11px * var(--ui-scale));
+}
+
+.nf-dialog-inline-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+/* Details: one technical line, selectable and copyable (dialogs.md §3). The
+   summary is the disclosure's accessible name; Copy is outside it, so Tab only
+   reaches it while open. Two lines maximum; the full value is in `title`. */
+.nf-details {
+  margin-top: 10px;
+}
+
+.nf-details summary {
+  width: fit-content;
+  cursor: pointer;
+  color: var(--text-3);
+  font-size: calc(11.5px * var(--ui-scale));
+}
+
+.nf-details summary:hover {
+  color: var(--text-2);
+}
+
+.nf-details-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.nf-details-value {
+  flex: 1;
+  min-width: 0;
+  max-height: calc(2.8em + 12px);
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-control);
+  background: var(--surface-1);
+  color: var(--text-2);
+  font-family: var(--mono-font);
+  font-size: calc(11px * var(--ui-scale));
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.nf-details-value-static {
+  display: block;
+  flex: none;
+  max-height: none;
+}
+
+.nf-details-copy {
+  flex: none;
+}
+
+.nf-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 4px 0 8px;
+}
+
+.nf-field-label {
+  color: var(--text-3);
+  font-size: calc(11px * var(--ui-scale));
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.nf-input {
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  background: var(--surface-1);
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-control);
+  color: var(--text-1);
+  font-size: calc(13px * var(--ui-scale));
+  outline: none;
+}
+
+.nf-input:focus {
+  border-color: var(--border-2);
+}
+
+.nf-textarea {
+  height: 92px;
+  padding: 8px;
+  resize: vertical;
+  font-family: var(--mono-font);
+  font-size: calc(12.5px * var(--ui-scale));
+}
+
+.nf-fieldset {
+  margin: 8px 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.nf-legend {
+  margin-bottom: 6px;
+  color: var(--text-3);
+  font-size: calc(11px * var(--ui-scale));
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.nf-radio {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 26px;
+  color: var(--text-2);
+  font-size: calc(12.5px * var(--ui-scale));
+}
+
+.nf-radio input {
+  accent-color: var(--accent);
+}
+
+.nf-inline-radios {
+  display: flex;
+  gap: 16px;
+  margin-top: 8px;
+}
+
+.nf-listbox {
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 4px;
+  background: var(--surface-1);
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-control);
+  outline: none;
+}
+
+.nf-listbox-item {
+  padding: 5px 8px;
+  border-radius: var(--radius-control);
+  color: var(--text-2);
+  font-size: calc(12.5px * var(--ui-scale));
+  cursor: default;
+}
+
+.nf-listbox-item[data-focused],
+.nf-listbox-item[data-hovered] {
+  background: var(--accent-soft);
+  color: var(--text-1);
+}
+
+.nf-listbox-item[data-selected] {
+  background: var(--accent-soft);
+  color: var(--text-1);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+/* S2 Document health: the sidebar report and the 560 px repair modal.
+   Sidebar rules follow docs/design/sidebar.md: the section header is the shared
+   28 px pattern (title + summary count), a group is the shared 28 px
+   disclosure row with the chevron on the left, and a problem is the shared
+   `.nf-result-row` card. No pills and no left accent stripes. */
+.nf-dialog-modal-repair {
+  width: 560px;
+}
+
+.nf-health-section {
+  padding-bottom: 12px;
+}
+
+/* The manual re-check sits next to the search (S2.1 decision 1) and reads as a
+   control, not as a field: 28 px, one border, the same radius as the search.
+   It is a property of the filter row, never of the header. */
+.nf-health-search-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.nf-health-search-row .nf-health-search {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.nf-health-refresh {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-control);
+  background: var(--surface-1);
+  color: var(--text-2);
+}
+
+.nf-health-refresh:hover {
+  border-color: var(--border-2);
+  background: var(--surface-2);
+  color: var(--text-1);
+}
+
+.nf-health-refresh[data-checked='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.nf-health-tree {
+  outline: none;
+}
+
+.nf-health-group {
+  min-width: 0;
+}
+
+/* A group disclosure (design §6): 28 px row, 16 px chevron on the left, the
+   9.5 uppercase label, the 10.5 tabular count at the right. Same control as
+   the Search chapter row. */
+.nf-health-section-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-height: var(--sb-row-height);
+  padding: 0 6px 0 2px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--sb-label);
+  text-align: left;
+  cursor: pointer;
+}
+
+.nf-health-section-row:hover {
+  background: var(--surface-1);
+  color: var(--text-1);
+}
+
+.nf-health-section-row[aria-expanded='true'] .nf-health-section-name {
+  color: var(--text-2);
+}
+
+.nf-health-section-row:focus-visible,
+.nf-health-row-card:focus-visible {
+  outline: 2px solid var(--accent-ring);
+  outline-offset: 1px;
+}
+
+.nf-health-section-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  color: var(--text-3);
+}
+
+/* The sidebar's label pattern: a label, not a sentence. */
+.nf-health-section-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--sb-label);
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.nf-health-section-count {
+  flex: 0 0 auto;
+  color: var(--text-3);
+  font-size: var(--sb-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Cards sit 12 px in from the panel edge, like the Search occurrence cards. */
+.nf-health-rows {
+  min-width: 0;
+  padding-inline-start: 12px;
+}
+
+.nf-health-row {
+  min-width: 0;
+}
+
+.nf-health-row + .nf-health-row {
+  margin-top: 3px;
+}
+
+/* The card adds only its own metrics: the two lines of a problem row. The
+   outline, padding, radius, hover and the selected variant come from
+   `.nf-result-row`, and the 40 px result height is the floor for the two-line
+   problem. */
+.nf-health-row-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 1px;
+  min-height: var(--sb-result-height);
+  text-align: left;
+  cursor: pointer;
+}
+
+.nf-health-row-quote {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-1);
+  font-size: var(--sb-result);
+  font-weight: 400;
+  line-height: 1.45;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nf-health-row-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  min-width: 0;
+  color: var(--text-3);
+  font-size: var(--sb-meta);
+  line-height: 1.45;
+}
+
+.nf-health-row-state {
+  flex: 0 0 auto;
+}
+
+.nf-health-row[data-health-severity='S1'] .nf-health-row-state {
+  color: var(--danger);
+}
+
+.nf-health-row[data-health-severity='S2'] .nf-health-row-state {
+  color: var(--warning);
+}
+
+.nf-health-row[data-health-severity='S3'] .nf-health-row-state {
+  color: var(--text-3);
+}
+
+.nf-health-row-separator {
+  flex: 0 0 auto;
+  color: var(--text-3);
+}
+
+.nf-health-row-block {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nf-health-row-count {
+  flex: 0 0 auto;
+  margin-left: auto;
+  color: var(--text-3);
+  font-size: var(--sb-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+.nf-health-group-empty {
+  margin: 0;
+  padding: 2px 6px 6px 0;
+  color: var(--text-3);
+  font-size: var(--sb-result);
+}
+
+.nf-health-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 6px 6px 0;
+  color: var(--text-2);
+  font-size: var(--sb-result);
+}
+
+.nf-health-empty p {
+  margin: 0;
+}
+
+.nf-health-empty-info {
+  color: var(--text-3);
+  font-size: var(--sb-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Unused images (DR1b) is a task section, not an audit category: it renders
+   only while the plan is non-empty. The header is the shared 28 px label/count
+   row without a disclosure (the action lives inside), and its rows are the
+   result card in its resting state: a file list, not a navigable issue. */
+.nf-health-unused-head {
+  cursor: default;
+}
+
+.nf-health-unused-head:hover {
+  background: transparent;
+}
+
+.nf-health-unused-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nf-health-unused-row {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  min-height: var(--sb-result-height);
+}
+
+.nf-health-unused-row:hover {
+  border-color: var(--border-1);
+  background: var(--surface-1);
+}
+
+.nf-health-unused-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-1);
+  font-size: var(--sb-result);
+  font-weight: 400;
+  line-height: 1.45;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nf-health-unused-action {
+  width: 100%;
+  margin-top: 6px;
+}
+
+.nf-health-unused-action:disabled {
+  opacity: 0.5;
+}
+
+/* --------------------------------------------------------------- modal */
+
+.nf-health-dialog-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 13px 14px 11px;
+  border-bottom: 1px solid var(--border-1);
+}
+
+.nf-health-dialog-heading {
+  flex: 1;
+  min-width: 0;
+}
+
+.nf-health-kicker {
+  margin: 0 0 2px;
+  color: var(--text-3);
+  font-size: calc(10px * var(--ui-scale));
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.nf-health-dialog-title {
+  margin: 0;
+  padding: 0;
+  font-size: calc(14px * var(--ui-scale));
+  font-weight: 600;
+}
+
+.nf-health-dialog-close {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  color: var(--text-3);
+}
+
+.nf-health-dialog-close:hover {
+  background: var(--surface-1);
+  color: var(--text-1);
+}
+
+/* Read mode disables mutations; the disabled primary must not look active. */
+.nf-health-dialog button:disabled {
+  opacity: 0.5;
+}
+
+.nf-health-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+}
+
+.nf-health-dialog-actions {
+  align-items: center;
+  gap: 6px;
+}
+
+.nf-health-dialog-spacer {
+  flex: 1;
+}
+
+.nf-health-issue-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nf-health-severity-word {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-3);
+  font-size: calc(10.5px * var(--ui-scale));
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.nf-health-severity-s1 {
+  color: var(--danger);
+}
+
+.nf-health-severity-s2 {
+  color: var(--warning);
+}
+
+.nf-health-severity-s3 {
+  color: var(--text-3);
+}
+
+.nf-health-issue-kind {
+  margin-left: auto;
+  color: var(--text-3);
+  font-family: var(--mono-font);
+  font-size: calc(10px * var(--ui-scale));
+}
+
+.nf-health-issue-quote {
+  margin: 0;
+  color: var(--text-1);
+  font-size: calc(15px * var(--ui-scale));
+  font-weight: 550;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.nf-health-issue-meta {
+  margin: 0;
+  color: var(--text-3);
+  font-size: calc(11px * var(--ui-scale));
+}
+
+.nf-health-issue-reason {
+  margin: 0;
+  color: var(--text-2);
+  font-size: calc(12px * var(--ui-scale));
+  line-height: 1.55;
+}
+
+/* One line, only where the fix is outside this modal. */
+.nf-health-issue-guidance {
+  margin: 0;
+  color: var(--text-3);
+  font-size: calc(11.5px * var(--ui-scale));
+  line-height: 1.5;
+}
+
+.nf-health-decision {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nf-health-decision .nf-dialog-note {
+  margin: 0;
+}
+
+.nf-health-candidate-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.nf-health-candidate {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-control);
+  background: var(--surface-1);
+  text-align: left;
+  cursor: pointer;
+}
+
+.nf-health-candidate:hover {
+  border-color: var(--border-2);
+}
+
+.nf-health-candidate[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.nf-health-candidate:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.nf-health-candidate:focus-visible {
+  outline: 2px solid var(--accent-ring);
+  outline-offset: 1px;
+}
+
+.nf-health-candidate-label {
+  color: var(--text-1);
+  font-size: calc(11.5px * var(--ui-scale));
+  line-height: 1.4;
+}
+
+.nf-health-candidate-context {
+  overflow: hidden;
+  color: var(--text-3);
+  font-family: var(--mono-font);
+  font-size: calc(10px * var(--ui-scale));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nf-health-branches {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nf-health-branch {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 4px 0;
+}
+
+.nf-health-branch-label {
+  flex: 0 0 auto;
+  color: var(--text-3);
+  font-size: calc(10.5px * var(--ui-scale));
+}
+
+.nf-health-branch-separator {
+  flex: 0 0 auto;
+  color: var(--text-3);
+}
+
+.nf-health-branch-target {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: calc(11.5px * var(--ui-scale));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The per-branch removal is a quiet row action, never a bordered button: a
+   branch list can hold several. */
+.nf-health-branch-remove {
+  flex: 0 0 auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-3);
+  font-size: calc(10.5px * var(--ui-scale));
+  cursor: pointer;
+}
+
+.nf-health-branch-remove:hover {
+  color: var(--danger);
+}
+
+.nf-health-branch-remove:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.nf-health-confirm {
+  padding: 9px 10px;
+  border: 1px solid var(--warning);
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+}
+
+.nf-health-confirm .nf-dialog-note {
+  margin: 0;
+}
+
+.nf-health-preview {
+  padding: 10px 11px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+}
+
+.nf-health-preview .nf-dialog-note {
+  margin: 0 0 8px;
+}
+
+.nf-health-preview .nf-health-preview-note {
+  margin: 0;
+}
+
+.nf-health-preview-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: stretch;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.nf-health-preview-side {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 8px;
+  border: 1px solid var(--border-1);
+  border-radius: 3px;
+  background: var(--surface-3);
+}
+
+.nf-health-preview-label {
+  color: var(--text-3);
+  font-size: calc(9.5px * var(--ui-scale));
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.nf-health-preview-quote {
+  color: var(--text-1);
+  font-size: calc(11.5px * var(--ui-scale));
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.nf-health-preview-context {
+  overflow: hidden;
+  color: var(--text-3);
+  font-family: var(--mono-font);
+  font-size: calc(9.5px * var(--ui-scale));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nf-health-preview-descriptor {
+  color: var(--text-2);
+  font-size: calc(10px * var(--ui-scale));
+}
+
+.nf-health-preview-arrow {
+  align-self: center;
+  color: var(--text-3);
+  font-size: calc(12px * var(--ui-scale));
+}
+
+/* Footer `…` disclosure: the rare and destructive actions, inside the modal so
+   it never fights the dialog's focus trap. */
+.nf-health-menu-anchor {
+  position: relative;
+  flex: none;
+}
+
+.nf-health-menu-button {
+  min-width: 30px;
+  padding: 0 8px;
+  font-size: calc(13px * var(--ui-scale));
+  line-height: 1;
+}
+
+.nf-health-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  display: flex;
+  flex-direction: column;
+  width: 224px;
+  padding: 4px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-overlay);
+  background: var(--surface-3);
+  box-shadow: var(--shadow-panel);
+}
+
+.nf-health-menu-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: calc(11.5px * var(--ui-scale));
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.nf-health-menu-item:hover,
+.nf-health-menu-item:focus-visible {
+  background: var(--surface-2);
+  color: var(--text-1);
+}
+
+.nf-health-menu-item-danger {
+  color: var(--danger);
+}
+
+.nf-delete-references {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--warning);
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+}
+
+.nf-delete-references-title {
+  margin: 0 0 4px;
+  color: var(--warning);
+  font-size: calc(10.5px * var(--ui-scale));
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.nf-delete-references .nf-dialog-text {
+  margin: 0 0 6px;
+}
+
+.nf-delete-reference-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nf-delete-reference {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 1px;
+  padding: 5px 7px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-control);
+  background: var(--surface-1);
+}
+
+.nf-delete-reference-source {
+  overflow: hidden;
+  color: var(--text-1);
+  font-size: calc(11.5px * var(--ui-scale));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nf-delete-reference-meta,
+.nf-delete-reference-target {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: calc(10.5px * var(--ui-scale));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Unused images confirm (DR1b): the same row as the delete-block reference
+   list, two lines of metadata, no controls inside the row. */
+.nf-unused-images-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nf-unused-images-item {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 1px;
+  padding: 5px 7px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-control);
+  background: var(--surface-1);
+}
+
+.nf-unused-images-name {
+  overflow: hidden;
+  color: var(--text-1);
+  font-size: calc(11.5px * var(--ui-scale));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nf-unused-images-meta {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: calc(10.5px * var(--ui-scale));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nf-button-quiet {
+  height: 22px;
+  padding: 0 7px;
+  font-size: calc(11px * var(--ui-scale));
+}
+
+.nf-backup-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 4px;
+  background: var(--surface-1);
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-control);
+}
+
+.nf-backup-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: var(--radius-control);
+  color: var(--text-2);
+  cursor: default;
+}
+
+.nf-backup-row:hover {
+  background: var(--accent-soft);
+}
+
+.nf-backup-row input {
+  margin-top: 3px;
+  accent-color: var(--accent);
+}
+
+.nf-backup-row-invalid {
+  opacity: 0.62;
+}
+
+.nf-backup-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.nf-backup-title {
+  color: var(--text-1);
+  font-size: calc(12.5px * var(--ui-scale));
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nf-backup-meta {
+  color: var(--text-3);
+  font-size: calc(11.5px * var(--ui-scale));
+}
+
+.nf-backup-invalid {
+  color: var(--danger);
+  font-size: calc(11.5px * var(--ui-scale));
+  overflow-wrap: anywhere;
+}
+
+.nf-backup-empty {
+  margin: 4px 0 0;
+  padding: 12px;
+  background: var(--surface-1);
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-control);
+}
+
+.nf-backup-empty-title {
+  margin: 0 0 6px;
+  color: var(--text-1);
+  font-size: calc(13px * var(--ui-scale));
+  font-weight: 600;
+}
+
+.nf-dialog-error {
+  color: var(--danger);
+}
+
+.nf-settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-1);
+}
+
+.nf-settings-section-title {
+  margin: 0;
+  color: var(--text-2);
+  font-size: calc(12px * var(--ui-scale));
+  font-weight: 600;
+}
+
+.nf-density-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.nf-range {
+  flex: 1;
+  min-width: 120px;
+  accent-color: var(--accent);
+}
+
+.nf-density-value {
+  min-width: 40px;
+  color: var(--text-2);
+  font-family: var(--mono-font);
+  font-size: calc(11.5px * var(--ui-scale));
+  text-align: right;
+}
+
+.nf-settings-section .nf-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.nf-settings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 4px 0;
+  font-size: calc(12.5px * var(--ui-scale));
+}
+
+.nf-settings-list div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.nf-settings-list dt {
+  color: var(--text-3);
+  font-size: calc(10.5px * var(--ui-scale));
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.nf-settings-list dd {
+  margin: 0;
+  color: var(--text-2);
+  font-family: var(--mono-font);
+  font-size: calc(11.5px * var(--ui-scale));
+  overflow-wrap: anywhere;
+}
+
+.nf-library-settings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 4px 0 10px;
+}
+
+.nf-library-settings-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 4px 6px;
+  border-radius: var(--radius-control);
+}
+
+.nf-library-settings-row[data-active='true'] {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.nf-library-settings-copy {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.nf-library-settings-name {
+  color: var(--text-1);
+  font-size: calc(12px * var(--ui-scale));
+}
+
+.nf-library-settings-path {
+  overflow: hidden;
+  color: var(--text-3);
+  font-family: var(--mono-font);
+  font-size: calc(10.5px * var(--ui-scale));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nf-library-settings-missing {
+  color: var(--warning);
+  font-size: calc(10px * var(--ui-scale));
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}

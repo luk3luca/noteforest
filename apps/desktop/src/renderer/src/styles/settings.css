@@ -1,0 +1,1503 @@
+/* ----------------------------------------------------------------- settings */
+
+/*
+ * Settings shell: a large modal with a stable left nav, one scrolling page,
+ * one shared preview rail, and a footer that reports the real write. There is
+ * no Apply/Cancel and no dirty-dot state; the Page lens writes immediately.
+ *
+ * Batch A/V gave every page one desktop width. The settings-shell layout batch
+ * makes the surface wider and taller (1180 x 820) so the three preview pages
+ * share a real right rail, and caps the height so the footer always stays
+ * reachable below the fixed 108 px overlay offset. The overlay stays
+ * top-anchored; there is no vertical centering.
+ */
+.nf-settings-modal {
+  width: 1180px;
+  max-width: 92vw;
+  height: min(820px, calc(100vh - 132px));
+  background: var(--surface-3);
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-overlay);
+  box-shadow: var(--shadow-overlay);
+  overflow: hidden;
+}
+
+/* Follows the modal height: one literal, on the modal. */
+.nf-settings {
+  outline: none;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.nf-settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  height: 44px;
+  padding: 0 12px 0 20px;
+  border-bottom: 1px solid var(--border-1);
+}
+
+.nf-settings-heading {
+  margin: 0;
+  color: var(--text-1);
+  font-size: calc(14px * var(--ui-scale));
+  font-weight: 600;
+}
+
+.nf-settings-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.nf-settings-nav {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  gap: 14px;
+  width: 184px;
+  padding: 14px 10px;
+  border-right: 1px solid var(--border-1);
+  overflow-y: auto;
+}
+
+.nf-settings-nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.nf-settings-nav-label {
+  padding: 0 8px 4px;
+  color: var(--text-3);
+  font-size: calc(10px * var(--ui-scale));
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.nf-settings-nav-item {
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--radius-control);
+  color: var(--text-2);
+  font-size: calc(12.5px * var(--ui-scale));
+  text-align: left;
+}
+
+.nf-settings-nav-item:hover {
+  background: var(--surface-2);
+  color: var(--text-1);
+}
+
+.nf-settings-nav-item[aria-current='page'] {
+  background: var(--accent-soft);
+  color: var(--text-1);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+/*
+ * One content column on every page: 536 px plus the 184 px nav. Pages with a
+ * preview add the shared right rail (clamp 320–400 px); the column centers in
+ * whatever space remains, so non-preview pages never look like a third column
+ * is missing.
+ */
+.nf-settings-pane {
+  flex: 1 1 0;
+  width: 100%;
+  max-width: 536px;
+  margin: 0 auto;
+  min-width: 0;
+  padding: 18px 22px 24px;
+  overflow-y: auto;
+}
+
+.nf-settings-page-title {
+  margin: 0 0 4px;
+  color: var(--text-1);
+  font-size: calc(15px * var(--ui-scale));
+  font-weight: 600;
+}
+
+.nf-settings-page-description {
+  margin: 0 0 16px;
+  color: var(--text-2);
+  font-size: calc(12px * var(--ui-scale));
+}
+
+.nf-settings-help {
+  margin: 0;
+  color: var(--text-3);
+  font-size: calc(11.5px * var(--ui-scale));
+  line-height: 1.55;
+}
+
+.nf-settings-help code {
+  font-family: var(--mono-font);
+  font-size: calc(11px * var(--ui-scale));
+}
+
+.nf-settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 32px;
+}
+
+.nf-settings-row-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: calc(12.5px * var(--ui-scale));
+}
+
+/* ------------------------------------------------------- Continuous settings */
+
+.nf-continuous-control {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+  justify-content: flex-end;
+}
+
+.nf-continuous-control .nf-range {
+  flex: 1;
+  max-width: 220px;
+}
+
+.nf-continuous-value {
+  min-width: 64px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.nf-continuous-advanced {
+  margin: 0 0 16px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-panel);
+  background: var(--surface-1);
+}
+
+.nf-continuous-advanced > summary {
+  cursor: pointer;
+  color: var(--text-2);
+  font-size: calc(12.5px * var(--ui-scale));
+  user-select: none;
+}
+
+.nf-continuous-advanced > summary:hover {
+  color: var(--text-1);
+}
+
+.nf-continuous-advanced-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 8px;
+}
+
+/*
+ * Continuous sample: the frame owns the scaled size and clips the stage; the
+ * stage keeps its real px geometry (cards, spacing, corridor, arrows) and one
+ * uniform transform scales it to fit the rail width.
+ */
+.nf-continuous-preview-fit {
+  display: flex;
+  flex: none;
+  justify-content: center;
+}
+
+.nf-continuous-preview-frame {
+  position: relative;
+  flex: none;
+  overflow: hidden;
+}
+
+.nf-continuous-preview-stage {
+  position: relative;
+  transform-origin: top left;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-panel);
+  background: var(--canvas);
+}
+
+.nf-settings-continuous-card {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  overflow: hidden;
+  border-radius: var(--nf-note-radius);
+  background: var(--note-surface);
+  color: var(--text-1);
+  box-shadow: inset 0 0 0 1px var(--border-1);
+}
+
+.nf-settings-continuous-card-label {
+  color: var(--text-3);
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.nf-settings-continuous-card-body {
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+}
+
+.nf-settings-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-end;
+}
+
+/* R4 Export defaults: the path is read-only text; the two buttons are real
+   actions (native folder picker / reset to the OS Documents folder). The path
+   truncates in one row so the label and actions stay aligned. */
+.nf-settings-export-folder-control {
+  flex-wrap: nowrap;
+}
+
+.nf-settings-export-folder-control .nf-button {
+  flex: none;
+}
+
+.nf-settings-export-path {
+  flex: 0 1 auto;
+  min-width: 80px;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--text-2);
+  font-family: var(--mono-font);
+  font-size: calc(11px * var(--ui-scale));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nf-settings-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: calc(12px * var(--ui-scale));
+}
+
+.nf-settings-check input {
+  accent-color: var(--accent);
+}
+
+.nf-settings-scope {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+/* One control geometry: every segmented group is the same 320 px inline grid,
+   so 2-choice and 3-choice rows share the total width and equal buttons. */
+.nf-segmented {
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  align-items: center;
+  gap: 1px;
+  width: 320px;
+  max-width: 100%;
+  height: 28px;
+  padding: 1px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-control);
+  background: var(--surface-1);
+}
+
+.nf-segmented-item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 2px;
+  color: var(--text-2);
+  font-size: calc(12px * var(--ui-scale));
+  text-align: center;
+  white-space: nowrap;
+}
+
+.nf-segmented-item:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--text-1);
+}
+
+.nf-segmented-item[aria-pressed='true'] {
+  background: var(--surface-3);
+  color: var(--text-1);
+  box-shadow: inset 0 0 0 1px var(--border-2);
+}
+
+.nf-segmented-item:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.nf-override-dot {
+  width: 5px;
+  height: 5px;
+  flex: 0 0 5px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.nf-settings-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  height: 48px;
+  padding: 0 16px;
+  border-top: 1px solid var(--border-1);
+}
+
+.nf-settings-foot-spacer {
+  flex: 1;
+}
+
+.nf-settings-status {
+  color: var(--text-3);
+  font-size: calc(11.5px * var(--ui-scale));
+}
+
+.nf-settings-status-saved {
+  color: var(--success);
+}
+
+.nf-settings-status-saving {
+  color: var(--text-2);
+}
+
+.nf-settings-status-error {
+  color: var(--danger);
+}
+
+.nf-settings-error {
+  min-width: 0;
+  max-width: 320px;
+  overflow: hidden;
+  color: var(--danger);
+  font-size: calc(11.5px * var(--ui-scale));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nf-settings-warning {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--warning) 45%, var(--border-1));
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--warning) 8%, transparent);
+  color: var(--text-2);
+  font-size: calc(12px * var(--ui-scale));
+}
+
+.nf-settings-warning p {
+  margin: 0;
+}
+
+/* --------------------------------------------------- settings: Page setup (Batch B) */
+
+.nf-settings-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 24px;
+}
+
+.nf-settings-section-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.nf-settings-section-actions .nf-button {
+  height: 24px;
+  padding: 0 8px;
+  font-size: calc(11.5px * var(--ui-scale));
+}
+
+.nf-margin-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.nf-margin-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.nf-margin-all-control {
+  gap: 8px;
+}
+
+.nf-margin-all-label {
+  color: var(--text-3);
+  font-size: calc(11.5px * var(--ui-scale));
+}
+
+.nf-margin-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px 16px;
+}
+
+.nf-margin-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.nf-margin-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: calc(11.5px * var(--ui-scale));
+}
+
+.nf-margin-input-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.nf-input.nf-margin-input {
+  width: 74px;
+  height: 28px;
+  padding: 0 7px;
+  font-family: var(--mono-font);
+  font-size: calc(12px * var(--ui-scale));
+}
+
+.nf-input.nf-margin-input[aria-invalid='true'] {
+  border-color: var(--danger);
+  outline: 1px solid color-mix(in srgb, var(--danger) 45%, transparent);
+}
+
+.nf-margin-unit {
+  color: var(--text-3);
+  font-size: calc(11px * var(--ui-scale));
+}
+
+.nf-margin-field-error {
+  color: var(--danger);
+  font-size: calc(10.5px * var(--ui-scale));
+  line-height: 1.4;
+}
+
+.nf-settings-inline-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: calc(11.5px * var(--ui-scale));
+  line-height: 1.5;
+}
+
+.nf-icon-button.nf-margin-use-global {
+  width: 22px;
+  height: 22px;
+  color: var(--text-3);
+  font-size: calc(12px * var(--ui-scale));
+}
+
+/* ------------------------------------------------- settings: Page advanced (Batch C) */
+
+.nf-settings-advanced {
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--surface-1) 65%, transparent);
+}
+
+.nf-settings-advanced-summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--radius-control);
+  color: var(--text-2);
+  font-size: calc(12px * var(--ui-scale));
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.nf-settings-advanced-summary::-webkit-details-marker {
+  display: none;
+}
+
+.nf-settings-advanced-summary::before {
+  content: '▸';
+  width: 10px;
+  color: var(--text-3);
+  font-size: calc(10px * var(--ui-scale));
+}
+
+.nf-settings-advanced[open] > .nf-settings-advanced-summary::before {
+  content: '▾';
+}
+
+.nf-settings-advanced-summary:hover {
+  color: var(--text-1);
+}
+
+.nf-settings-advanced-summary:focus-visible {
+  outline: 2px solid var(--focus, var(--accent));
+  outline-offset: -2px;
+}
+
+.nf-settings-advanced-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
+  border-top: 1px solid var(--border-1);
+}
+
+.nf-settings-advanced-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.nf-settings-advanced-actions .nf-button {
+  height: 24px;
+  padding: 0 8px;
+  font-size: calc(11.5px * var(--ui-scale));
+}
+
+.nf-settings-advanced-body .nf-margin-grid {
+  gap: 10px 16px;
+}
+
+.nf-settings-status-invalid {
+  color: var(--warning);
+}
+
+/* ---------------------------------- settings: shared preview rail (Page, Continuous, Appearance) */
+
+/*
+ * One rail for every Settings page with a preview. Width is viewport-modal
+ * driven, never page driven: 34% of the body clamped between 320 and 400 px,
+ * so switching pages can never resize the modal or the rail. Pages without a
+ * preview render no rail.
+ */
+.nf-settings-preview {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  gap: 10px;
+  width: clamp(320px, 34%, 400px);
+  padding: 18px 16px 20px;
+  border-left: 1px solid var(--border-1);
+  overflow-y: auto;
+}
+
+.nf-settings-preview > .nf-settings-preview-title,
+.nf-settings-preview > .nf-settings-preview-scope,
+.nf-settings-preview > .nf-settings-preview-summary,
+.nf-settings-preview > .nf-settings-help {
+  flex: none;
+}
+
+.nf-settings-preview-title {
+  margin: 0;
+  color: var(--text-2);
+  font-size: calc(12px * var(--ui-scale));
+  font-weight: 600;
+}
+
+/*
+ * Stacked page sheets. The container takes the leftover rail height and the
+ * component derives one uniform scale from it, so both sheets fit without
+ * scrolling and shrink together on shorter windows.
+ */
+.nf-settings-preview-pages {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 10px;
+  min-height: 0;
+}
+
+.nf-settings-preview-page {
+  display: flex;
+  justify-content: center;
+  flex: none;
+}
+
+.nf-settings-preview-page-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: none;
+}
+
+/* The 14 px line + 4 px gap is the SHEET_LABEL_ROW contract in PageSettingsPreview. */
+.nf-settings-preview-page-label {
+  height: 14px;
+  line-height: 14px;
+  color: var(--text-3);
+  font-size: calc(10.5px * var(--ui-scale));
+}
+.nf-settings-preview-frame {
+  position: relative;
+  flex: none;
+  overflow: hidden;
+  border-radius: 1px;
+  box-shadow: var(--shadow-panel);
+}
+
+.nf-settings-preview-zoom {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: top left;
+}
+
+.nf-settings-preview-sheet {
+  box-shadow: none;
+}
+
+.nf-settings-preview-sample {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--nf-page-ink);
+  font-size: var(--nf-page-body-size, 9pt);
+  text-align: center;
+  opacity: 0.68;
+}
+
+.nf-settings-preview-sample span {
+  font-size: var(--nf-page-label-size, 8pt);
+}
+
+.nf-settings-preview-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--nf-page-ink);
+  font-size: var(--nf-page-body-size, 9pt);
+  opacity: 0.6;
+}
+
+.nf-settings-preview-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 16px;
+  background: color-mix(in srgb, var(--surface-1) 82%, transparent);
+  color: var(--text-1);
+  text-align: center;
+}
+
+.nf-settings-preview-overlay p {
+  margin: 0;
+  font-size: calc(12px * var(--ui-scale));
+  font-weight: 600;
+}
+
+.nf-settings-preview-overlay span {
+  max-width: 190px;
+  color: var(--text-2);
+  font-size: calc(11px * var(--ui-scale));
+  line-height: 1.4;
+}
+
+.nf-settings-preview-summary {
+  margin: 0;
+  color: var(--text-2);
+  font-size: calc(11px * var(--ui-scale));
+  line-height: 1.5;
+}
+
+.nf-settings-preview-scope {
+  margin: -4px 0 0;
+  color: var(--text-3);
+  font-size: calc(10.5px * var(--ui-scale));
+  letter-spacing: 0.03em;
+}
+
+.nf-settings-preview .nf-settings-help {
+  font-size: calc(10.5px * var(--ui-scale));
+}
+
+/* Viewport rule, not a page rule: the Page preview hides and every Settings
+   page uses the narrow width together. */
+@media (max-width: 920px) {
+  .nf-settings-modal {
+    width: 840px;
+  }
+
+  .nf-settings-preview {
+    display: none;
+  }
+}
+
+
+.nf-shortcut-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nf-shortcut-search .nf-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.nf-shortcut-empty {
+  margin: 0;
+  padding: 10px 0;
+  color: var(--text-3);
+  font-size: calc(12px * var(--ui-scale));
+  line-height: 1.6;
+}
+
+.nf-shortcut-group + .nf-shortcut-group {
+  margin-top: 10px;
+}
+
+.nf-shortcut-group-title {
+  margin: 0 0 4px;
+  color: var(--text-3);
+  font-size: calc(10.5px * var(--ui-scale));
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.nf-shortcut-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 18px;
+  margin: 0;
+}
+
+.nf-shortcut-row {
+  display: contents;
+}
+
+.nf-shortcut-row dt {
+  color: var(--text-2);
+  font-size: calc(12px * var(--ui-scale));
+}
+
+.nf-shortcut-row dd {
+  margin: 0;
+  text-align: right;
+}
+
+.nf-shortcut-row kbd {
+  display: inline-block;
+  padding: 0 4px;
+  border: 1px solid var(--border-1);
+  border-radius: 3px;
+  color: var(--text-3);
+  font-family: var(--ui-font);
+  font-size: calc(10px * var(--ui-scale));
+  line-height: calc(16px * var(--ui-scale));
+}
+
+/* A row's scope qualifier (`Continuous`, `works from the header and the pager`):
+   the key alone would be false in the other surface (K1). */
+.nf-shortcut-note {
+  margin-left: 6px;
+  color: var(--text-4, var(--text-3));
+  font-size: calc(10.5px * var(--ui-scale));
+}
+
+/* ----------------------------------------------------- appearance settings */
+
+/* Real select for UI/code font. Same geometry as the segmented groups; the
+   chevron is a real icon inside the box, so the native arrow is suppressed and
+   can never clip at a UI scale step. */
+.nf-select-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 320px;
+  max-width: 100%;
+}
+
+.nf-select {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 320px;
+  max-width: 100%;
+  height: 28px;
+  padding: 0 30px 0 8px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-control);
+  background: var(--surface-1);
+  color: var(--text-1);
+  font-size: calc(12.5px * var(--ui-scale));
+  outline: none;
+}
+
+.nf-select:hover,
+.nf-select:focus {
+  border-color: var(--border-2);
+}
+
+.nf-select-chevron {
+  position: absolute;
+  right: 9px;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  color: var(--text-3);
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+.nf-accent-groups {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.nf-accent-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+/* Group caption is a small label, not a second accent role. */
+.nf-accent-group-label {
+  color: var(--text-3);
+  font-family: var(--ui-font);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+.nf-accent-swatches {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* The swatch color is registry data applied inline; the ring is a role. */
+.nf-accent-swatch {
+  position: relative;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--border-2);
+  border-radius: 50%;
+}
+
+.nf-accent-swatch[aria-pressed="true"] {
+  box-shadow: 0 0 0 2px var(--bg-canvas), 0 0 0 3px var(--accent-strong);
+}
+
+.nf-accent-swatch:focus-visible {
+  outline: 2px solid var(--accent-ring);
+  outline-offset: 3px;
+}
+
+/* Compact preview strip: surfaces, text, accent button/ring/selection, code. */
+.nf-appearance-preview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px 14px;
+  padding: 12px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-panel);
+  background: var(--bg-canvas);
+}
+
+/* In the shared rail the sample reads as one column, not a miniature page. */
+.nf-settings-preview .nf-appearance-preview {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.nf-appearance-preview-surface {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.nf-appearance-preview-title {
+  color: var(--text-1);
+  font-size: calc(12.5px * var(--ui-scale));
+  font-weight: 550;
+}
+
+.nf-appearance-preview-muted {
+  color: var(--text-2);
+  font-size: calc(11.5px * var(--ui-scale));
+}
+
+.nf-appearance-preview-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.nf-appearance-preview-button {
+  pointer-events: none;
+}
+
+.nf-appearance-preview-focus {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border: 2px solid;
+  border-radius: var(--radius-control);
+  background: var(--surface-1);
+}
+
+.nf-appearance-preview-row {
+  padding: 3px 8px;
+  border-radius: var(--radius-control);
+  color: var(--text-1);
+  font-size: calc(11.5px * var(--ui-scale));
+}
+
+.nf-appearance-preview-code {
+  grid-column: 1 / -1;
+  padding: 8px 10px;
+  border-radius: var(--radius-control);
+  /* The rail sample follows the code theme, like a real code block (B2). */
+  background: var(--code-surface);
+  color: var(--code-text);
+  font-family: var(--mono-font);
+  font-size: calc(11.5px * var(--ui-scale));
+}
+
+/* ---------------------------------------------------------------- context */
+
+.nf-menu-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+}
+
+.nf-menu {
+  position: fixed;
+  padding: 4px;
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--surface-3);
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-overlay);
+  box-shadow: var(--shadow-panel);
+}
+
+.nf-menu-list {
+  outline: none;
+}
+
+.nf-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: var(--radius-control);
+  color: var(--text-2);
+  font-size: calc(12.5px * var(--ui-scale));
+  cursor: default;
+}
+
+.nf-menu-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 14px;
+  width: 14px;
+  color: var(--accent);
+}
+
+.nf-menu-copy {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.nf-menu-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nf-menu-description {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: calc(10.5px * var(--ui-scale));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The manual-break reason is one full sentence that states the row rule
+   (`docs/design/manual-breaks.md` §4). It wraps to a second line instead of
+   truncating the rule; every other menu keeps the single ellipsized line. */
+.nf-menu-item[data-menu-entry="manual-break"] {
+  padding-block: 4px;
+}
+
+.nf-menu-item[data-menu-entry="manual-break"] .nf-menu-description {
+  line-height: 1.35;
+  white-space: normal;
+}
+
+.nf-menu-item-focused {
+  background: var(--accent-soft);
+  color: var(--text-1);
+}
+
+.nf-menu-item-danger {
+  color: var(--danger);
+}
+
+.nf-menu-item-disabled {
+  color: var(--text-3);
+  opacity: 0.5;
+}
+
+.nf-menu-shortcut {
+  font-family: var(--ui-font);
+  font-size: calc(10.5px * var(--ui-scale));
+  color: var(--text-3);
+}
+
+.nf-menu-separator {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--border-1);
+}
+
+/* --------------------------------------------------------------- scrollbar */
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-1);
+  border: 3px solid transparent;
+  background-clip: content-box;
+  border-radius: 6px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--border-2);
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+
+/* Where both axes scroll, Chromium paints the corner in the default light
+   colour unless it is styled: a white square on the dark Continuous canvas and
+   a wide table wrapper. It carries no content, so it is always transparent. */
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* ------------------------------------------------------------------ sonner */
+
+/*
+ * Batch V toast tokens. The container is tokenized already; this aligns the
+ * internals with the app surface, radius, typography, and semantic colors
+ * without changing duration, stacking, actions, or dismissal behavior.
+ */
+[data-sonner-toaster] {
+  --width: 340px !important;
+  font-family: var(--ui-font) !important;
+}
+
+[data-sonner-toaster] [data-sonner-toast][data-styled='true'] {
+  padding: 12px 14px !important;
+  background: var(--surface-3) !important;
+  border: 1px solid var(--border-1) !important;
+  border-radius: var(--radius-panel) !important;
+  color: var(--text-1) !important;
+  font-family: var(--ui-font) !important;
+  font-size: calc(12.5px * var(--ui-scale)) !important;
+  box-shadow: var(--shadow-toast) !important;
+}
+
+[data-sonner-toaster] [data-sonner-toast][data-styled='true'] [data-title] {
+  color: var(--text-1) !important;
+  font-size: calc(12.5px * var(--ui-scale)) !important;
+  font-weight: 500 !important;
+  line-height: 1.4 !important;
+}
+
+[data-sonner-toaster] [data-sonner-toast][data-styled='true'] [data-description] {
+  color: var(--text-2) !important;
+  font-size: calc(11.5px * var(--ui-scale)) !important;
+  font-weight: 400 !important;
+  line-height: 1.4 !important;
+}
+
+[data-sonner-toaster] [data-sonner-toast][data-styled='true'] [data-icon] {
+  width: 16px !important;
+  height: 16px !important;
+  color: var(--text-2);
+}
+
+[data-sonner-toaster] [data-sonner-toast][data-styled='true'] [data-icon] svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.5;
+}
+
+[data-sonner-toast][data-type='success'] [data-icon] {
+  color: var(--success) !important;
+}
+
+[data-sonner-toast][data-type='info'] [data-icon] {
+  color: var(--accent) !important;
+}
+
+[data-sonner-toast][data-type='warning'] [data-icon] {
+  color: var(--warning) !important;
+}
+
+[data-sonner-toast][data-type='error'] [data-icon] {
+  color: var(--danger) !important;
+}
+
+/* The toast's one optional `Details` action: a quiet text button that opens
+   D25, never a filled pill and never an inline disclosure (dialogs.md §3.3). */
+[data-sonner-toaster] [data-sonner-toast][data-styled='true'] [data-button] {
+  height: auto !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  color: var(--accent) !important;
+  font-family: var(--ui-font) !important;
+  font-size: calc(11.5px * var(--ui-scale)) !important;
+  font-weight: 500 !important;
+}
+
+@keyframes nf-toast-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+[data-sonner-toast] .nf-toast-loading {
+  animation: nf-toast-spin 1s linear infinite;
+}
+
+/* ------------------------------------------------------------- export sheet */
+
+/* Batch A: one 560 px modal sheet for every export state. */
+.nf-export-overlay {
+  padding-top: 96px;
+}
+
+.nf-export-modal {
+  width: 560px;
+  max-width: calc(100vw - 48px);
+  max-height: 80vh;
+  background: var(--surface-3);
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-overlay);
+  box-shadow: var(--shadow-overlay);
+  overflow: hidden;
+}
+
+.nf-export-sheet {
+  outline: none;
+  display: flex;
+  flex-direction: column;
+  max-height: 80vh;
+}
+
+.nf-export-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  gap: 8px;
+  height: 44px;
+  padding: 0 12px 0 18px;
+  border-bottom: 1px solid var(--border-1);
+}
+
+.nf-export-title {
+  margin: 0;
+  color: var(--text-1);
+  font-size: calc(14px * var(--ui-scale));
+  font-weight: 600;
+}
+
+.nf-export-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: 16px;
+  min-height: 0;
+  padding: 16px 18px;
+  overflow-y: auto;
+}
+
+.nf-export-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nf-export-section-title {
+  margin: 0;
+  color: var(--text-2);
+  font-size: calc(11px * var(--ui-scale));
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.nf-export-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.nf-export-label {
+  color: var(--text-3);
+  font-size: calc(10.5px * var(--ui-scale));
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.nf-export-folder-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nf-export-folder {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-control);
+  background: var(--surface-1);
+  color: var(--text-2);
+  font-family: var(--mono-font);
+  font-size: calc(11px * var(--ui-scale));
+  overflow-wrap: anywhere;
+}
+
+.nf-export-filename-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.nf-export-filename {
+  flex: 1;
+}
+
+.nf-export-suffix {
+  color: var(--text-3);
+  font-size: calc(12px * var(--ui-scale));
+}
+
+.nf-export-help {
+  color: var(--text-3);
+  font-size: calc(11.5px * var(--ui-scale));
+  line-height: 1.45;
+}
+
+.nf-export-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: calc(12px * var(--ui-scale));
+}
+
+.nf-export-check input {
+  accent-color: var(--accent);
+}
+
+.nf-export-destination {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.nf-export-destination code,
+.nf-export-output {
+  color: var(--text-3);
+  font-family: var(--mono-font);
+  font-size: calc(11px * var(--ui-scale));
+  overflow-wrap: anywhere;
+}
+
+.nf-export-summary {
+  margin: 0;
+  color: var(--text-1);
+  font-size: calc(12.5px * var(--ui-scale));
+}
+
+.nf-export-copy {
+  margin: 0;
+  color: var(--text-2);
+  font-size: calc(12.5px * var(--ui-scale));
+  line-height: 1.5;
+}
+
+.nf-export-progress-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--text-2);
+  font-size: calc(12px * var(--ui-scale));
+}
+
+.nf-export-percent {
+  color: var(--text-2);
+  font-size: calc(11.5px * var(--ui-scale));
+  font-variant-numeric: tabular-nums;
+}
+
+.nf-export-bar {
+  height: 4px;
+  overflow: hidden;
+  background: var(--surface-1);
+  border-radius: 2px;
+}
+
+.nf-export-bar span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 120ms var(--motion);
+}
+
+.nf-export-cancel-prompt {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--warning) 45%, var(--border-1));
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--warning) 8%, transparent);
+}
+
+.nf-export-inline-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.nf-export-warning-list {
+  margin: 4px 0 0;
+  padding-left: 16px;
+  color: var(--text-2);
+  font-size: calc(11.5px * var(--ui-scale));
+  line-height: 1.5;
+}
+
+.nf-export-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex: none;
+  gap: 8px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--border-1);
+}
+
+/* --------------------------------------------------------------- responsive */
+
+@media (max-width: 1100px) {
+  .nf-canvas {
+    padding: var(--nf-canvas-pad-top-medium) var(--nf-canvas-pad-x-medium)
+      var(--nf-canvas-pad-bottom-medium);
+  }
+}
+
+@media (max-width: 900px) {
+  .nf-canvas {
+    padding: var(--nf-canvas-pad-top-compact) var(--nf-canvas-pad-x-compact)
+      var(--nf-canvas-pad-bottom-compact);
+  }
+}
+
+@media (max-width: 1000px) {
+  .nf-palette-button span {
+    display: none;
+  }
+
+  .nf-toolbar {
+    gap: 6px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,1003 @@
+/* ---------------------------------------------------------------------------
+ * Page layout and print typography
+ *
+ * The hidden measurement host and the page surface share this scope. Colors
+ * and typography may differ from the editor shell; box metrics may not, because
+ * the paginator measures the card through the same classes.
+ * ------------------------------------------------------------------------- */
+
+/*
+ * Page skin colors only. Every Page metric variable comes from the resolved
+ * `pageCssVariables(theme)` map, written inline by Page Read/Edit, the
+ * measurement host, and the print root. There is deliberately no compact
+ * fallback copy of PageTheme here: a missing map is a runtime bug, not a
+ * second theme.
+ */
+:root {
+  --nf-page-ink: #1a1f23;
+  --nf-page-muted: #65737c;
+  --nf-page-rule: #d9dfe4;
+  --nf-page-header-ink: #3b474e;
+  --nf-page-warning-ink: #7a4b00;
+  --nf-page-warning-line: #e2b766;
+  --nf-page-warning-bg: #fff6df;
+  /* The Page anchor dot's hover fill. The pale line token is 1.88:1 on paper,
+     so the hover lightens the resting ink only as far as 4.44:1 (VF S3-3). */
+  --nf-page-anchor-dot-hover: #a86a00;
+  --nf-page-missing-ink: #7a4b00;
+  --nf-page-missing-line: #b37400;
+  --nf-page-missing-bg: #fff8e8;
+  --nf-page-link: #2f5f8a;
+  /* Fixed Page font: the paper never reads --ui-font (paper isolation). */
+  --nf-page-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+  /* Paper-local interaction colors: selection/focus/caret and defect marks keep
+     the same light-skin value under any shell theme or accent. */
+  --nf-page-focus: #9bb7d4;
+  /* Page text selection (plan #7): the paper ink on a paper accent tint, the
+     same value in both shell themes. The global `::selection` stays the shell
+     rule; this token is only read inside the Page surface. */
+  --nf-page-selection-bg: rgba(47, 95, 138, 0.2);
+  --nf-page-defect: #d98b8b;
+  --nf-page-edge-blocked: #d6b17a;
+  /* Find in Page (F4a): a transient paper tint painted with the CSS Custom
+     Highlight API. Two strengths; the text colour never changes, so a match can
+     never change contrast. */
+  --nf-page-find-bg: #f7edc7;
+  --nf-page-find-current-bg: #efd07f;
+  --nf-page-find-current-line: #9a5b00;
+  /* Stored highlights (F4b): the paper is always light, so a tone prints the
+     light-theme role at 28 % over white — never a dark-mode artefact, and never
+     the live shell accent (Page/print isolate from the accent registry). */
+  --nf-page-highlight-blue: #c5d2de;
+  --nf-page-highlight-green: #c5d6ce;
+  --nf-page-highlight-amber: #ded1b8;
+  --nf-page-highlight-rose: #e5c8c6;
+  /* One Light syntax roles for the fixed-light paper. Page Read/Edit and the
+     print compositor read these, never the shell `--code-*` theme roles, so the
+     PDF keeps One Light in a dark app theme. */
+  --nf-page-code-keyword: #a626a4;
+  --nf-page-code-string: #50a14f;
+  --nf-page-code-number: #986801;
+  --nf-page-code-comment: #a0a1a7;
+  --nf-page-code-function: #4078f2;
+  --nf-page-code-type: #c18401;
+  --nf-page-code-tag: #e45649;
+  --nf-page-code-meta: #986801;
+  /* Prose surface colors shared by Page Read/Edit and the print paper: the
+     heading/quote ink, code background/border, and table border/header. Fixed
+     light-skin values, deduplicated here so `.nf-page-scope` and
+     `.nf-page-edit-prose` read one source instead of two hex literals. */
+  --nf-page-heading-ink: #162126;
+  --nf-page-quote-ink: #3c4a52;
+  --nf-page-code-bg: #f1f4f6;
+  --nf-page-code-border: #e2e7eb;
+  --nf-page-code-block-bg: #f5f7f9;
+  --nf-page-code-block-border: #e0e5e9;
+  --nf-page-table-border: #dfe5e9;
+  --nf-page-table-head-bg: #f2f5f7;
+}
+
+.nf-page-scope {
+  font-family: var(--nf-page-font);
+  font-size: var(--nf-page-body-size);
+  line-height: var(--nf-page-body-line);
+  color: var(--nf-page-ink);
+  color-scheme: light;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+.nf-page-scope .nf-label {
+  font-size: var(--nf-page-label-size);
+  line-height: 1.2;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--nf-page-heading-ink);
+  margin: 0 0 var(--nf-page-segment-gap);
+}
+
+.nf-page-scope .nf-block-content {
+  font-size: var(--nf-page-body-size);
+  line-height: var(--nf-page-body-line);
+}
+
+/* Stored text highlight on paper (F4b): the same mark class as Continuous, a
+   background tint only — no padding, border, or weight, so the measured card
+   and the page count cannot move. Page Read/Edit, the measurement host, and the
+   print compositor share this rule. */
+.nf-page-scope .nf-highlight {
+  color: inherit;
+}
+
+.nf-page-scope .nf-highlight[data-highlight-tone="blue"] {
+  background-color: var(--nf-page-highlight-blue);
+}
+
+.nf-page-scope .nf-highlight[data-highlight-tone="green"] {
+  background-color: var(--nf-page-highlight-green);
+}
+
+.nf-page-scope .nf-highlight[data-highlight-tone="amber"] {
+  background-color: var(--nf-page-highlight-amber);
+}
+
+.nf-page-scope .nf-highlight[data-highlight-tone="rose"] {
+  background-color: var(--nf-page-highlight-rose);
+}
+
+.nf-page-scope .nf-seg {
+  padding-top: var(--nf-page-segment-gap);
+}
+
+.nf-page-scope .nf-seg.nf-gap-none {
+  padding-top: 0;
+}
+
+.nf-page-scope .nf-p {
+  margin: 0;
+}
+
+.nf-page-scope .nf-heading {
+  margin: 0;
+  font-weight: 660;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+
+.nf-page-scope .nf-heading-h1 {
+  font-size: var(--nf-page-heading-1);
+}
+
+.nf-page-scope .nf-heading-h2 {
+  font-size: var(--nf-page-heading-2);
+}
+
+.nf-page-scope .nf-heading-h3 {
+  font-size: var(--nf-page-heading-3);
+}
+
+.nf-page-scope .nf-quote {
+  margin: 0;
+  padding-left: var(--nf-page-card-padding);
+  border-left: 3px solid var(--nf-page-rule);
+  color: var(--nf-page-quote-ink);
+}
+
+.nf-page-scope .nf-li {
+  display: flex;
+  align-items: flex-start;
+  gap: calc(var(--nf-page-segment-gap) * 1.5);
+}
+
+.nf-page-scope .nf-li-marker {
+  flex: none;
+  min-width: 1.2em;
+  text-align: right;
+  color: var(--nf-page-muted);
+}
+
+.nf-page-scope .nf-li-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.nf-page-scope .nf-li-paragraph + .nf-li-paragraph {
+  margin-top: var(--nf-page-segment-gap);
+}
+
+.nf-page-scope .nf-inline-code {
+  font-family: var(--mono-font);
+  font-size: 0.86em;
+  padding: 0.08em 0.28em;
+  border-radius: var(--nf-card-radius);
+  background: var(--nf-page-code-bg);
+  border: 1px solid var(--nf-page-code-border);
+}
+
+.nf-page-scope .nf-seg-code-line {
+  background: var(--nf-page-code-block-bg);
+  border-left: 1px solid var(--nf-page-code-block-border);
+  border-right: 1px solid var(--nf-page-code-block-border);
+  padding-left: var(--nf-page-card-padding);
+  padding-right: var(--nf-page-card-padding);
+}
+
+.nf-page-scope .nf-seg-code-line.nf-code-first {
+  border-top: 1px solid var(--nf-page-code-block-border);
+  border-radius: var(--nf-card-radius) var(--nf-card-radius) 0 0;
+}
+
+.nf-page-scope .nf-seg-code-line.nf-code-last {
+  border-bottom: 1px solid var(--nf-page-code-block-border);
+  border-radius: 0 0 var(--nf-card-radius) var(--nf-card-radius);
+}
+
+.nf-page-scope .nf-code-line {
+  font-family: var(--mono-font);
+  font-size: var(--nf-page-code-size);
+  line-height: var(--nf-page-code-line);
+  white-space: pre;
+  min-height: 1.35em;
+}
+
+.nf-page-scope .nf-table {
+  border-collapse: collapse;
+  table-layout: fixed;
+  margin: 0;
+}
+
+.nf-page-scope .nf-table-auto {
+  width: 100%;
+  table-layout: auto;
+}
+
+.nf-page-scope .nf-td {
+  border-left: 1px solid var(--nf-page-table-border);
+  border-right: 1px solid var(--nf-page-table-border);
+  border-bottom: 1px solid var(--nf-page-table-border);
+  padding: calc(var(--nf-page-card-padding) * 0.75) var(--nf-page-card-padding);
+  font-size: var(--nf-page-table-size);
+  line-height: var(--nf-page-table-line);
+  vertical-align: top;
+}
+
+.nf-page-scope .nf-table-first .nf-td {
+  border-top: 1px solid var(--nf-page-table-border);
+}
+
+.nf-page-scope .nf-table-row-header .nf-td {
+  background: var(--nf-page-table-head-bg);
+  font-weight: 650;
+}
+
+.nf-page-scope .nf-cell-paragraph + .nf-cell-paragraph {
+  margin-top: var(--nf-page-segment-gap);
+}
+
+.nf-page-scope .nf-figure {
+  margin: 0;
+}
+
+.nf-page-scope .nf-image {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.nf-page-scope .nf-missing-asset {
+  display: block;
+  border: 1px dashed var(--nf-page-missing-line);
+  background: var(--nf-page-missing-bg);
+  color: var(--nf-page-missing-ink);
+  padding: var(--nf-page-card-padding);
+  font-size: var(--nf-page-body-size);
+  line-height: var(--nf-page-body-line);
+}
+
+.nf-page-scope .nf-math-inline {
+  display: inline-block;
+  vertical-align: baseline;
+}
+
+.nf-page-scope .nf-math-display {
+  text-align: center;
+}
+
+.nf-page-scope .nf-math-error {
+  color: #a23b32;
+  font-family: var(--mono-font);
+}
+
+.nf-page-scope .nf-anchor {
+  background: rgba(255, 214, 102, 0.38);
+  border-radius: 2px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.nf-page-scope .nf-link {
+  color: var(--nf-page-link);
+  text-decoration: underline;
+  text-decoration-color: var(--nf-page-rule);
+}
+
+.nf-page-scope .nf-unknown-node {
+  color: #a23b32;
+  font-family: var(--mono-font);
+}
+
+.nf-page-scope .nf-hr {
+  border: 0;
+  border-top: 1px solid var(--nf-page-rule);
+  margin: 0;
+}
+
+.nf-page-card {
+  position: relative;
+  background: #ffffff;
+  border-width: var(--nf-page-card-border);
+  border-style: solid;
+  border-color: var(--nf-page-rule);
+  /* Shared card primitive (same 4 px as the canvas card), not PageTheme. */
+  border-radius: var(--nf-card-radius);
+  padding: var(--nf-page-card-padding);
+  box-sizing: border-box;
+}
+
+.nf-measure-card {
+  width: var(--nf-page-max-card-width);
+}
+
+.nf-measure-card.nf-width-max {
+  width: max-content;
+}
+
+.nf-measure-card.nf-width-min {
+  width: min-content;
+}
+
+/* An image is scalable horizontally; it must not contribute its intrinsic
+   width to min-content and force the whole block past maxCardWidth. */
+.nf-measure-card.nf-width-min .nf-image,
+.nf-measure-card.nf-width-min .nf-inline-image {
+  width: 0;
+  min-width: 0;
+}
+
+.nf-intrinsic-node + .nf-intrinsic-node {
+  margin-top: var(--nf-page-segment-gap);
+}
+
+.nf-table-measure-container {
+  position: relative;
+}
+
+.nf-measure-settle {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--nf-page-max-card-width);
+}
+
+/* Offscreen but laid out: visibility, never display:none. */
+.nf-measure-host {
+  position: absolute;
+  left: -30000px;
+  top: 0;
+  visibility: hidden;
+  pointer-events: none;
+  z-index: -1;
+}
+
+.nf-page-view {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  background: var(--bg-canvas);
+}
+
+.nf-page-view:focus,
+.nf-page-view:focus-visible {
+  outline: none;
+}
+
+/*
+ * Page text selection (plan #7). The paper is fixed light ink in both shell
+ * themes, so the global `::selection` (`--accent-soft` + `--text-1`) could paint
+ * a near-white ink on the tint. The paper scope covers Page Read and the Page
+ * Edit overlay; the canvas header inside `.nf-page-view` is shell chrome and
+ * keeps the global selection. Print never paints a selection.
+ */
+.nf-page-view .nf-page-scope ::selection {
+  background: var(--nf-page-selection-bg);
+  color: var(--nf-page-ink);
+}
+
+/*
+ * Page position pager (PP1) in the canvas header: `[↑] [↓] [ 3 ] / 61` next to
+ * the zoom. It names the page under the centre of the viewport and moves to a
+ * page start; the number in the seam is gone. Not a Continuous token: only Page
+ * has pages.
+ *
+ * One cluster with no dividers, the same way the find cluster has none. The
+ * arrows are plain 22 px icon buttons; only the number field is bordered. All
+ * sizes are fixed: a `nf-page-*` rule may never read the shell UI scale (paper
+ * isolation).
+ */
+.nf-page-position {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  height: 24px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.nf-page-position-arrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-control);
+  color: var(--text-3);
+}
+
+.nf-page-position-arrow:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--text-1);
+}
+
+.nf-page-position-arrow:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.nf-page-position-input {
+  flex: none;
+  width: 40px;
+  height: 22px;
+  padding: 0 2px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-control);
+  background: var(--surface-1);
+  color: var(--text-1);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  outline: none;
+}
+
+.nf-page-position-input:hover:not(:disabled) {
+  border-color: var(--border-2);
+}
+
+.nf-page-position-input:focus-visible {
+  border-color: var(--accent-strong);
+  outline: 1px solid var(--accent-ring);
+  outline-offset: 0;
+}
+
+.nf-page-position-input:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.nf-page-position-total {
+  flex: none;
+  padding: 0 2px 0 4px;
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+.nf-page-status {
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+.nf-page-banner {
+  flex: none;
+  /* Page view shell chrome; intentionally not a Continuous token. */
+  padding: 5px 12px;
+  font-size: 11px;
+  border-bottom: 1px solid var(--border-1);
+}
+
+.nf-page-banner-error {
+  color: var(--danger);
+  background: rgb(217 139 139 / 0.1);
+}
+
+.nf-page-banner-defect {
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 10%, transparent);
+}
+
+/*
+ * PG1 — Page is one vertical scroll of a single column of pages.
+ *
+ * Free scroll, no snapping, no paging state. The column is exactly as wide as
+ * the paper: at 100 % it fills the viewport, below it the stage padding centers
+ * it, above it the stage is wider than the viewport and scrolls horizontally.
+ * The gutter is reserved so fit width never depends on whether the vertical
+ * scrollbar is showing.
+ */
+.nf-page-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  background: var(--bg-canvas);
+  scroll-snap-type: none;
+}
+
+/* The scroll region is a keyboard target (arrows, PageUp/PageDown, Home/End);
+   the focus ring belongs to the fragments and controls inside it, not to the
+   whole column. */
+.nf-page-scroll:focus,
+.nf-page-scroll:focus-visible {
+  outline: none;
+}
+
+.nf-page-stage {
+  box-sizing: border-box;
+  min-width: 100%;
+  padding: var(--nf-page-stage-pad-top) var(--nf-page-stage-pad-x)
+    var(--nf-page-stage-pad-bottom);
+}
+
+.nf-page-column {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+
+.nf-page-slot {
+  position: relative;
+  flex: none;
+  width: 100%;
+}
+
+/*
+ * The seam: pages touch, a 1 px hairline in the Page rule colour. It is drawn
+ * in the gap the next slot reserves, so no page loses a pixel and no new token
+ * is introduced. A trunk stops at the page edge and resumes on the next page;
+ * nothing is drawn across the rule.
+ */
+.nf-page-slot + .nf-page-slot {
+  margin-top: 1px;
+}
+
+.nf-page-slot + .nf-page-slot::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -1px;
+  height: 1px;
+  background: var(--nf-page-rule);
+  pointer-events: none;
+}
+
+.nf-page-sheet-wrap {
+  position: relative;
+  flex: none;
+}
+
+.nf-page-sheet {
+  position: relative;
+  flex: none;
+  background: #ffffff;
+  color: var(--nf-page-ink);
+}
+
+/* An unmounted page keeps its exact size and the paper colour, so scrolling
+   over it never shows a hole and the scrollbar stays truthful. */
+.nf-page-sheet-placeholder {
+  background: #ffffff;
+}
+
+.nf-page-sheet[data-overflow="1"] {
+  outline: 2px dashed var(--nf-page-defect);
+  outline-offset: 2px;
+}
+
+.nf-page-content {
+  position: absolute;
+}
+
+/*
+ * Page arrows (R2a). The SVG and its labels are page-local overlays in the
+ * content coordinate system; they never participate in flow and never accept
+ * pointer input. The SVG sits below the fragment cards so an arrow only shows
+ * in the gaps between blocks; the small labels sit above so an edge-of-page
+ * indicator cannot disappear behind a card.
+ */
+.nf-page-edges {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  color: #3f6f8f;
+  pointer-events: none;
+}
+
+.nf-page-edge-path {
+  stroke: currentColor;
+  /* Page arrows own their width: a Continuous edge setting cannot reach the
+     paper. The value comes from `pageCssVariables`. */
+  stroke-width: var(--nf-page-edge-width);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.88;
+}
+
+.nf-page-edge-path-reference {
+  stroke-dasharray: 5 4;
+  opacity: 0.8;
+}
+
+.nf-page-edge-arrow {
+  stroke: currentColor;
+  stroke-width: var(--nf-page-edge-width);
+  stroke-linejoin: round;
+  opacity: 0.95;
+}
+
+/* Same fixed arrowhead rules as Continuous: filled primary polygon, open
+   reference chevron. */
+.nf-page-edge-arrow-primary {
+  fill: currentColor;
+  stroke: none;
+}
+
+.nf-page-edge-arrow-reference {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: var(--nf-page-edge-width);
+}
+
+.nf-page-edge-blocked .nf-page-edge-path {
+  stroke: var(--nf-page-edge-blocked);
+  stroke-dasharray: 3 3;
+  opacity: 1;
+}
+
+.nf-page-edge-blocked .nf-page-edge-arrow {
+  fill: var(--nf-page-edge-blocked);
+  stroke: var(--nf-page-edge-blocked);
+  opacity: 1;
+}
+
+.nf-page-edge-reference {
+  color: #8a6a2f;
+}
+
+.nf-page-edge-labels {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  /* Cross-page chips live in the page margin, outside the content box. */
+  overflow: visible;
+  pointer-events: none;
+}
+
+.nf-page-edge-label {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  max-width: 180px;
+  height: 16px;
+  padding: 0 5px;
+  border: 1px solid rgb(63 111 143 / 0.45);
+  border-radius: 4px;
+  background: rgb(255 255 255 / 0.94);
+  color: #315b78;
+  font-family: var(--nf-page-font);
+  font-size: var(--nf-page-marker-size);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nf-page-edge-label-reference {
+  border-color: rgb(138 106 47 / 0.45);
+  color: #74561f;
+}
+
+.nf-page-header {
+  position: absolute;
+  display: flex;
+  justify-content: space-between;
+  gap: var(--nf-card-padding);
+  font-size: var(--nf-page-chrome-size);
+  line-height: 1.2;
+  color: var(--nf-page-muted);
+}
+
+.nf-page-header-text {
+  font-weight: 600;
+  color: var(--nf-page-header-ink);
+}
+
+/* Footer text left, page number centered, right slot empty. The two 1fr
+ * columns keep the auto-width number at the exact band center. */
+.nf-page-footer {
+  position: absolute;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--nf-card-padding);
+  font-size: var(--nf-page-chrome-size);
+  line-height: 1.2;
+  color: var(--nf-page-muted);
+}
+
+.nf-page-footer-text {
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nf-page-footer-number {
+  grid-column: 2;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.nf-page-ghost-list,
+.nf-page-continues-list {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--nf-page-marker-size);
+  line-height: 1.2;
+}
+
+.nf-page-ghost {
+  color: var(--nf-page-warning-ink);
+}
+
+.nf-page-continues {
+  color: var(--nf-page-warning-ink);
+  text-align: right;
+}
+
+.nf-page-fragment {
+  position: absolute;
+  z-index: 1;
+  outline-offset: 2px;
+}
+
+.nf-page-fragment > .nf-page-fragment-card {
+  width: 100%;
+  height: 100%;
+}
+
+.nf-page-fragment[data-fragment-first="0"] > .nf-page-fragment-card {
+  padding-top: 0;
+  border-top-width: 0;
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+
+.nf-page-fragment[data-fragment-last="0"] > .nf-page-fragment-card {
+  padding-bottom: 0;
+  border-bottom-width: 0;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.nf-page-fragment {
+  cursor: pointer;
+}
+
+.nf-page-fragment[data-selected="true"] {
+  outline: 2px solid var(--nf-page-focus);
+  z-index: 2;
+}
+
+/* Find (`⌘F`) on the page: the bar scrolls to the page that holds the block,
+   rings it, and paints its matches (`docs/design/highlight.md` §6). The dashed
+   Page-local ring sits outside the solid selection outline (a find hit also
+   selects its block), so the current hit reads apart from a plain selection.
+   The print model never sees this attribute. */
+.nf-page-fragment[data-find-current="true"] {
+  outline: 2px dashed var(--nf-page-focus);
+  outline-offset: 3px;
+  z-index: 2;
+}
+
+/*
+ * Find in Page (F4a): matches are painted with the CSS Custom Highlight API, so
+ * no wrapper span ever enters the measured DOM and the pagination cannot move.
+ * Two names: every match, then the current occurrence on top (stronger tint and
+ * an underline). Both rules are scoped to the live Page surface: the print
+ * compositor registers nothing and its sheets are outside `.nf-page-view`.
+ */
+.nf-page-view ::highlight(nf-find) {
+  background-color: var(--nf-page-find-bg);
+}
+
+.nf-page-view ::highlight(nf-find-current) {
+  background-color: var(--nf-page-find-current-bg);
+  text-decoration-line: underline;
+  text-decoration-color: var(--nf-page-find-current-line);
+  text-decoration-thickness: 1.5px;
+}
+
+.nf-page-fragment:focus-visible {
+  outline: 2px solid var(--nf-page-focus);
+}
+
+.nf-page-fragment-missing {
+  padding: var(--nf-page-card-padding);
+  border: 1px dashed var(--nf-page-defect);
+  color: var(--nf-page-defect);
+  font-size: var(--nf-page-body-size);
+}
+
+.nf-page-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  padding: 1px 5px;
+  border-radius: var(--radius-control);
+  font-size: var(--nf-page-marker-size);
+  line-height: 1.3;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.nf-page-defect-badge {
+  color: #8a231b;
+  background: #fff0ed;
+  border: 1px solid #d99890;
+}
+
+/* A broken or ambiguous anchor is a 6 px status dot in the card's top-right
+   corner (B1), the same shape as the sidebar needs-repair dot. The dot's centre
+   sits 4 px inside the corner; the button around it is the 24 px hit area, so
+   the tooltip opens and a click repairs the anchor. Both are absolutely
+   positioned: nothing here can move the measured card. The hit box overflows
+   the card by 8 px into the 18 px sibling gap, so it never reaches a
+   neighbouring card. */
+.nf-page-anchor-dot {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.nf-page-anchor-dot-shape {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--nf-page-warning-ink);
+}
+
+.nf-page-anchor-dot:hover .nf-page-anchor-dot-shape {
+  background: var(--nf-page-anchor-dot-hover);
+}
+
+.nf-page-anchor-dot:focus-visible {
+  outline: 2px solid var(--nf-page-focus);
+  outline-offset: -4px;
+  border-radius: var(--radius-control);
+}
+
+/* The dot owns the corner: a block defect chip on the same card steps left so
+   both are visible. The print compositor has no anchor flag, so paper keeps the
+   chip where it always was. */
+.nf-page-fragment[data-fragment-anchor-warning="true"] > .nf-page-defect-badge {
+  right: 26px;
+}
+
+.nf-page-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--nf-page-segment-gap);
+  padding: var(--nf-page-card-padding);
+  text-align: center;
+}
+
+.nf-page-placeholder-title {
+  margin: 0;
+  font-size: var(--nf-page-heading-2);
+  font-weight: 650;
+  color: var(--nf-page-ink);
+}
+
+.nf-page-placeholder-copy {
+  margin: 0;
+  max-width: 52ch;
+  font-size: var(--nf-page-body-size);
+  color: var(--nf-page-muted);
+}
+
+.nf-page-placeholder-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--nf-card-padding);
+  margin-top: var(--nf-page-segment-gap);
+}
+
+.nf-page-placeholder-actions .nf-button {
+  background: #f4f6f8;
+  border-color: var(--nf-page-rule);
+  color: var(--nf-page-ink);
+}
+
+.nf-page-placeholder-actions .nf-button:hover {
+  background: #e9eef2;
+  border-color: #b9c4cc;
+  color: var(--nf-page-ink);
+}
+
+.nf-page-placeholder-actions .nf-button-primary {
+  background: #2f5f8a;
+  border-color: #2f5f8a;
+  color: #ffffff;
+}
+
+
+/* A · Syntax colours (editor appearance phase 1). The same token roles reach
+   Continuous, Page Read/Edit, and print. `hljs-*` classes only exist on
+   highlighted code-block content, so tables, inline code, and prose never read
+   these rules. The paper uses its own fixed One Light roles; Continuous follows
+   the app theme (Monokai dark, One Light light). Font style/weight stay
+   Continuous-only: Page/PDF typography may not change. */
+
+.nf-page-scope .hljs-comment,
+.nf-page-scope .hljs-quote {
+  color: var(--nf-page-code-comment);
+}
+
+.nf-page-scope .hljs-keyword,
+.nf-page-scope .hljs-selector-tag,
+.nf-page-scope .hljs-literal,
+.nf-page-scope .hljs-doctag {
+  color: var(--nf-page-code-keyword);
+}
+
+.nf-page-scope .hljs-string,
+.nf-page-scope .hljs-regexp,
+.nf-page-scope .hljs-addition {
+  color: var(--nf-page-code-string);
+}
+
+.nf-page-scope .hljs-number,
+.nf-page-scope .hljs-symbol,
+.nf-page-scope .hljs-bullet {
+  color: var(--nf-page-code-number);
+}
+
+.nf-page-scope .hljs-title,
+.nf-page-scope .hljs-title.function_,
+.nf-page-scope .hljs-section {
+  color: var(--nf-page-code-function);
+}
+
+.nf-page-scope .hljs-type,
+.nf-page-scope .hljs-built_in,
+.nf-page-scope .hljs-class .hljs-title {
+  color: var(--nf-page-code-type);
+}
+
+.nf-page-scope .hljs-attr,
+.nf-page-scope .hljs-attribute,
+.nf-page-scope .hljs-variable,
+.nf-page-scope .hljs-template-variable {
+  color: var(--nf-page-code-meta);
+}
+
+.nf-page-scope .hljs-tag,
+.nf-page-scope .hljs-name,
+.nf-page-scope .hljs-deletion {
+  color: var(--nf-page-code-tag);
+}
