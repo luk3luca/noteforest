@@ -58,24 +58,29 @@ values time out. Do not duplicate full runs.
 
 ## How work is done
 
-One batch = one surface. The owner and the orchestrator decide scope; a planner turns it into a
-plan when the work needs one; a builder implements it; a sentinel judges it independently; the
-orchestrator integrates and runs one full verify. The current batch's `brief.md`, `plan.md`,
-`report.md` and `review.md` live in `docs/batch/` and are replaced by the next batch; git keeps the
-history.
+One batch = one surface. Match ceremony to risk: the main thread (orchestrator) implements small
+and medium single-surface tasks directly on a branch with tests, and delegates when context
+isolation or parallelism pays off. Use a fresh **Sentinel** for risky or large changes (anchors,
+layout/paginator, PDF, persistence, undo, schema/migrations), a **Planner** when a design or ADR is
+needed, **Builders** for parallel worktree slices, and a **Scout** for heavy research. Multi-role
+batch artifacts (`brief.md`, `plan.md`, `report.md`, `review.md`) live in `docs/batch/` and are
+replaced by the next batch; git keeps the history.
 
 **Always a branch.** Use a worktree when the work is long, touches more than one surface, changes
 dependencies or build, needs parallel builders, or when the main checkout must stay usable. A small
 fix in one or two files can work in place on a branch. Remove the worktree in the same step as the
 merge: a worktree that outlives its batch is a defect.
 
-- **Orchestrator:** scope, briefs, integration, final report. Never writes product code.
+- **Orchestrator (main thread):** scope, direct implementation for small/medium single-surface
+  tasks, briefs when delegating, integration, final verify and report. Never acts as Sentinel on
+  its own code.
 - **Planner (conditional):** a plan package for new surfaces, schema changes, or an ADR. Never
   writes code, priorities or product decisions.
-- **Builder:** one brief, with tests. The plan is the contract; its criteria are the floor. Never
-  merges, never edits spec, UX, ADR or plan.
-- **Sentinel:** independent review against `docs/review-checklist.md`. Never rewrites code.
-- **Scout (on demand):** one research question, with sources.
+- **Builder (conditional):** one brief on an isolated slice or parallel worktree, with tests. The
+  plan is the contract; its criteria are the floor. Never merges, never edits spec, UX, ADR or plan.
+- **Sentinel (risk-triggered):** fresh, independent review against `docs/review-checklist.md`. Never
+  rewrites code.
+- **Scout (on demand):** heavy codebase exploration or one research question, with sources.
 - **Product owner:** product decisions and the manual visual/VoiceOver/PDF checks.
 
 Role contracts and the handoff format: `docs/agents/roles.md`; per-role prompts:
