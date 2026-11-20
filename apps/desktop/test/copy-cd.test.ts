@@ -10,6 +10,24 @@ const root = resolve(import.meta.dirname, '..');
 async function sourceFor(modulePath: string): Promise<string> {
   // R-08a split actions.ts into a barrel over action families. The copy audit
   // still checks the old public path, so read the family sources as one text.
+  if (modulePath === 'src/main/library.ts') {
+    const files = [
+      'src/main/library.ts',
+      'src/main/library-helpers.ts',
+      'src/main/drafts.ts',
+      'src/main/document-ops.ts',
+      'src/main/asset-ops.ts',
+      'src/main/vault-ops.ts',
+      'src/main/session-store.ts',
+      'src/main/settings-store.ts',
+      'src/main/library-roots-runtime.ts',
+      'src/main/seed-fixtures.ts',
+    ];
+    const parts = await Promise.all(
+      files.map((name) => readFile(resolve(root, name), 'utf8')),
+    );
+    return parts.join('\n');
+  }
   if (modulePath === 'src/renderer/src/shell/Sidebar.tsx') {
     const files = [
       'src/renderer/src/shell/Sidebar.tsx',
