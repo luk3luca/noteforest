@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { makeTempDir } from './temp-dir';
 import { DEFAULT_APP_SETTINGS } from '@noteforest/layout';
 import {
   readSettings,
@@ -28,7 +29,7 @@ async function readRaw(): Promise<Record<string, unknown>> {
 }
 
 beforeEach(async () => {
-  root = await fs.mkdtemp(path.join(os.tmpdir(), 'noteforest-settings-'));
+  root = await makeTempDir('noteforest-test-');
   support = path.join(root, 'support');
   previousSupport = process.env['NOTEFOREST_APP_SUPPORT'];
   process.env['NOTEFOREST_APP_SUPPORT'] = support;

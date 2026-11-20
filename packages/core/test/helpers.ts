@@ -191,7 +191,9 @@ export function primaryParentId(document: Document, blockId: string): string | n
 }
 
 export async function makeTempDir(prefix = 'noteforest-core-'): Promise<string> {
-  return fs.mkdtemp(path.join(os.tmpdir(), prefix));
+  // `/var` is a symlink to `/private/var` on macOS. Canonical package paths use
+  // `realpath`, so a lexical temp path would never prefix-match them.
+  return fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), prefix)));
 }
 
 export async function removeDir(directory: string): Promise<void> {

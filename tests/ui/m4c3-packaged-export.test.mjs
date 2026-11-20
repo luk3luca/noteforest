@@ -1,6 +1,6 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { _electron as electron } from 'playwright';
@@ -27,7 +27,9 @@ let supportDir;
 
 async function stageApp() {
   const appSource = resolve(root, 'apps/desktop');
-  const staged = await mkdtemp(join(tmpdir(), 'nf-m4c3-package-'));
+  // macOS reports os.tmpdir() under /var, a symlink to /private/var. The app
+  // canonicalizes package paths, so the staged root must be canonical too.
+  const staged = await realpath(await mkdtemp(join(tmpdir(), 'nf-m4c3-package-')));
   await cp(resolve(appSource, 'out'), resolve(staged, 'out'), { recursive: true });
   const packageJson = JSON.parse(await readFile(resolve(appSource, 'package.json'), 'utf8'));
   await writeFile(

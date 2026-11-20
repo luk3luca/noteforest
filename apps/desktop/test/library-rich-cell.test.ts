@@ -3,6 +3,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { makeTempDir } from './temp-dir';
 import {
   activeLibraryPath,
   closeAllStores,
@@ -33,7 +34,7 @@ let previousLibrary: string | undefined;
 let previousSupport: string | undefined;
 
 beforeEach(async () => {
-  root = await fs.mkdtemp(path.join(os.tmpdir(), 'noteforest-rich-cell-'));
+  root = await makeTempDir('noteforest-test-');
   library = path.join(root, 'library');
   support = path.join(root, 'support');
   await fs.mkdir(library, { recursive: true });

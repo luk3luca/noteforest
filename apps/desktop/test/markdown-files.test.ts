@@ -1,7 +1,7 @@
-import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { makeTempDir } from './temp-dir';
 import {
   authorizeMarkdownPath,
   isAuthorizedMarkdownPath,
@@ -29,7 +29,7 @@ const PNG = new Uint8Array([
 const roots: string[] = [];
 
 async function fixture(): Promise<{ root: string; file: string }> {
-  const root = await mkdtemp(join(tmpdir(), 'noteforest-markdown-'));
+  const root = await makeTempDir('noteforest-markdown-');
   roots.push(root);
   await mkdir(join(root, 'assets'), { recursive: true });
   await writeFile(join(root, 'assets', 'pic.png'), PNG);
@@ -84,7 +84,7 @@ describe('Markdown file read', () => {
   });
 
   it('refuses a non-Markdown path, a missing file, and a symlinked .md file (C-02)', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'noteforest-markdown-'));
+    const root = await makeTempDir('noteforest-markdown-');
     roots.push(root);
     const textPath = join(root, 'notes.txt');
     await writeFile(textPath, 'nope');

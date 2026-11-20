@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { makeTempDir } from './temp-dir';
 import { closeAllStores } from '../src/main/library';
 import {
   activeLibraryPath,
@@ -25,7 +26,7 @@ let previousLibrary: string | undefined;
 let previousSupport: string | undefined;
 
 beforeEach(async () => {
-  root = await fs.mkdtemp(path.join(os.tmpdir(), 'noteforest-library-main-'));
+  root = await makeTempDir('noteforest-test-');
   libraryA = path.join(root, 'Library A');
   support = path.join(root, 'support');
   await fs.mkdir(support, { recursive: true });

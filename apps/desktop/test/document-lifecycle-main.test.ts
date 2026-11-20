@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { makeTempDir } from './temp-dir';
 import {
   acquireDocumentLock,
   lockPathForPackage,
@@ -51,7 +52,7 @@ let previousSupport: string | undefined;
 const locks: LockHandle[] = [];
 
 beforeEach(async () => {
-  root = await fs.mkdtemp(path.join(os.tmpdir(), 'noteforest-draft-main-'));
+  root = await makeTempDir('noteforest-test-');
   library = path.join(root, 'Library');
   support = path.join(root, 'support');
   trashRoot = path.join(root, 'Trash');

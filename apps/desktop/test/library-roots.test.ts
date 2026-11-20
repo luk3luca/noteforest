@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { makeTempDir } from './temp-dir';
 import {
   MAX_RECENT_LIBRARIES,
   duplicateLibraryBasenames,
@@ -18,7 +19,7 @@ let root = '';
 let support = '';
 
 beforeEach(async () => {
-  root = await fs.mkdtemp(path.join(os.tmpdir(), 'noteforest-roots-'));
+  root = await makeTempDir('noteforest-test-');
   support = path.join(root, 'support');
   await fs.mkdir(support, { recursive: true });
 });
