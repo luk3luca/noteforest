@@ -353,6 +353,7 @@ However, the audit uncovered **real, reproducible defects** concentrated in six 
 
 - [ ] **`R-07` Deduplicate Page/Print/Preview fragment and sheet rendering**
   - Extract shared `PageFragmentBox` + `DefectBadge` (`page/PageFragment.tsx`), unify `PageSurface` and `PrintSheet`, and share `usePageProjection` across `PageView` and `PageSettingsPreview`.
+  - **Result:** `PageFragmentBox` + `DefectBadge` now own the measured fragment box and defect chip for Page Read/Edit, the print compositor and the settings preview; `usePageProjection` is shared by `PageView` and `PageSettingsPreview`. `PageSurface` remains the shared sheet wrapper; the print sheet keeps its own root markup. Page/print/settings UI and visual suites pass.
 
 - [ ] **`R-08` Split remaining renderer UI monoliths**
   - `actions.ts` (2,572 LOC) → `tabs`, `vault`, `view`, `menus`.
