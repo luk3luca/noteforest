@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { rendererStyles } from './styles-source';
 import {
   ACTIVITY_BAR_WIDTH,
   SIDEBAR_MAX_WIDTH,
@@ -21,10 +22,7 @@ import { markdownTitleSuffix } from '../src/renderer/src/lib/library-rows';
  * resizable panel, the `.md` title split, and the bar's CSS invariants.
  */
 
-const stylesSource = readFileSync(
-  new URL('../src/renderer/src/styles.css', import.meta.url),
-  'utf8',
-);
+const stylesSource = rendererStyles;
 const css = stylesSource
   .replace(/\/\*[\s\S]*?\*\//g, ' ')
   .replace(/\s+/g, ' ')

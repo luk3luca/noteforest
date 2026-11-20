@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { rendererStyles } from './styles-source';
 import { CODE_THEME_IDS, type CodeThemeId } from '@noteforest/layout';
 import {
   CODE_ROLES,
@@ -22,10 +23,7 @@ import {
  * here — never typed. Page and print keep their own fixed One Light roles.
  */
 
-const stylesSource = readFileSync(
-  new URL('../src/renderer/src/styles.css', import.meta.url),
-  'utf8',
-);
+const stylesSource = rendererStyles;
 const printSource = readFileSync(
   new URL('../src/renderer/src/print/print.css', import.meta.url),
   'utf8',

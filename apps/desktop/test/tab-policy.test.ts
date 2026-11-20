@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { rendererStyles } from './styles-source';
 import {
   ACTIVE_TAB_FLOOR,
   INACTIVE_TAB_FLOOR,
@@ -19,10 +20,7 @@ import {
  * - the visible window starts exactly when the floor widths no longer fit.
  */
 
-const stylesSource = readFileSync(
-  new URL('../src/renderer/src/styles.css', import.meta.url),
-  'utf8',
-);
+const stylesSource = rendererStyles;
 
 function block(selector: string): string {
   const marker = `${selector} {`;

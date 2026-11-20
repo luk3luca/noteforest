@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { rendererStyles } from './styles-source';
 
 /**
  * List markers (list-fixes).
@@ -11,8 +12,6 @@ import { describe, expect, it } from 'vitest';
  * glyphs and the print compositor renders those segments, so no page/print
  * selector may gain a `list-style` declaration from this change.
  */
-
-const stylesPath = resolve(import.meta.dirname, '../src/renderer/src/styles.css');
 
 interface CssRule {
   selector: string;
@@ -33,7 +32,7 @@ function rules(css: string): CssRule[] {
 
 /** The sheet without comments, so a leading comment never joins a selector. */
 async function sheet(): Promise<string> {
-  const css = await readFile(stylesPath, 'utf8');
+  const css = rendererStyles;
   return css.replace(/\/\*[\s\S]*?\*\//g, ' ');
 }
 

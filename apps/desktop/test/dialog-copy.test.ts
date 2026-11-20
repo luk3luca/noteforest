@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { rendererStyles } from './styles-source';
 import {
   exportFailureMessage,
   warningDetailsValue,
@@ -282,6 +283,7 @@ function normalize(value: string): string {
 }
 
 async function sourceFor(modulePath: string): Promise<string> {
+  if (modulePath === 'src/renderer/src/styles.css') return rendererStyles;
   return readFile(resolve(root, modulePath), 'utf8');
 }
 

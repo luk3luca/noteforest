@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { ACCENTS } from '@noteforest/layout';
 import { describe, expect, it } from 'vitest';
+import { rendererStyles } from './styles-source';
 
 /**
  * R3 shell color contract guards (design §7).
@@ -12,10 +13,7 @@ import { describe, expect, it } from 'vitest';
  *    is the one appearance value that reaches the paper.
  */
 
-const stylesSource = readFileSync(
-  new URL('../src/renderer/src/styles.css', import.meta.url),
-  'utf8',
-);
+const stylesSource = rendererStyles;
 const printSource = readFileSync(
   new URL('../src/renderer/src/print/print.css', import.meta.url),
   'utf8',

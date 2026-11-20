@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { getSchema } from '@tiptap/core';
 import { describe, expect, it } from 'vitest';
+import { rendererStyles } from './styles-source';
 import {
   DEFAULT_HIGHLIGHT_TONE,
   HIGHLIGHT_MARK_TYPE,
@@ -38,7 +39,7 @@ import {
 import { anchorViewForDocument } from './layout-view.js';
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8');
 
-const stylesSource = read('../src/renderer/src/styles.css');
+const stylesSource = rendererStyles;
 const printCssSource = read('../src/renderer/src/print/print.css');
 
 function stripComments(source: string): string {

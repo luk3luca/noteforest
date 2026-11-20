@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { rendererStyles } from './styles-source';
 import { DESIGN_TOKENS } from '../src/renderer/src/lib/design-tokens';
 
 /**
@@ -14,10 +15,7 @@ import { DESIGN_TOKENS } from '../src/renderer/src/lib/design-tokens';
  * 4. See also and Referenced by keep their dashed/solid distinction.
  */
 
-const stylesSource = readFileSync(
-  new URL('../src/renderer/src/styles.css', import.meta.url),
-  'utf8',
-);
+const stylesSource = rendererStyles;
 
 function stripComments(source: string): string {
   return source.replace(/\/\*[\s\S]*?\*\//g, ' ');
