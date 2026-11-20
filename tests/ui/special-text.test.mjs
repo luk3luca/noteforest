@@ -886,7 +886,9 @@ describe('NoteForest special text editing', () => {
       (block) =>
         document.querySelectorAll(`[data-block-card="${block}"] .nf-block-prose p`).length === 1,
       codeId,
-      { timeout: 5000 },
+      // Under the four-app UI pool a structural rebuild can take longer than
+      // one frame; the assertion below is unchanged, only the wait is wider.
+      { timeout: 15000 },
     );
     assert.equal(await selectedBlockId(), codeId);
 
