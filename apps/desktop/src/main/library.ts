@@ -144,7 +144,7 @@ import { saveFailureCode } from './save-error.js';
 import { trashUnusedAsset } from './unused-images.js';
 import { normalizeDocumentViewState } from '../shared/view-state.js';
 import { isMarkdownPath, isMarkdownFileName, markdownFileTitle } from '../shared/markdown.js';
-import { readMarkdownFile } from './markdown-file.js';
+import { authorizeMarkdownPath, readMarkdownFile } from './markdown-file.js';
 import {
   backupCandidates,
   isPathInside,
@@ -209,7 +209,6 @@ function settingsPath(): string {
 let activeLibraryCache: string | null | undefined;
 let knownLibrariesCache: string[] | null = null;
 let knownLibraryCanonicalCache: string[] | null = null;
-let libraryRuntimeWarnings: string[] = [];
 let libraryCacheKey = '';
 
 /**
@@ -251,7 +250,6 @@ function ensureLibraryCacheScope(): void {
   activeLibraryCache = undefined;
   knownLibrariesCache = null;
   knownLibraryCanonicalCache = null;
-  libraryRuntimeWarnings = [];
   vaultScanCache = null;
 }
 
@@ -285,9 +283,11 @@ function dedupeWarnings(warnings: readonly string[]): string[] {
 }
 
 async function persistActiveLibrary(next: string | null): Promise<void> {
-  const session = await readSession();
-  if (session.activeLibrary === next) return;
-  await writeSession({ ...session, activeLibrary: next });
+  await enqueueSessionWrite(async () => {
+    const session = await readSession();
+    if (session.activeLibrary === next) return;
+    await writeSessionFile({ ...session, activeLibrary: next });
+  });
 }
 
 async function addRecentLibrary(
@@ -295,7 +295,6 @@ async function addRecentLibrary(
   lastOpenedAt: string,
 ): Promise<LibraryRootEntry[]> {
   const roots = await readLibraryRoots(appSupportDir());
-  libraryRuntimeWarnings.push(...roots.warnings);
   const chosenCanonical = await canonicalLibraryPath(chosen);
   const kept: LibraryRootEntry[] = [];
   for (const entry of roots.libraries) {
@@ -330,7 +329,6 @@ export async function activeLibraryPath(): Promise<string | null> {
         : normalizeLibraryPath(session.activeLibrary);
     if (activeLibraryCache !== null) {
       const roots = await readLibraryRoots(appSupportDir());
-      libraryRuntimeWarnings.push(...roots.warnings);
       const present = roots.libraries.some(
         (entry) => normalizeLibraryPath(entry.path) === activeLibraryCache,
       );
@@ -342,7 +340,6 @@ export async function activeLibraryPath(): Promise<string | null> {
   }
 
   const roots = await readLibraryRoots(appSupportDir());
-  libraryRuntimeWarnings.push(...roots.warnings);
   if (roots.libraries.length > 0) {
     activeLibraryCache = roots.libraries[0]?.path ?? null;
     await persistActiveLibrary(activeLibraryCache);
@@ -364,7 +361,6 @@ async function knownLibraryPaths(): Promise<string[]> {
   if (knownLibrariesCache !== null) return knownLibrariesCache;
   const active = await activeLibraryPath();
   const roots = await readLibraryRoots(appSupportDir());
-  libraryRuntimeWarnings.push(...roots.warnings);
   const candidates = [
     ...(active === null ? [] : [active]),
     ...roots.libraries.map((entry) => entry.path),
@@ -397,6 +393,21 @@ async function knownLibraryCanonicalPaths(): Promise<string[]> {
   return canonical;
 }
 
+/** True when `target` is one of the known library roots (active or recent). */
+export async function isKnownLibraryRoot(target: string): Promise<boolean> {
+  if (typeof target !== 'string' || target.length === 0 || !path.isAbsolute(target)) {
+    return false;
+  }
+  const canonical = await canonicalLibraryPath(target);
+  return (await knownLibraryCanonicalPaths()).includes(canonical);
+}
+
+/** True when `target` is an existing directory for one of the known library roots. */
+export async function isKnownLibraryDirectory(target: string): Promise<boolean> {
+  if (!(await isKnownLibraryRoot(target))) return false;
+  return pathIsDirectory(await canonicalLibraryPath(target));
+}
+
 /** Commands and opens are limited to the active library plus known recents. */
 export async function isInsideKnownLibrary(candidate: string): Promise<boolean> {
   if (isDraftKey(candidate)) return false;
@@ -412,9 +423,10 @@ export async function libraryRootForPath(candidate: string): Promise<string | nu
   return null;
 }
 
-async function recentLibraryViews(active: string | null): Promise<RecentLibraryView[]> {
+async function recentLibraryViews(
+  active: string | null,
+): Promise<{ views: RecentLibraryView[]; warnings: string[] }> {
   const roots = await readLibraryRoots(appSupportDir());
-  libraryRuntimeWarnings.push(...roots.warnings);
   const duplicates = duplicateLibraryBasenames(roots.libraries);
   const activeCanonical = active === null ? null : await canonicalLibraryPath(active);
   const views: RecentLibraryView[] = [];
@@ -431,7 +443,7 @@ async function recentLibraryViews(active: string | null): Promise<RecentLibraryV
       ...(duplicates.has(name) ? { parentPath: path.dirname(entry.path) } : {}),
     });
   }
-  return views;
+  return { views, warnings: roots.warnings };
 }
 
 async function activateLibraryPath(next: string): Promise<LibraryView> {
@@ -613,15 +625,19 @@ export async function removeRecentLibraryRoot(
   candidate: string,
 ): Promise<LibraryActionResult> {
   const resolved = normalizeLibraryPath(candidate);
+  const removedCanonical = await canonicalLibraryPath(resolved);
   const roots = await readLibraryRoots(appSupportDir());
-  const next = removeLibraryRecent(roots.libraries, resolved);
+  const next: LibraryRootEntry[] = [];
+  for (const entry of roots.libraries) {
+    if ((await canonicalLibraryPath(entry.path)) === removedCanonical) continue;
+    next.push(entry);
+  }
   await writeLibraryRoots(appSupportDir(), next);
   knownLibrariesCache = null;
   knownLibraryCanonicalCache = null;
 
   const active = await activeLibraryPath();
   const activeCanonical = active === null ? null : await canonicalLibraryPath(active);
-  const removedCanonical = await canonicalLibraryPath(resolved);
   if (activeCanonical !== null && activeCanonical === removedCanonical) {
     const fallback = next[0]?.path ?? null;
     activeLibraryCache = fallback;
@@ -713,31 +729,33 @@ async function reconcileMovedDocuments(
   const reconciled: Array<{ from: string; to: string; documentId: string }> = [];
   let recentChanged = false;
 
-  const session = await readSession();
-  const tabs: SessionTabState[] = [];
-  let sessionChanged = false;
-  for (const tab of session.tabs) {
-    const documentId = tab.documentId;
-    if (documentId === undefined || documentId === null) {
-      tabs.push(tab);
-      continue;
+  await enqueueSessionWrite(async () => {
+    const session = await readSession();
+    const tabs: SessionTabState[] = [];
+    let sessionChanged = false;
+    for (const tab of session.tabs) {
+      const documentId = tab.documentId;
+      if (documentId === undefined || documentId === null) {
+        tabs.push(tab);
+        continue;
+      }
+      if (await pathExists(documentJsonPath(tab.packagePath))) {
+        tabs.push(tab);
+        continue;
+      }
+      const next = byId.get(documentId);
+      if (next === undefined) {
+        tabs.push(tab);
+        continue;
+      }
+      sessionChanged = true;
+      reconciled.push({ from: tab.packagePath, to: next, documentId });
+      tabs.push({ ...tab, packagePath: next });
     }
-    if (await pathExists(documentJsonPath(tab.packagePath))) {
-      tabs.push(tab);
-      continue;
+    if (sessionChanged) {
+      await writeSessionFile({ ...session, tabs });
     }
-    const next = byId.get(documentId);
-    if (next === undefined) {
-      tabs.push(tab);
-      continue;
-    }
-    sessionChanged = true;
-    reconciled.push({ from: tab.packagePath, to: next, documentId });
-    tabs.push({ ...tab, packagePath: next });
-  }
-  if (sessionChanged) {
-    await writeSession({ ...session, tabs });
-  }
+  });
 
   try {
     const read = await readRecentDocuments(appSupportDir());
@@ -808,6 +826,8 @@ interface DraftSession {
   targetFolderPath: string | null;
   /** Real package path after materialization; null while still in memory. */
   materializedPath: string | null;
+  /** In-flight materialization promise to coalesce concurrent calls. */
+  materializing: Promise<{ ok: true; packagePath: string } | DraftMaterializeFailure> | null;
 }
 
 const draftSessions = new Map<string, DraftSession>();
@@ -943,6 +963,7 @@ export async function createDraftSession(
     libraryPath: directory,
     targetFolderPath,
     materializedPath: null,
+    materializing: null,
   };
   draftSessions.set(draftId, session);
   return {
@@ -972,12 +993,9 @@ type DraftMaterializeFailure = {
  * fails), `document.json` is written atomically, and the recent list is updated
  * by the core writer.
  */
-async function ensureDraftMaterialized(
+async function materializeDraftOnce(
   session: DraftSession,
 ): Promise<{ ok: true; packagePath: string } | DraftMaterializeFailure> {
-  if (session.materializedPath !== null) {
-    return { ok: true, packagePath: session.materializedPath };
-  }
   if (!(await pathIsDirectory(session.libraryPath))) {
     return {
       ok: false,
@@ -1026,7 +1044,24 @@ async function ensureDraftMaterialized(
   repository.adopt(created.store);
   session.materializedPath = created.packagePath;
   session.document = created.document;
+  invalidateLibraryScanFor(session.libraryPath);
   return { ok: true, packagePath: created.packagePath };
+}
+
+async function ensureDraftMaterialized(
+  session: DraftSession,
+): Promise<{ ok: true; packagePath: string } | DraftMaterializeFailure> {
+  if (session.materializedPath !== null) {
+    return { ok: true, packagePath: session.materializedPath };
+  }
+  if (session.materializing !== null) {
+    return session.materializing;
+  }
+  const run = materializeDraftOnce(session).finally(() => {
+    session.materializing = null;
+  });
+  session.materializing = run;
+  return run;
 }
 
 /** Materialize one draft on demand (explicit IPC); never remounts the editor. */
@@ -1274,8 +1309,8 @@ export async function scanLibrary(
   const active = await activeLibraryPath();
   const directory = root === undefined ? active : normalizeLibraryPath(root);
   const support = appSupportDir();
-  const libraries = await recentLibraryViews(active);
-  const warnings: string[] = [...libraryRuntimeWarnings];
+  const { views: libraries, warnings: libraryWarnings } = await recentLibraryViews(active);
+  const warnings: string[] = [...libraryWarnings];
 
   if (directory === null || directory.length === 0) {
     return {
@@ -2744,22 +2779,24 @@ export type TrashItem = (target: string) => Promise<void>;
  */
 async function removeSessionPathsUnder(prefix: string): Promise<void> {
   try {
-    const session = await readSession();
-    const resolved = path.resolve(prefix);
-    const library = session.activeLibrary ?? '';
-    const tabs = session.tabs.filter((tab) => !isPathInside(resolved, tab.packagePath));
-    const expanded = (session.expandedLibraryFolders ?? []).filter(
-      (relative) => !isPathInside(resolved, path.join(library, relative)),
-    );
-    const tabsChanged = tabs.length !== session.tabs.length;
-    const expandedChanged =
-      expanded.length !== (session.expandedLibraryFolders ?? []).length;
-    if (!tabsChanged && !expandedChanged) return;
-    const activeTab =
-      session.activeTab !== null && tabs.some((tab) => tab.packagePath === session.activeTab)
-        ? session.activeTab
-        : tabs[0]?.packagePath ?? null;
-    await writeSession({ ...session, tabs, activeTab, expandedLibraryFolders: expanded });
+    await enqueueSessionWrite(async () => {
+      const session = await readSession();
+      const resolved = path.resolve(prefix);
+      const library = session.activeLibrary ?? '';
+      const tabs = session.tabs.filter((tab) => !isPathInside(resolved, tab.packagePath));
+      const expanded = (session.expandedLibraryFolders ?? []).filter(
+        (relative) => !isPathInside(resolved, path.join(library, relative)),
+      );
+      const tabsChanged = tabs.length !== session.tabs.length;
+      const expandedChanged =
+        expanded.length !== (session.expandedLibraryFolders ?? []).length;
+      if (!tabsChanged && !expandedChanged) return;
+      const activeTab =
+        session.activeTab !== null && tabs.some((tab) => tab.packagePath === session.activeTab)
+          ? session.activeTab
+          : tabs[0]?.packagePath ?? null;
+      await writeSessionFile({ ...session, tabs, activeTab, expandedLibraryFolders: expanded });
+    });
   } catch {
     // Session cleanup is best effort; the renderer closes its tabs itself.
   }
@@ -3019,16 +3056,16 @@ async function sharedDocumentIdPaths(
   if (documentId === null) return [];
   const resolved = path.resolve(packagePath);
   const paths = new Set<string>();
-  const root = await libraryRootForPath(resolved);
-  if (root !== null) {
-    const scanned = await scanLibrary(root);
+  for (const root of await knownLibraryPaths()) {
+    if (!(await pathIsDirectory(root))) continue;
+    const scanned = await scanVaultCached(root);
     for (const document of scanned.documents) {
       if (
         document.status === 'ok' &&
         document.documentId === documentId &&
-        path.resolve(document.packagePath) !== resolved
+        path.resolve(document.path) !== resolved
       ) {
-        paths.add(document.packagePath);
+        paths.add(document.path);
       }
     }
   }
@@ -3048,42 +3085,44 @@ async function removeSessionDocument(
   sharedIdPaths: readonly string[] = [],
 ): Promise<void> {
   try {
-    const session = await readSession();
-    const resolved = path.resolve(packagePath);
-    const idShared =
-      documentId !== null &&
-      (sharedIdPaths.some((candidate) => path.resolve(candidate) !== resolved) ||
-        session.tabs.some(
-          (tab) =>
-            tab.documentId === documentId && path.resolve(tab.packagePath) !== resolved,
-        ));
-    const tabs = session.tabs.filter(
-      (tab) =>
-        path.resolve(tab.packagePath) !== resolved &&
-        !(
-          documentId !== null &&
-          !idShared &&
-          tab.documentId !== undefined &&
-          tab.documentId === documentId
-        ),
-    );
-    if (tabs.length === session.tabs.length) return;
-    if (
-      idShared &&
-      tabs.some(
-        (tab) => documentId !== null && tab.documentId === documentId,
-      )
-    ) {
-      console.warn(
-        `[noteforest] kept the session tab of a package sharing document id ${documentId}; it is not the one that was removed.`,
+    await enqueueSessionWrite(async () => {
+      const session = await readSession();
+      const resolved = path.resolve(packagePath);
+      const idShared =
+        documentId !== null &&
+        (sharedIdPaths.some((candidate) => path.resolve(candidate) !== resolved) ||
+          session.tabs.some(
+            (tab) =>
+              tab.documentId === documentId && path.resolve(tab.packagePath) !== resolved,
+          ));
+      const tabs = session.tabs.filter(
+        (tab) =>
+          path.resolve(tab.packagePath) !== resolved &&
+          !(
+            documentId !== null &&
+            !idShared &&
+            tab.documentId !== undefined &&
+            tab.documentId === documentId
+          ),
       );
-    }
-    const activeTab =
-      session.activeTab !== null &&
-      tabs.some((tab) => tab.packagePath === session.activeTab)
-        ? session.activeTab
-        : tabs[0]?.packagePath ?? null;
-    await writeSession({ ...session, tabs, activeTab });
+      if (tabs.length === session.tabs.length) return;
+      if (
+        idShared &&
+        tabs.some(
+          (tab) => documentId !== null && tab.documentId === documentId,
+        )
+      ) {
+        console.warn(
+          `[noteforest] kept the session tab of a package sharing document id ${documentId}; it is not the one that was removed.`,
+        );
+      }
+      const activeTab =
+        session.activeTab !== null &&
+        tabs.some((tab) => tab.packagePath === session.activeTab)
+          ? session.activeTab
+          : tabs[0]?.packagePath ?? null;
+      await writeSessionFile({ ...session, tabs, activeTab });
+    });
   } catch {
     // Session cleanup is best effort; the renderer closes the tab itself.
   }
@@ -3322,26 +3361,37 @@ async function followMovedPaths(
     path.relative(root, absolute).split(path.sep).join('/');
 
   try {
-    const session = await readSession();
-    let changed = false;
-    const tabs: SessionTabState[] = session.tabs.map((tab) => {
-      if (!isPathInside(fromResolved, tab.packagePath)) return tab;
-      changed = true;
-      return { ...tab, packagePath: remap(tab.packagePath) };
+    await enqueueSessionWrite(async () => {
+      const session = await readSession();
+      let changed = false;
+      const tabs: SessionTabState[] = session.tabs.map((tab) => {
+        if (!isPathInside(fromResolved, tab.packagePath)) return tab;
+        changed = true;
+        return { ...tab, packagePath: remap(tab.packagePath) };
+      });
+      const activeTab =
+        session.activeTab !== null && isPathInside(fromResolved, session.activeTab)
+          ? remap(session.activeTab)
+          : session.activeTab;
+      let expandedChanged = false;
+      const expanded = (session.expandedLibraryFolders ?? []).map((relative) => {
+        const absolute = path.join(root, relative);
+        if (!isPathInside(fromResolved, absolute)) return relative;
+        const nextRelative = toRelative(remap(absolute));
+        if (nextRelative !== relative) expandedChanged = true;
+        return nextRelative;
+      });
+      if (changed || activeTab !== session.activeTab || expandedChanged) {
+        await writeSessionFile({
+          ...session,
+          tabs,
+          activeTab,
+          ...(session.expandedLibraryFolders === undefined
+            ? {}
+            : { expandedLibraryFolders: expanded }),
+        });
+      }
     });
-    const activeTab =
-      session.activeTab !== null && isPathInside(fromResolved, session.activeTab)
-        ? remap(session.activeTab)
-        : session.activeTab;
-    const expanded = (session.expandedLibraryFolders ?? []).map((relative) => {
-      const absolute = path.join(root, relative);
-      return isPathInside(fromResolved, absolute) ? toRelative(remap(absolute)) : relative;
-    });
-    if (changed || activeTab !== session.activeTab) {
-      await writeSession({ ...session, tabs, activeTab, expandedLibraryFolders: expanded });
-    } else if (session.expandedLibraryFolders !== undefined) {
-      await writeSession({ ...session, expandedLibraryFolders: expanded });
-    }
   } catch {
     // Session follow-up is best effort; the renderer remaps its own tabs.
   }
@@ -3444,6 +3494,44 @@ export async function createVaultFolder(
   return { ok: true, library: await scanLibraryAfterChange(root), moves: [] };
 }
 
+async function prepareVaultMutation(
+  sourcePath: string,
+  kind: 'folder' | 'note' | 'markdown',
+  title: string,
+  actionLabel: 'moving' | 'renaming',
+): Promise<VaultActionResult | null> {
+  const affected = await vaultNotesUnder(sourcePath, kind, title);
+  for (const note of affected) {
+    const store = repository.get(note.path);
+    if (store !== null && store.hasUnsavedChanges) {
+      return vaultFailure(
+        'unsaved',
+        `“${note.title}” has unsaved changes. Save it before ${actionLabel}.`,
+      );
+    }
+  }
+  for (const note of affected) {
+    const { live } = await noteLiveLock(note.path);
+    if (live) {
+      return vaultFailure(
+        'locked',
+        'Another NoteForest session is writing one of these notes. Close the other window and try again; the live lock is never broken.',
+      );
+    }
+  }
+
+  // Release this process's stores before the mutation. A stale lock inside the
+  // package is broken here only because the move/rename itself is explicit.
+  for (const note of affected) {
+    if (repository.get(note.path) === null) continue;
+    await repository.close(note.path, { save: false });
+    await breakStaleLock(note.path, { appSupportDir: appSupportDir() }).catch(
+      () => undefined,
+    );
+  }
+  return null;
+}
+
 export async function renameVaultFolder(
   folderPath: string,
   name: string,
@@ -3482,6 +3570,8 @@ export async function renameVaultFolder(
   if (!caseOnly && (await pathExists(target))) {
     return vaultFailure('exists', `“${checked.name}” already exists in that folder.`);
   }
+  const blocked = await prepareVaultMutation(resolved, 'folder', description.title, 'renaming');
+  if (blocked !== null) return blocked;
   try {
     await fs.rename(resolved, target);
   } catch (error) {
@@ -3554,35 +3644,8 @@ export async function moveVaultEntry(
     );
   }
 
-  const affected = await vaultNotesUnder(source, description.kind, description.title);
-  for (const note of affected) {
-    const store = repository.get(note.path);
-    if (store !== null && store.hasUnsavedChanges) {
-      return vaultFailure(
-        'unsaved',
-        `“${note.title}” has unsaved changes. Save it before moving.`,
-      );
-    }
-  }
-  for (const note of affected) {
-    const { live } = await noteLiveLock(note.path);
-    if (live) {
-      return vaultFailure(
-        'locked',
-        'Another NoteForest session is writing one of these notes. Close the other window and try again; the live lock is never broken.',
-      );
-    }
-  }
-
-  // Release this process's stores before the move. A stale lock inside the
-  // package is broken here only because the move itself is explicit.
-  for (const note of affected) {
-    if (repository.get(note.path) === null) continue;
-    await repository.close(note.path, { save: false });
-    await breakStaleLock(note.path, { appSupportDir: appSupportDir() }).catch(
-      () => undefined,
-    );
-  }
+  const blocked = await prepareVaultMutation(source, description.kind, description.title, 'moving');
+  if (blocked !== null) return blocked;
 
   try {
     await fs.rename(source, destination);
@@ -3966,13 +4029,39 @@ export async function readSessionWithOverrides(): Promise<SessionRead> {
   }
 }
 
+let sessionWriteQueue: Promise<void> = Promise.resolve();
+
+function enqueueSessionWrite<T>(task: () => Promise<T>): Promise<T> {
+  const result = sessionWriteQueue.then(task, task);
+  sessionWriteQueue = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  return result;
+}
+
+async function writeSessionFile(state: SessionState): Promise<void> {
+  await fs.mkdir(appSupportDir(), { recursive: true });
+  await writeFileAtomic(sessionPath(), `${JSON.stringify(state, null, 2)}\n`);
+}
+
 export async function readSession(): Promise<SessionState> {
   return (await readSessionWithOverrides()).session;
 }
 
 export async function writeSession(state: SessionState): Promise<void> {
-  await fs.mkdir(appSupportDir(), { recursive: true });
-  await writeFileAtomic(sessionPath(), `${JSON.stringify(state, null, 2)}\n`);
+  return enqueueSessionWrite(() => writeSessionFile(state));
+}
+
+export async function saveRendererSession(state: SessionState): Promise<void> {
+  return enqueueSessionWrite(async () => {
+    const existing = await readSession();
+    const next: SessionState =
+      state.activeLibrary === undefined && existing.activeLibrary !== undefined
+        ? { ...state, activeLibrary: existing.activeLibrary }
+        : state;
+    await writeSessionFile(next);
+  });
 }
 
 export async function bootstrap(): Promise<{
@@ -4005,6 +4094,7 @@ export async function bootstrap(): Promise<{
     // A `.md` tab is a guest file, re-read from its own path. It never goes
     // through the package store, lock, schema validation, or recent manifest.
     if (isMarkdownPath(tab.packagePath)) {
+      await authorizeMarkdownPath(tab.packagePath);
       const read = await readMarkdownFile(tab.packagePath);
       if (read.ok) {
         markdownFiles.push(read.file);

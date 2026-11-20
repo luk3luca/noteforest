@@ -227,11 +227,7 @@ export function documentSettingsRemoval(
     ((identity.sharedIdPaths ?? []).some(
       (candidate) => normalizePackagePath(candidate) !== targetPath,
     ) ||
-      entries.some(
-        (entry) =>
-          entry.documentId === id &&
-          normalizePackagePath(entry.packagePath) !== targetPath,
-      ));
+      entries.filter((entry) => entry.documentId === id).length > 1);
   const kept: DocumentSettingsEntry[] = [];
   const removed: DocumentSettingsEntry[] = [];
   const keptAmbiguous: DocumentSettingsEntry[] = [];

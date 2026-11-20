@@ -49,6 +49,54 @@ interface RegisteredMarkdownFile {
 const markdownFiles = new Map<string, RegisteredMarkdownFile>();
 /** Root id -> canonical folder, for the protocol handler. */
 const markdownRoots = new Map<string, string>();
+/** Canonical guest Markdown paths authorized via open dialog or session restore. */
+const authorizedMarkdownPaths = new Set<string>();
+
+async function canonicalMarkdownPath(target: string): Promise<string> {
+  const resolved = path.resolve(target);
+  try {
+    return await fs.realpath(resolved);
+  } catch {
+    const parent = path.dirname(resolved);
+    if (parent === resolved) return resolved;
+    return path.join(await canonicalMarkdownPath(parent), path.basename(resolved));
+  }
+}
+
+/**
+ * Authorize one guest Markdown path for subsequent read/save/reveal IPC calls.
+ * Called by `markdown:open` (native dialog) and `bootstrap()` session restore.
+ */
+export async function authorizeMarkdownPath(filePath: string): Promise<void> {
+  if (!path.isAbsolute(filePath) || !isMarkdownFileName(filePath)) return;
+  authorizedMarkdownPaths.add(await canonicalMarkdownPath(filePath));
+}
+
+/**
+ * True when `filePath` is an authorized non-symlink Markdown path (explicitly
+ * authorized via open/bootstrap or inside a known library).
+ */
+export async function isAuthorizedMarkdownPath(
+  filePath: string,
+  isInsideKnownLibrary: (candidate: string) => Promise<boolean>,
+): Promise<boolean> {
+  if (!path.isAbsolute(filePath) || !isMarkdownFileName(filePath)) return false;
+  try {
+    const linkStats = await fs.lstat(filePath);
+    if (linkStats.isSymbolicLink()) return false;
+  } catch (error) {
+    if (errorCode(error) !== 'ENOENT') return false;
+  }
+  const canonical = await canonicalMarkdownPath(filePath);
+  if (!isMarkdownFileName(canonical)) return false;
+  if (authorizedMarkdownPaths.has(canonical)) return true;
+  return isInsideKnownLibrary(canonical);
+}
+
+/** Test-only: clear authorized guest Markdown paths between unit tests. */
+export function resetAuthorizedMarkdownPathsForTest(): void {
+  authorizedMarkdownPaths.clear();
+}
 
 function rootIdFor(root: string): string {
   return createHash('sha256').update(root).digest('hex').slice(0, 16);
@@ -116,11 +164,23 @@ export async function readMarkdownFile(inputPath: string): Promise<MarkdownOpenR
   if (!isMarkdownFileName(inputPath)) {
     return failure('Choose a Markdown file (.md).');
   }
+  let linkStats;
+  try {
+    linkStats = await fs.lstat(inputPath);
+  } catch (error) {
+    return failure('Couldn’t open the file.', messageOf(error));
+  }
+  if (linkStats.isSymbolicLink()) {
+    return failure('Symlinked Markdown files are not supported.');
+  }
   let realPath: string;
   try {
     realPath = await fs.realpath(inputPath);
   } catch (error) {
     return failure('Couldn’t open the file.', messageOf(error));
+  }
+  if (!isMarkdownFileName(realPath)) {
+    return failure('Choose a Markdown file (.md).');
   }
   let stats;
   try {
@@ -290,6 +350,17 @@ export async function saveMarkdownFile(
   if (!isMarkdownFileName(input.path)) {
     return saveFailure('unknown', 'Choose a Markdown file (.md).');
   }
+  let linkStats;
+  try {
+    linkStats = await fs.lstat(input.path);
+  } catch (error) {
+    return errorCode(error) === 'ENOENT'
+      ? saveFailure('missing', 'This file is no longer on disk. Nothing was written.')
+      : mapWriteError(error);
+  }
+  if (linkStats.isSymbolicLink()) {
+    return saveFailure('unknown', 'Symlinked Markdown files are not supported.');
+  }
   let realPath: string;
   try {
     realPath = await fs.realpath(input.path);
@@ -297,6 +368,9 @@ export async function saveMarkdownFile(
     return errorCode(error) === 'ENOENT'
       ? saveFailure('missing', 'This file is no longer on disk. Nothing was written.')
       : mapWriteError(error);
+  }
+  if (!isMarkdownFileName(realPath)) {
+    return saveFailure('unknown', 'Choose a Markdown file (.md).');
   }
   let stats;
   try {

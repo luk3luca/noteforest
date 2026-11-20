@@ -268,6 +268,25 @@ describe('the derived native menu', () => {
       'Command palette…',
       'Toggle sidebar',
       '─',
+      'Fit width',
+      'Fit page',
+      'Focus branch',
+      'Reset zoom',
+      'Zoom in',
+      'Zoom out',
+      '─',
+      'togglefullscreen',
+    ]);
+    const devTemplate = buildMenuTemplate({
+      isMac: true,
+      isDev: true,
+      send: () => undefined,
+      getWindow: () => null,
+    });
+    expect(sequence(submenu(devTemplate, 'View'))).toEqual([
+      'Command palette…',
+      'Toggle sidebar',
+      '─',
       'reload',
       'forceReload',
       'toggleDevTools',

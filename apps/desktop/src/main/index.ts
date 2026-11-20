@@ -7,8 +7,8 @@ import {
   session,
   shell,
 } from 'electron';
-import { basename, isAbsolute, join, resolve } from 'node:path';
-import { stat } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
+import { realpath, stat } from 'node:fs/promises';
 import type {
   BootstrapResult,
   CreateLibraryInput,
@@ -44,6 +44,8 @@ import {
   importImageBytes,
   importImageFile,
   isInsideKnownLibrary,
+  isKnownLibraryDirectory,
+  isKnownLibraryRoot,
   libraryRootForPath,
   listBackups,
   locateLibraryRoot,
@@ -66,6 +68,7 @@ import {
   saveDocument,
   saveDocumentCopy,
   saveDocumentSettings,
+  saveRendererSession,
   scanLibrary,
   seedDocument,
   switchLibraryRoot,
@@ -84,7 +87,13 @@ import {
   installMarkdownProtocol,
   registerMarkdownScheme,
 } from './markdown-protocol.js';
-import { readMarkdownFile, resolveMarkdownImage, saveMarkdownFile } from './markdown-file.js';
+import {
+  authorizeMarkdownPath,
+  isAuthorizedMarkdownPath,
+  readMarkdownFile,
+  resolveMarkdownImage,
+  saveMarkdownFile,
+} from './markdown-file.js';
 import { isMarkdownFileName } from '../shared/markdown.js';
 import { createExportService, installExportIpc } from './export-service.js';
 import type { PrintPageTarget } from './export-window.js';
@@ -113,10 +122,44 @@ function printPageTarget(): PrintPageTarget {
   return { kind: 'file', path: join(__dirname, '../renderer/print.html') };
 }
 
+const authorizedExportDirs = new Set<string>();
+
+async function canonicalPath(target: string): Promise<string> {
+  const resolved = resolve(target);
+  try {
+    return await realpath(resolved);
+  } catch {
+    const parent = dirname(resolved);
+    if (parent === resolved) return resolved;
+    return join(await canonicalPath(parent), basename(resolved));
+  }
+}
+
+async function authorizeExportDir(directory: string): Promise<void> {
+  if (!isAbsolute(directory)) return;
+  authorizedExportDirs.add(await canonicalPath(directory));
+}
+
+async function isAuthorizedExportDir(directory: string): Promise<boolean> {
+  if (isE2E) return true;
+  if (!isAbsolute(directory)) return false;
+  const canonical = await canonicalPath(directory);
+  if (authorizedExportDirs.has(canonical)) return true;
+  let configuredFolder: string | null = null;
+  try {
+    configuredFolder = (await readSettings()).export.folder;
+  } catch {
+    configuredFolder = null;
+  }
+  const defaultFolder = resolveExportDefaultFolder(configuredFolder, app.getPath('documents'));
+  return canonical === (await canonicalPath(defaultFolder));
+}
+
 /** PDF export job + hidden print window; registered with the app IPC surface. */
 const exportService = createExportService({
   getWindow: () => mainWindow,
   printPageTarget,
+  isAuthorizedOutputDir: isAuthorizedExportDir,
 });
 
 if (isE2E) app.commandLine.appendSwitch('force-device-scale-factor', '1');
@@ -153,8 +196,8 @@ function harden(contents: Electron.WebContents): void {
   contents.on('will-navigate', (event, url) => {
     if (url !== contents.getURL()) event.preventDefault();
   });
-  contents.session.setPermissionRequestHandler((_webContents, _permission, callback) => {
-    callback(false);
+  contents.on('will-redirect', (event, url) => {
+    if (url !== contents.getURL()) event.preventDefault();
   });
 }
 
@@ -252,6 +295,7 @@ async function showFlushFailure(win: BrowserWindow, result: FlushResult): Promis
 async function attemptClose(win: BrowserWindow): Promise<void> {
   if (allowClose || closeInProgress || win.isDestroyed()) return;
   closeInProgress = true;
+  let completedQuit = false;
   try {
     let result = await requestRendererFlush(win);
     while (flushDecision(result, !win.isDestroyed()) === 'block') {
@@ -320,12 +364,14 @@ async function attemptClose(win: BrowserWindow): Promise<void> {
     await discardAllDraftSessions();
     allowClose = true;
     if (quitting) {
+      completedQuit = true;
       app.quit();
     } else {
       win.close();
     }
   } finally {
     closeInProgress = false;
+    if (!completedQuit) quitting = false;
   }
 }
 
@@ -337,6 +383,7 @@ function createMainWindow(): void {
   // `closed` instead would re-arm the M2 quit bug: after the last window is
   // gone, `before-quit` would cancel every quit with no window left to ask.
   allowClose = false;
+  quitting = false;
   mainWindow = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -349,7 +396,6 @@ function createMainWindow(): void {
     trafficLightPosition: { x: 16, y: 9 },
     webPreferences: webPreferences(),
   });
-  harden(mainWindow.webContents);
   attachTextContextMenu(mainWindow);
   mainWindow.once('ready-to-show', () => {
     if (!isE2EHidden) mainWindow?.show();
@@ -434,9 +480,16 @@ function registerIpc(): void {
   // The renderer asks for a scan only on an explicit action (bootstrap is
   // separate, Refresh goes through `library:refresh`), so it never sees a
   // cached title or tree from before its own mutation.
-  ipcMain.handle('library:scan', (_event, root?: string) =>
-    scanLibrary(root, { force: true }),
-  );
+  ipcMain.handle('library:scan', async (_event, root?: unknown) => {
+    if (root === undefined) return scanLibrary(undefined, { force: true });
+    if (typeof root !== 'string' || root.length === 0) {
+      throw new Error('No library root was provided.');
+    }
+    if (!(await isKnownLibraryRoot(root))) {
+      throw new Error('Library root is outside the known NoteForest libraries.');
+    }
+    return scanLibrary(root, { force: true });
+  });
 
   ipcMain.handle('library:open', async () => {
     const folder = await chooseLibraryDirectory('Open folder as library', 'Open Library');
@@ -653,17 +706,21 @@ function registerIpc(): void {
     if (choice.canceled || filePath === undefined) {
       return { ok: false as const, canceled: true, message: 'No Markdown file was chosen.' };
     }
+    await authorizeMarkdownPath(filePath);
     return readMarkdownFile(filePath);
   });
 
-  ipcMain.handle('markdown:read', (_event, filePath: unknown) => {
+  ipcMain.handle('markdown:read', async (_event, filePath: unknown) => {
     if (typeof filePath !== 'string' || filePath.length === 0) {
       return { ok: false as const, message: 'No Markdown path was provided.' };
+    }
+    if (!(await isAuthorizedMarkdownPath(filePath, isInsideKnownLibrary))) {
+      return { ok: false as const, message: 'That Markdown file is not open or inside a known library.' };
     }
     return readMarkdownFile(filePath);
   });
 
-  ipcMain.handle('markdown:save', (_event, input: unknown) => {
+  ipcMain.handle('markdown:save', async (_event, input: unknown) => {
     if (typeof input !== 'object' || input === null) {
       return { ok: false as const, code: 'unknown' as const, message: 'No Markdown save was provided.' };
     }
@@ -675,6 +732,13 @@ function registerIpc(): void {
     };
     if (typeof candidate.path !== 'string' || candidate.path.length === 0) {
       return { ok: false as const, code: 'unknown' as const, message: 'No Markdown path was provided.' };
+    }
+    if (!(await isAuthorizedMarkdownPath(candidate.path, isInsideKnownLibrary))) {
+      return {
+        ok: false as const,
+        code: 'unknown' as const,
+        message: 'That Markdown file is not open or inside a known library.',
+      };
     }
     if (typeof candidate.markdown !== 'string') {
       return { ok: false as const, code: 'unknown' as const, message: 'No Markdown content was provided.' };
@@ -713,12 +777,15 @@ function registerIpc(): void {
     return resolveMarkdownImage(filePath, source);
   });
 
-  ipcMain.handle('markdown:reveal', (_event, filePath: unknown): RevealResult => {
+  ipcMain.handle('markdown:reveal', async (_event, filePath: unknown): Promise<RevealResult> => {
     if (typeof filePath !== 'string' || filePath.length === 0 || !isAbsolute(filePath)) {
       return { ok: false, message: 'No Markdown path was provided.' };
     }
     if (!isMarkdownFileName(filePath)) {
       return { ok: false, message: 'That is not a Markdown file.' };
+    }
+    if (!(await isAuthorizedMarkdownPath(filePath, isInsideKnownLibrary))) {
+      return { ok: false, message: 'That Markdown file is not open or inside a known library.' };
     }
     shell.showItemInFolder(filePath);
     return { ok: true };
@@ -851,12 +918,18 @@ function registerIpc(): void {
   });
 
   ipcMain.handle('library:reveal', async (_event, libraryPath?: unknown): Promise<RevealResult> => {
-    const target =
-      typeof libraryPath === 'string' && libraryPath.length > 0
-        ? libraryPath
-        : await activeLibraryPath();
+    if (libraryPath !== undefined && (typeof libraryPath !== 'string' || libraryPath.length === 0)) {
+      return { ok: false, message: 'No library path was provided.' };
+    }
+    const target = libraryPath !== undefined ? libraryPath : await activeLibraryPath();
     if (target === null || target.length === 0) {
       return { ok: false, message: 'No library is open.' };
+    }
+    if (!(await isKnownLibraryDirectory(target))) {
+      return {
+        ok: false,
+        message: 'Library is outside the known NoteForest libraries or is not a directory.',
+      };
     }
     const message = await shell.openPath(target);
     return message.length === 0 ? { ok: true } : { ok: false, message };
@@ -867,7 +940,7 @@ function registerIpc(): void {
   });
 
   ipcMain.handle('session:save', async (_event, state: SessionState) => {
-    await writeSession(state);
+    await saveRendererSession(state);
   });
 
   ipcMain.handle('settings:save', async (_event, settings: unknown) =>
@@ -917,9 +990,7 @@ function registerIpc(): void {
     mainWindow.setDocumentEdited(Boolean(state.dirty));
     const safeTitle = state.title.trim().length > 0 ? state.title : 'NoteForest';
     mainWindow.setTitle(`${safeTitle} — NoteForest`);
-    if (state.representedPath !== null) {
-      mainWindow.setRepresentedFilename(state.representedPath);
-    }
+    mainWindow.setRepresentedFilename(state.representedPath ?? '');
   });
 
   ipcMain.handle(
@@ -1025,7 +1096,9 @@ function registerIpc(): void {
     } catch {
       folder = null;
     }
-    return { folder: resolveExportDefaultFolder(folder, app.getPath('documents')) };
+    const resolvedFolder = resolveExportDefaultFolder(folder, app.getPath('documents'));
+    await authorizeExportDir(resolvedFolder);
+    return { folder: resolvedFolder };
   });
 
   ipcMain.handle('export:choose-folder', async (_event, input: unknown) => {
@@ -1048,6 +1121,7 @@ function registerIpc(): void {
     if (choice.canceled || folderPath === undefined || folderPath.trim().length === 0) {
       return { canceled: true as const };
     }
+    await authorizeExportDir(folderPath);
     return { canceled: false as const, folderPath };
   });
 
@@ -1074,6 +1148,9 @@ function registerIpc(): void {
       !/\.pdf$/i.test(outputPath)
     ) {
       return { ok: false, message: 'No PDF path was provided.' };
+    }
+    if (!(await exportService.isCompletedExport(outputPath))) {
+      return { ok: false, message: 'That PDF was not exported in this session.' };
     }
     const message = await shell.openPath(outputPath);
     return message.length === 0 ? { ok: true } : { ok: false, message };

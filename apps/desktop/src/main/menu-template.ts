@@ -25,6 +25,7 @@ export type MenuSender = (command: MenuCommand) => void;
 
 export interface MenuTemplateOptions {
   isMac: boolean;
+  isDev?: boolean;
   send: MenuSender;
   getWindow: () => { close(): void } | null;
 }
@@ -39,6 +40,7 @@ interface MenuSlot {
   order: number;
   separator?: true;
   roles?: readonly MenuRole[];
+  devOnly?: true;
 }
 
 /**
@@ -75,8 +77,8 @@ const SECTION_SLOTS: Readonly<Record<MenuSection, readonly MenuSlot[]>> = {
   view: [
     // Command palette…, Toggle sidebar (10–20).
     { order: 30, separator: true },
-    { order: 35, roles: ['reload', 'forceReload', 'toggleDevTools'] },
-    { order: 38, separator: true },
+    { order: 35, roles: ['reload', 'forceReload', 'toggleDevTools'], devOnly: true },
+    { order: 38, separator: true, devOnly: true },
     // Fit width … Zoom out (40–90).
     { order: 95, separator: true },
     { order: 100, roles: ['togglefullscreen'] },
@@ -125,9 +127,11 @@ function sectionItems(
   section: MenuSection,
   send: MenuSender,
   getWindow: MenuTemplateOptions['getWindow'],
+  isDev: boolean,
 ): MenuItemConstructorOptions[] {
   const ordered: OrderedItem[] = [];
   for (const slot of SECTION_SLOTS[section]) {
+    if (slot.devOnly === true && !isDev) continue;
     if (slot.separator === true) {
       ordered.push({ order: slot.order, item: { type: 'separator' } });
     }
@@ -144,16 +148,16 @@ function sectionItems(
 }
 
 export function buildMenuTemplate(options: MenuTemplateOptions): MenuItemConstructorOptions[] {
-  const { isMac, send, getWindow } = options;
+  const { isMac, isDev = false, send, getWindow } = options;
   const template: MenuItemConstructorOptions[] = [];
 
   if (isMac) {
-    template.push({ label: 'NoteForest', submenu: sectionItems('app', send, getWindow) });
+    template.push({ label: 'NoteForest', submenu: sectionItems('app', send, getWindow, isDev) });
   }
 
-  template.push({ label: 'File', submenu: sectionItems('file', send, getWindow) });
-  template.push({ label: 'Edit', submenu: sectionItems('edit', send, getWindow) });
-  template.push({ label: 'View', submenu: sectionItems('view', send, getWindow) });
+  template.push({ label: 'File', submenu: sectionItems('file', send, getWindow, isDev) });
+  template.push({ label: 'Edit', submenu: sectionItems('edit', send, getWindow, isDev) });
+  template.push({ label: 'View', submenu: sectionItems('view', send, getWindow, isDev) });
 
   template.push({
     label: 'Window',
@@ -164,7 +168,7 @@ export function buildMenuTemplate(options: MenuTemplateOptions): MenuItemConstru
     ],
   });
 
-  template.push({ role: 'help', submenu: sectionItems('help', send, getWindow) });
+  template.push({ role: 'help', submenu: sectionItems('help', send, getWindow, isDev) });
 
   return template;
 }

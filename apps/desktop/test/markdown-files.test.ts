@@ -3,9 +3,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  authorizeMarkdownPath,
+  isAuthorizedMarkdownPath,
   readMarkdownFile,
+  resetAuthorizedMarkdownPathsForTest,
   resolveMarkdownAsset,
   resolveMarkdownImage,
+  saveMarkdownFile,
 } from '../src/main/markdown-file';
 import {
   markdownAssetUrl,
@@ -79,14 +83,47 @@ describe('Markdown file read', () => {
     expect(result.file.markdown).toContain('# Notes');
   });
 
-  it('refuses a non-Markdown path and a missing file', async () => {
+  it('refuses a non-Markdown path, a missing file, and a symlinked .md file (C-02)', async () => {
     const root = await mkdtemp(join(tmpdir(), 'noteforest-markdown-'));
     roots.push(root);
     const textPath = join(root, 'notes.txt');
     await writeFile(textPath, 'nope');
+    const mdLink = join(root, 'linked.md');
+    await symlink(textPath, mdLink);
     expect((await readMarkdownFile(textPath)).ok).toBe(false);
+    expect((await readMarkdownFile(mdLink)).ok).toBe(false);
+    expect(
+      (
+        await saveMarkdownFile({
+          path: mdLink,
+          markdown: '# hacked\n',
+          base: null,
+          overwriteExternal: true,
+        })
+      ).ok,
+    ).toBe(false);
     expect((await readMarkdownFile(join(root, 'missing.md'))).ok).toBe(false);
     expect((await readMarkdownFile('relative.md')).ok).toBe(false);
+  });
+
+  it('enforces the guest Markdown path allowlist and rejects symlinks (C-02)', async () => {
+    resetAuthorizedMarkdownPathsForTest();
+    const { root, file } = await fixture();
+    const libraryRoot = join(root, 'lib');
+    await mkdir(libraryRoot, { recursive: true });
+    const inLib = join(libraryRoot, 'inside.md');
+    await writeFile(inLib, '# Inside\n');
+    const linkInLib = join(libraryRoot, 'escape.md');
+    await symlink(file, linkInLib);
+
+    const isInside = async (candidate: string) => candidate.startsWith(`${libraryRoot}/`);
+    expect(await isAuthorizedMarkdownPath(file, isInside)).toBe(false);
+    expect(await isAuthorizedMarkdownPath(inLib, isInside)).toBe(true);
+    expect(await isAuthorizedMarkdownPath(linkInLib, isInside)).toBe(false);
+
+    await authorizeMarkdownPath(file);
+    expect(await isAuthorizedMarkdownPath(file, isInside)).toBe(true);
+    resetAuthorizedMarkdownPathsForTest();
   });
 });
 

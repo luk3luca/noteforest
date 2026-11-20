@@ -12,6 +12,7 @@
  * a stale/malicious IPC message cannot be printed as this export.
  */
 
+import { dirname, isAbsolute } from 'node:path';
 import { ipcMain, type BrowserWindow } from 'electron';
 import { inspectPdf } from '@noteforest/pdf/node';
 import { isAnchorResolutionView } from '../shared/export.js';
@@ -42,6 +43,8 @@ export interface ExportService {
   handleSnapshotReply(jobId: unknown, reply: unknown, senderId: number): void;
   /** True when the sender is the app window (never the hidden print window). */
   acceptsSender(senderId: number): boolean;
+  isAuthorizedOutputDir(directory: string): Promise<boolean>;
+  isCompletedExport(outputPath: string): Promise<boolean>;
   dispose(): void;
 }
 
@@ -70,6 +73,8 @@ export interface ExportServiceOptions {
   printPageTarget: () => PrintPageTarget;
   /** Snapshot reply bound in tests; defaults to 20 s. */
   snapshotTimeoutMs?: number;
+  /** Optional output-folder allowlist check enforced on `export:pdf` IPC. */
+  isAuthorizedOutputDir?: (directory: string) => Promise<boolean>;
 }
 
 export function createExportService(options: ExportServiceOptions): ExportService {
@@ -197,6 +202,12 @@ export function createExportService(options: ExportServiceOptions): ExportServic
       const window = options.getWindow();
       return window !== null && !window.isDestroyed() && window.webContents.id === senderId;
     },
+    async isAuthorizedOutputDir(directory: string): Promise<boolean> {
+      return options.isAuthorizedOutputDir ? options.isAuthorizedOutputDir(directory) : true;
+    },
+    isCompletedExport(outputPath: string): Promise<boolean> {
+      return manager.hasCompletedOutput(outputPath);
+    },
     dispose() {
       for (const jobId of [...pending.keys()]) {
         failPending(jobId, new ExportJobError('cancelled', 'Export cancelled.'));
@@ -208,9 +219,19 @@ export function createExportService(options: ExportServiceOptions): ExportServic
 
 /** Register the export IPC surface on the main process. */
 export function installExportIpc(service: ExportService): void {
-  ipcMain.handle('export:pdf', (event, input: unknown) => {
+  ipcMain.handle('export:pdf', async (event, input: unknown) => {
     if (!service.acceptsSender(event.sender.id)) {
       return { ok: false, code: 'invalid-input', message: 'Unexpected export sender.' };
+    }
+    if (isRecord(input) && typeof input['outputPath'] === 'string' && isAbsolute(input['outputPath'])) {
+      const allowed = await service.isAuthorizedOutputDir(dirname(input['outputPath']));
+      if (!allowed) {
+        return {
+          ok: false,
+          code: 'invalid-input',
+          message: 'The output folder is not authorized for PDF export.',
+        };
+      }
     }
     return service.exportPdf(input);
   });

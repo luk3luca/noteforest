@@ -49,9 +49,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function timestampForBackup(now: Date): string {
-  return now.toISOString().replace(/[:.]/g, '-');
-}
+import { preserveCorruptFile } from './document-settings.js';
 
 function normalizeEntries(raw: unknown): LibraryRootEntry[] {
   if (!Array.isArray(raw)) return [];
@@ -149,13 +147,7 @@ export async function readLibraryRoots(appSupportDir: string): Promise<LibraryRo
 }
 
 async function preserveCorruptLibraries(file: string): Promise<string | null> {
-  const backup = `${file}.corrupt-${timestampForBackup(new Date())}`;
-  try {
-    await fs.copyFile(file, backup);
-    return backup;
-  } catch {
-    return null;
-  }
+  return preserveCorruptFile(file);
 }
 
 export async function writeLibraryRoots(

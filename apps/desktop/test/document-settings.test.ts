@@ -18,6 +18,7 @@ import {
   listDocumentSettingsBackups,
   migrateLegacySessionOverrides,
   parseDocumentSettingsBackup,
+  preserveCorruptFile,
   readDocumentSettingsFile,
   removeDocumentSettingsEntries,
   resetDocumentSettings,
@@ -232,24 +233,24 @@ describe('document settings cleanup identity (F3)', () => {
     expect(plan.keptAmbiguous).toEqual([copy]);
   });
 
-  it('keeps a same-id entry at another path even when no shared path is known', () => {
-    // A closed copy in another library is in neither the trashed package's
-    // library scan nor the session, so the durable entry itself is the only
-    // evidence of the shared id (R1). Removing it by id would lose the copy's
-    // override; it is kept and reported instead. The orphan entry is harmless:
-    // `adoptDocumentSettingsEntry` re-keys it on the next open.
-    const stale = {
+  it('keeps same-id entries at other paths when multiple entries share the id (H-11)', () => {
+    const first = {
       documentId: 'doc-id',
-      packagePath: '/library/old-name',
+      packagePath: '/library/copy-a',
       page: { setup: { size: 'A5' } },
     };
-    const plan = documentSettingsRemoval([stale], {
+    const second = {
+      documentId: 'doc-id',
+      packagePath: '/library/copy-b',
+      page: { setup: { size: 'Letter' } },
+    };
+    const plan = documentSettingsRemoval([first, second], {
       documentId: 'doc-id',
       packagePath: '/library/new-name',
     });
     expect(plan.removed).toEqual([]);
-    expect(plan.entries).toEqual([stale]);
-    expect(plan.keptAmbiguous).toEqual([stale]);
+    expect(plan.entries).toEqual([first, second]);
+    expect(plan.keptAmbiguous).toEqual([first, second]);
   });
 });
 
@@ -553,5 +554,40 @@ describe('document settings recovery (S3-13)', () => {
     expect(reset.backupPath).toBeUndefined();
     expect(reset.backup).toBeNull();
     expect(await mapEntries()).toEqual([]);
+  });
+
+  it('removes a single moved-note entry by documentId when id is not shared (H-11)', () => {
+    const plan = documentSettingsRemoval(
+      [
+        {
+          documentId: 'doc-moved',
+          packagePath: '/lib/old-location.nf',
+          page: { theme: { density: 0.85 } },
+        },
+        {
+          documentId: 'doc-other',
+          packagePath: '/lib/other.nf',
+          page: { theme: { density: 0.9 } },
+        },
+      ],
+      { packagePath: '/lib/new-location.nf', documentId: 'doc-moved', sharedIdPaths: [] },
+    );
+    expect(plan.removed).toHaveLength(1);
+    expect(plan.removed[0]?.packagePath).toBe('/lib/old-location.nf');
+    expect(plan.keptAmbiguous).toEqual([]);
+    expect(plan.entries).toHaveLength(1);
+  });
+
+  it('preserves a corrupt config file at most once per (path, mtimeMs, size) (M-02)', async () => {
+    const file = documentSettingsPath(support);
+    await fs.writeFile(file, '{broken', 'utf8');
+    const first = await preserveCorruptFile(file);
+    const second = await preserveCorruptFile(file);
+    expect(first).not.toBeNull();
+    expect(second).toBe(first);
+    const corruptFiles = (await fs.readdir(support)).filter((name) =>
+      name.includes('.corrupt-'),
+    );
+    expect(corruptFiles).toHaveLength(1);
   });
 });
