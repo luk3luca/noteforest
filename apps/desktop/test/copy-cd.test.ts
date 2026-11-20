@@ -205,12 +205,6 @@ const APPLIED_COPY: Record<string, readonly string[]> = {
     'Select the code first.',
   ],
   'src/main/library.ts': [
-    'That folder doesn’t exist.',
-    'That folder can’t be opened.',
-    'That folder is inside a library. Choose another parent.',
-    'A library already exists in that folder. Choose another parent.',
-    'A library already exists in that parent. Choose another.',
-    'Couldn’t create the library.',
     'That folder isn’t in this library. Choose a folder inside it.',
     'That folder name is reserved. Choose another name.',
     'That folder no longer exists. Choose another one.',
@@ -236,6 +230,16 @@ const APPLIED_COPY: Record<string, readonly string[]> = {
     'Another window is writing this note.',
     'Another window is writing this note. Nothing was moved.',
     'The note is still locked. Nothing was moved.',
+  ],
+  'src/main/library-roots-runtime.ts': [
+    'That folder doesn’t exist.',
+    'That folder can’t be opened.',
+    'That folder is inside a library. Choose another parent.',
+    'A library already exists in that folder. Choose another parent.',
+    'A library already exists in that parent. Choose another.',
+    'Couldn’t create the library.',
+  ],
+  'src/main/settings-store.ts': [
     'Settings couldn’t be read. Nothing was written.',
     'Settings couldn’t be read. Reset them to the defaults.',
     'Settings weren’t saved.',
@@ -635,6 +639,8 @@ describe('C/D copy', () => {
  */
 const SENTENCE_MODULES = [
   'src/main/library.ts',
+  'src/main/library-roots-runtime.ts',
+  'src/main/settings-store.ts',
   'src/main/index.ts',
   'src/main/export-preflight.ts',
   'src/main/markdown-file.ts',
