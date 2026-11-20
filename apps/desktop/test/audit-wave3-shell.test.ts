@@ -18,6 +18,16 @@ import { resolveDialogRuntime } from '../src/renderer/src/shell/dialog-target';
 const rendererSrc = resolve(import.meta.dirname, '../src/renderer/src');
 
 function read(relative: string): string {
+  if (relative === 'shell/Sidebar.tsx') {
+    return [
+      'shell/Sidebar.tsx',
+      'shell/LibrarySection.tsx',
+      'shell/OutlineSection.tsx',
+      'shell/sidebar-parts.tsx',
+    ]
+      .map((name) => readFileSync(resolve(rendererSrc, name), 'utf8'))
+      .join('\n');
+  }
   return readFileSync(resolve(rendererSrc, relative), 'utf8');
 }
 

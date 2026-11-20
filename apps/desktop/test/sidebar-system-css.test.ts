@@ -24,10 +24,19 @@ import {
  */
 
 const stylesSource = rendererStyles;
-const sidebarSource = readFileSync(
-  resolve(import.meta.dirname, '../src/renderer/src/shell/Sidebar.tsx'),
-  'utf8',
-);
+const sidebarSource = [
+  'Sidebar.tsx',
+  'LibrarySection.tsx',
+  'OutlineSection.tsx',
+  'sidebar-parts.tsx',
+]
+  .map((name) =>
+    readFileSync(
+      resolve(import.meta.dirname, '../src/renderer/src/shell', name),
+      'utf8',
+    ),
+  )
+  .join('\n');
 
 function stripComments(source: string): string {
   return source.replace(/\/\*[\s\S]*?\*\//g, ' ');
