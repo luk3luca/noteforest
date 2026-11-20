@@ -356,12 +356,13 @@ However, the audit uncovered **real, reproducible defects** concentrated in six 
   - Extract shared `PageFragmentBox` + `DefectBadge` (`page/PageFragment.tsx`), unify `PageSurface` and `PrintSheet`, and share `usePageProjection` across `PageView` and `PageSettingsPreview`.
   - **Result:** `PageFragmentBox` + `DefectBadge` now own the measured fragment box and defect chip for Page Read/Edit, the print compositor and the settings preview; `usePageProjection` is shared by `PageView` and `PageSettingsPreview`. `PageSurface` remains the shared sheet wrapper; the print sheet keeps its own root markup. Page/print/settings UI and visual suites pass.
 
-- [ ] **`R-08` Split remaining renderer UI monoliths**
+- [x] **`R-08` Split remaining renderer UI monoliths**
   - `actions.ts` (2,572 LOC) → `tabs`, `vault`, `view`, `menus`.
   - **Result:** `actions.ts` 2,586 → 9-line barrel over `actions/{shared,tabs,vault,view,menus}.ts`; all 86 original exports preserved (3 small helpers became shared/cross-module exports). Copy audit reads the five family sources as one text. Typecheck, boundaries, unit, build and the three named UI suites pass.
   - `SettingsDialog.tsx` (1,563 LOC) → extract `PageSettingsPage`, `EditorSettingsPage`, `DataSettingsPage`; collapse ~15 repeated `runImmediate` wrappers in `usePageSettingsController.ts` (1,388 LOC).
   - **R-08b1 result:** `SettingsDialog.tsx` 1,563 → 504 LOC; the three pages live in `settings/pages/`; all immediate writes go through one `applyImmediate` helper (controller 1,388 → 1,371 LOC, less than the estimate because the repeated wrappers were already thin). Rendered DOM/ARIA/`data-*` for General/Page/Editor/Data is identical before/after after normalizing React Aria ids and temp paths; copy audit reads the four sources as one text. Settings UI suites pass.
   - `Sidebar.tsx` (1,318 LOC) → extract `LibrarySection` and `OutlineSection`; split dialog families out of `Dialogs.tsx` (1,911 LOC).
+  - **R-08b2 result:** `Sidebar.tsx` 1,390 → 279 LOC (`LibrarySection` 525, `OutlineSection` 512, `sidebar-parts` 60); `Dialogs.tsx` 1,935 → 416 LOC with four families in `shell/dialogs/{library,document,block,editor}.tsx`. Dialog kinds, `data-dialog` selectors and overlay gating are unchanged; source-level copy/CSS guards read the aggregate sources. Typecheck, boundaries, unit, build and the six named UI suites pass.
 
 ---
 
