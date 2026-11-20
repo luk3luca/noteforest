@@ -40,13 +40,13 @@ However, the audit uncovered **real, reproducible defects** concentrated in six 
 
 ## 1. Critical Findings (Fix First)
 
-### - [ ] `C-01` Arbitrary file/app execution via unvalidated `library:reveal` → `shell.openPath()`
+### - [x] `C-01` Arbitrary file/app execution via unvalidated `library:reveal` → `shell.openPath()`
 - **Area:** Electron Main / Security
 - **Location:** `apps/desktop/src/main/index.ts:853-863`
 - **Evidence:** Unlike `document:reveal` (`index.ts:846`) and `vault:reveal` (`index.ts:542`), `library:reveal` accepts any renderer-supplied `libraryPath` string without checking `knownLibraryCanonicalPaths()` or `pathIsDirectory()`, and calls `shell.openPath(target)`. On macOS, `shell.openPath()` **executes** `.app` bundles, `.command` scripts, and executables.
 - **Fix:** Restrict `target` to `knownLibraryCanonicalPaths()` and verify `pathIsDirectory(target)` before `shell.openPath(target)` (or switch to `shell.showItemInFolder`).
 
-### - [ ] `C-02` Unconfined `.md` read/write and symlink bypass in `markdown:read` / `markdown:save`
+### - [x] `C-02` Unconfined `.md` read/write and symlink bypass in `markdown:read` / `markdown:save`
 - **Area:** Electron Main / Security
 - **Location:** `apps/desktop/src/main/index.ts:659-725`; `apps/desktop/src/main/markdown-file.ts:114-134, 283-361`
 - **Evidence:**
@@ -54,7 +54,7 @@ However, the audit uncovered **real, reproducible defects** concentrated in six 
   2. Both `readMarkdownFile` (`:116-121`) and `saveMarkdownFile` (`:290-303`) check `isMarkdownFileName(inputPath)` **before** `fs.realpath(inputPath)` without checking `lstat().isSymbolicLink()` or `isMarkdownFileName(realPath)`. A symlink named `x.md` pointing to any non-Markdown file bypasses the extension filter completely.
 - **Fix:** Maintain a main-process authorized Markdown path set (populated only by `markdown:open`, session restore, and files inside `knownLibraryPaths()`). Reject symlinks via `lstat` (or re-verify `isMarkdownFileName(realPath)` and reject cross-boundary symlinks). Apply the same allowlist to `markdown:reveal`.
 
-### - [ ] `C-03` `fractional-order.ts` crashes with `internal-invariant` after 7 insertions in one gap
+### - [x] `C-03` `fractional-order.ts` crashes with `internal-invariant` after 7 insertions in one gap
 - **Area:** Core / Data Model
 - **Location:** `packages/core/src/fractional-order.ts:17-60`; `packages/core/src/commands/shared.ts:311-400`
 - **Evidence:** `orderBetween('a', 'a1')` returns `'a0i'` (line 59: `'0' + midpoint('', null)`), which passes `isValidOrderKey('a0i')`. On the very next insert between `'a'` and `'a0i'`, `midpoint('', '0i')` computes `lowDigit = 0`, `highDigit = 0`, hits `lowDigit >= highDigit` (line 49), and throws `invalid order key interval:  .. 0i` — caught by `executeCommand` as `internal-invariant` because `portOrdersAreSane` returned `true`. Inserting 7 times in the same gap (`'ai'` → `'a9'` → `'a4'` → `'a2'` → `'a1'` → `'a0i'` → crash) permanently breaks that gap. Six prepends at index 0 also produce `'0i'`, which fails `isValidOrderKey`'s `startsWith('0')` check.
@@ -96,81 +96,81 @@ However, the audit uncovered **real, reproducible defects** concentrated in six 
 
 ### Security & Electron Main/IPC
 
-- [ ] **`H-01` Production CSP allows bare `ws:` to any remote host; `harden()` misses `will-redirect` and runs twice**
+- [x] **`H-01` Production CSP allows bare `ws:` to any remote host; `harden()` misses `will-redirect` and runs twice**
   - **Location:** `apps/desktop/src/renderer/index.html:5-8`; `apps/desktop/src/main/index.ts:151-159, 352, 1155-1157`
   - **Details:** `connect-src 'self' ws: http://localhost:*` ships in production builds (`ws:` matches any external host). `harden()` omits `will-redirect` and is called twice on `mainWindow` (line 352 + `web-contents-created` line 1155), stacking listeners and overwriting `session.setPermissionRequestHandler` on every print window.
   - **Fix:** Ship `connect-src 'self'` in production `index.html`, inject dev WebSocket/localhost origins only in dev, add `will-redirect` prevention to `harden()`, remove duplicate call at `index.ts:352`, and register `setPermissionRequestHandler` once in `app.whenReady()`.
 
-- [ ] **`H-02` Overly broad IPC privilege surface on `export:pdf`, `export:open`, and `library:scan`**
+- [x] **`H-02` Overly broad IPC privilege surface on `export:pdf`, `export:open`, and `library:scan`**
   - **Location:** `apps/desktop/src/main/index.ts:437-439, 1054-1092`; `apps/desktop/src/main/export-job.ts:205-238`
   - **Details:** `export:pdf` accepts any absolute `outputPath` (no `.pdf` check, no authorized-folder allowlist, and lexical-only package containment bypassed by `/var` vs `/private/var`); `export:open` runs `shell.openPath` on any `.pdf` path; `library:scan` passes arbitrary `root` strings to `repository.scanVault` without checking `knownLibraryPaths()`.
   - **Fix:** Track authorized export folders and completed export outputs in main; enforce `.pdf` and `realpath`-based source-package containment in `export-job.ts`; confine `library:scan` `root` to `knownLibraryPaths()`.
 
 ### Persistence, Locks & Concurrency
 
-- [ ] **`H-03` `renameVaultFolder` skips unsaved-note, live-lock, and open-store teardown checks**
+- [x] **`H-03` `renameVaultFolder` skips unsaved-note, live-lock, and open-store teardown checks**
   - **Location:** `apps/desktop/src/main/library.ts:3447-3492` (compare `moveVaultEntry` at `:3557-3593`)
   - **Details:** Calls `fs.rename` directly without checking `vaultNotesUnder`, `hasUnsavedChanges`, `noteLiveLock`, or closing open stores. Leaves open `DocumentStore` instances registered at nonexistent paths with running lock heartbeats; quit flush then fails with `ENOENT`.
   - **Fix:** Extract the shared pre-mutation guard from `moveVaultEntry` and run it in `renameVaultFolder` before `fs.rename`.
 
-- [ ] **`H-04` Race in `ensureDraftMaterialized()` creates duplicate packages with identical `document.id`**
+- [x] **`H-04` Race in `ensureDraftMaterialized()` creates duplicate packages with identical `document.id`**
   - **Location:** `apps/desktop/src/main/library.ts:799-813, 975-1030`
   - **Details:** No in-flight promise deduplication on `DraftSession`; two concurrent IPC calls on `draft:<id>` both create packages (`Untitled` and `Untitled 2`) sharing the same `document.id`, splitting edits across two stores and permanently breaking move-reconciliation. Also fails to invalidate `vaultScanCache`.
   - **Fix:** Store an in-flight `materializing` promise on `DraftSession` (cleared in `finally` on failure) and call `invalidateLibraryScanFor(session.libraryPath)` on success.
 
-- [ ] **`H-05` Lock lifecycle races: `DocumentStore.close()` vs `refreshLock()`, unverified `saveInternal`, `lock.ts` TOCTOU**
+- [x] **`H-05` Lock lifecycle races: `DocumentStore.close()` vs `refreshLock()`, unverified `saveInternal`, `lock.ts` TOCTOU**
   - **Location:** `packages/core/src/node/store.ts:368-371, 546-601`; `packages/core/src/node/lock.ts:144-166, 191-211`
   - **Details:** Untracked `setInterval` heartbeat (`void this.refreshLock()`) can finish its `writeFileAtomic` *after* `close()` unlinks the lock, recreating a live lock with the running PID. `saveInternal` checks only the cached `lockLostFlag` (10 s stale window) instead of verifying `lockHandle.isHeld()` before writing. `lock.ts` does check-then-act on `refresh`/`release`/`breakStale`.
   - **Fix:** Serialize `refreshLock` and `close` on a per-store lock queue re-checking `closedFlag`; verify `lockHandle.isHeld()` inside `saveInternal` before `writeFileAtomic`; pass `options.now` into `createHandle`.
 
-- [ ] **`H-06` Locks, backups, and `NodeDocumentRepository.stores` key on `path.resolve` without `realpath`/case canonicalization**
+- [x] **`H-06` Locks, backups, and `NodeDocumentRepository.stores` key on `path.resolve` without `realpath`/case canonicalization**
   - **Location:** `packages/core/src/node/paths.ts:83-88`; `lock.ts:71-74, 184-187`; `repository.ts:205-207, 237`; `store.ts:615-619`
   - **Details:** On macOS (case-insensitive APFS + `/var`→`/private/var`), opening a note via different case or symlink produces distinct lock hashes, distinct backup directories, and duplicate `DocumentStore` instances — bypassing the single-writer lock.
   - **Fix:** Add a shared `canonicalPackagePath` helper using `fs.realpath` (resolving nearest existing ancestor on `ENOENT`) and use it for locks, backups, and `stores`.
 
-- [ ] **`H-07` `DocumentStore.saveInternal` leaves the store permanently dirty when `document.revision` bumps above `documentValue.revision`**
+- [x] **`H-07` `DocumentStore.saveInternal` leaves the store permanently dirty when `document.revision` bumps above `documentValue.revision`**
   - **Location:** `packages/core/src/node/store.ts:372, 430-435, 480-489`
   - **Details:** Line 433 computes `document.revision = Math.max(document.revision, this.lastSaved.revision + 1)`, then line 482 checks `current.revision === document.revision`. When `overwriteExternal: true` runs on an otherwise clean store, that comparison is always `false`, leaving `dirtyFlag = true` permanently. Also mutates `current.updatedAt` in place on the exposed `Document`.
   - **Fix:** Capture `const startDoc = this.documentValue`; after write, compare `this.documentValue === startDoc` and replace `this.documentValue = { ...startDoc, revision: document.revision, updatedAt: document.updatedAt }`.
 
-- [ ] **`H-08` `NodeDocumentRepository.open` concurrent-open race leaks an editable store's lock and heartbeat**
+- [x] **`H-08` `NodeDocumentRepository.open` concurrent-open race leaks an editable store's lock and heartbeat**
   - **Location:** `packages/core/src/node/repository.ts:233-249`
   - **Details:** Two concurrent `open(path)` calls both run `openDocumentPackage`. Call 1 wins the lock (`editable`); Call 2 gets `read-only` (`locked`) and overwrites `this.stores.set(resolved, result.store)`, leaking Call 1's lock and heartbeat timer.
   - **Fix:** Coalesce concurrent opens in a `Map<string, Promise<OpenDocumentResult>>` keyed by canonical path.
 
-- [ ] **`H-09` `backupAssetReferences` fails open on I/O errors and truncates at 50 backups (GC data loss risk)**
+- [x] **`H-09` `backupAssetReferences` fails open on I/O errors and truncates at 50 backups (GC data loss risk)**
   - **Location:** `packages/core/src/node/recovery.ts:194-225`
   - **Details:** Swallows `manager.list()` and `fs.readFile` errors as zero references and caps inspection at 50 backups even though `BackupManager.rotate` never deletes `manual` backups — allowing asset GC to delete assets still referenced by retained backups.
   - **Fix:** Inspect all retained backups by default and return a discriminated failure/incomplete result so GC refuses to reclaim when any backup is unreadable.
 
-- [ ] **`H-10` `restoreCandidateToPackage` mutates target `assets/` before checking `overwrite`; unconfined `fs.cp` in `recovery.ts` & `copy.ts`**
+- [x] **`H-10` `restoreCandidateToPackage` mutates target `assets/` before checking `overwrite`; unconfined `fs.cp` in `recovery.ts` & `copy.ts`**
   - **Location:** `packages/core/src/node/recovery.ts:308-365`; `packages/core/src/node/copy.ts:102-116`
   - **Details:** `recovery.ts` creates/copies `assets/` before checking `overwrite !== true`, and writes unmigrated raw `text` instead of `stringifyDocument(parsed.document)`. Both `recovery.ts` and `copy.ts` use recursive `fs.cp` without symlink or SHA-256 filename checks.
   - **Fix:** Check `overwrite` before touching disk; serialize `parsed.document`; extract a confined `copyPackageAssets` helper rejecting symlinks and non-`/^[0-9a-f]{64}$/` files.
 
-- [ ] **`H-11` `documentSettingsRemoval` has a mathematically unreachable removal branch**
+- [x] **`H-11` `documentSettingsRemoval` has a mathematically unreachable removal branch**
   - **Location:** `apps/desktop/src/shared/document-settings.ts:219-256`
   - **Details:** `idShared` is `true` whenever any entry has `entry.documentId === id && path !== targetPath`, which is the exact condition required to reach line 245. Thus `removed.push(entry)` at line 249 is dead code: overrides for externally moved notes are never cleaned up and trigger false ambiguity warnings.
   - **Fix:** Set `idShared` from `sharedIdPaths` or `entries.filter(e => e.documentId === id).length > 1`.
 
 ### Core Commands & Anchors
 
-- [ ] **`H-12` `applyBranchMoveHere`, `applyBranchDemote`, and `applyBlockMerge` mutate role/source before re-keying at destination port**
+- [x] **`H-12` `applyBranchMoveHere`, `applyBranchDemote`, and `applyBlockMerge` mutate role/source before re-keying at destination port**
   - **Location:** `packages/core/src/commands/branch.ts:546-548, 592-598`; `commands/block.ts:828-850`; `commands/shared.ts:403-450`
   - **Details:** Violates `appendOrderKeyAtPort`'s documented precondition (`shared.ts:431-434`), causing self-collisions (especially on default key `'m'`) that unnecessarily renormalize unrelated siblings and drift keys toward `'z'`.
   - **Fix:** Compute `appendOrderKeyAtPort` before mutating `branch.role`, and exclude moved branches (or defer `branch.source.blockId` mutation) in `applyBlockMerge`.
 
-- [ ] **`H-13` `applyAnchorRepair` skips `assertFormulaTermSelection` and never clears `anchor.repairFlags`; missing image-anchor validation**
+- [x] **`H-13` `applyAnchorRepair` skips `assertFormulaTermSelection` and never clears `anchor.repairFlags`; missing image-anchor validation**
   - **Location:** `packages/core/src/commands/anchor.ts:434-435, 679-680, 753-786`
   - **Details:** Formula repairs skip term validation; `split-inside-anchor` in `repairFlags` stays stuck after repair; image anchors do not validate `selector.assetId`/`rect`/`crop`/`point` against the bound image node on create or repair.
   - **Fix:** Run `assertFormulaTermSelection` + new `assertImageSelection` in create/ensure/repair; delete `anchor.repairFlags` and call `mergeAdjacentTextChildren` on repair.
 
-- [ ] **`H-14` `plainTextProjection` lacks closing barriers for `tableCell`/`tableHeader` and block-level `image`**
+- [x] **`H-14` `plainTextProjection` lacks closing barriers for `tableCell`/`tableHeader` and block-level `image`**
   - **Location:** `packages/core/src/anchors.ts:1088-1096, 1118-1126, 1554-1557`
   - **Details:** Barriers are emitted only on entry; an anchor starting at offset 0 of a leading cell or block image and spanning into prose after the table/image passes with `crossesBarrier: false`.
   - **Fix:** Emit a closing `addBarrier` after `TABLE_CELL_TYPES` children and after block-level `image` alt text.
 
-- [ ] **`H-15` `resolveTextFallback` cannot disambiguate boundary anchors and can return `resolved` with `ranges: []`**
+- [x] **`H-15` `resolveTextFallback` cannot disambiguate boundary anchors and can return `resolved` with `ranges: []`**
   - **Location:** `packages/core/src/anchors.ts:1800-1806, 1930-1936, 2379-2429`
   - **Details:** Boundary anchors omit `prefix` or `suffix`, causing `contextMatches` (`:1934`) to unconditionally return `false` and degrading them to `ambiguous`. Matches inside `inlineMath` LaTeX or `image` alt text yield `ranges: []` yet return `state: 'resolved'`.
   - **Fix:** Match present context sides (or persist `''` on boundary selectors) and filter out candidates with `ranges.length === 0` in `resolveTextFallback`.
@@ -278,18 +278,18 @@ However, the audit uncovered **real, reproducible defects** concentrated in six 
 ## 3. Medium-Priority Findings
 
 ### Electron Main & IPC
-- [ ] **`M-01` Unserialized `shell-session.json` writes & unqueued legacy settings migration:** `writeSession()` has no write queue (6 main-process RMW paths race with `session:save`, which can clobber `activeLibrary`); `followMovedPaths` unconditionally rewrites session even when no expanded path changed; `migrateLegacySessionOverrides` reads outside `enqueue()`. (`main/library.ts:287-291, 3324-3347`, `main/document-settings.ts:451-472`)
-- [ ] **`M-02` Corrupt config files spawn `.corrupt-<timestamp>` copies on every read & leak `libraryRuntimeWarnings`:** Reading a corrupt `libraries.json`, `settings.json`, or `document-settings.json` re-copies it on every scan/read and appends unboundedly to module-global `libraryRuntimeWarnings`. Preserve once per `(path, mtimeMs, size)` and rebuild warnings per read. (`main/library-roots.ts:107-159`, `main/document-settings.ts:117-189`, `main/library.ts:212-417`)
-- [ ] **`M-03` Window lifecycle & menu glitches:** `attemptClose()` leaves `quitting = true` on early return/error (causing `⌘W` on a later macOS window to quit the app); `menu-template.ts:78` exposes `reload`/`forceReload`/`toggleDevTools` in production bypassing `requestRendererFlush`; `window:set-state` omits `setRepresentedFilename('')` when `representedPath === null`. (`main/index.ts:252-340, 915-923`, `main/menu-template.ts:78`)
+- [x] **`M-01` Unserialized `shell-session.json` writes & unqueued legacy settings migration:** `writeSession()` has no write queue (6 main-process RMW paths race with `session:save`, which can clobber `activeLibrary`); `followMovedPaths` unconditionally rewrites session even when no expanded path changed; `migrateLegacySessionOverrides` reads outside `enqueue()`. (`main/library.ts:287-291, 3324-3347`, `main/document-settings.ts:451-472`)
+- [x] **`M-02` Corrupt config files spawn `.corrupt-<timestamp>` copies on every read & leak `libraryRuntimeWarnings`:** Reading a corrupt `libraries.json`, `settings.json`, or `document-settings.json` re-copies it on every scan/read and appends unboundedly to module-global `libraryRuntimeWarnings`. Preserve once per `(path, mtimeMs, size)` and rebuild warnings per read. (`main/library-roots.ts:107-159`, `main/document-settings.ts:117-189`, `main/library.ts:212-417`)
+- [x] **`M-03` Window lifecycle & menu glitches:** `attemptClose()` leaves `quitting = true` on early return/error (causing `⌘W` on a later macOS window to quit the app); `menu-template.ts:78` exposes `reload`/`forceReload`/`toggleDevTools` in production bypassing `requestRendererFlush`; `window:set-state` omits `setRepresentedFilename('')` when `representedPath === null`. (`main/index.ts:252-340, 915-923`, `main/menu-template.ts:78`)
 - [ ] **`M-04` `validateProducedPdf` fails valid image-only notes; `PrintWindowSession.load()` misses crash race:** `export-preflight.ts:337-343` hard-fails `text.trim().length === 0` even when pages have valid image ink (`hasInk`); `export-window.ts:181-198` only races `crash` against `executeJavaScript`, not `load()` (30 s hang on load crash).
-- [ ] **`M-05` `removeRecentLibraryRoot` uses lexical path comparison instead of `canonicalLibraryPath`:** Fails on symlinked paths (`/var` vs `/private/var`), immediately re-activating the library just removed. (`main/library.ts:612-634`)
+- [x] **`M-05` `removeRecentLibraryRoot` uses lexical path comparison instead of `canonicalLibraryPath`:** Fails on symlinked paths (`/var` vs `/private/var`), immediately re-activating the library just removed. (`main/library.ts:612-634`)
 
 ### Core & Node Persistence
-- [ ] **`M-06` `applyBlockMove` inconsistencies:** Rejects anchored `siblingBlockId` despite `resolvePlacement` supporting it; ignores `atIndex` on same-parent anchored moves; can create duplicate reference+primary edge on `(parent -> blockId)`; `isLegalMove` returns `true` for moves `applyBlockMove` rejects. (`packages/core/src/commands/block.ts:113-122, 559-660, 867-876`)
-- [ ] **`M-07` `openDocumentPackage` misclassifies non-`ENOENT` I/O errors as `'missing'` and drops migration metadata; `DocumentStore.readLock()` ignores `lockDir`:** Check `errno === 'ENOENT'` for `'missing'` vs `'io-error'`, store `lockDir`, and forward `migratedFrom`/`migrationsApplied`. (`packages/core/src/node/store.ts:65, 563-567, 686-829`)
-- [ ] **`M-08` `vault.ts` swallows `document.json` read errors & leaks global/descendant warnings onto ancestor folders; `repository.list` misses VH1 table-cell guard:** Return `unreadable` row on non-`ENOENT`, scope folder warnings to direct `readdir`, and share package summarization between `vault.ts` and `repository.list`. (`packages/core/src/node/vault.ts:190-196, 328-380`, `repository.ts:359-439`)
-- [ ] **`M-09` `recent.ts` RMW race & silent manifest wipe on transient read failure:** Queue updates per `manifestPath` and bail out on non-`ENOENT` read error instead of overwriting with 1 entry. (`packages/core/src/node/recent.ts:67-152`)
-- [ ] **`M-10` Small core defensive bugs:**
+- [x] **`M-06` `applyBlockMove` inconsistencies:** Rejects anchored `siblingBlockId` despite `resolvePlacement` supporting it; ignores `atIndex` on same-parent anchored moves; can create duplicate reference+primary edge on `(parent -> blockId)`; `isLegalMove` returns `true` for moves `applyBlockMove` rejects. (`packages/core/src/commands/block.ts:113-122, 559-660, 867-876`)
+- [x] **`M-07` `openDocumentPackage` misclassifies non-`ENOENT` I/O errors as `'missing'` and drops migration metadata; `DocumentStore.readLock()` ignores `lockDir`:** Check `errno === 'ENOENT'` for `'missing'` vs `'io-error'`, store `lockDir`, and forward `migratedFrom`/`migrationsApplied`. (`packages/core/src/node/store.ts:65, 563-567, 686-829`)
+- [x] **`M-08` `vault.ts` swallows `document.json` read errors & leaks global/descendant warnings onto ancestor folders; `repository.list` misses VH1 table-cell guard:** Return `unreadable` row on non-`ENOENT`, scope folder warnings to direct `readdir`, and share package summarization between `vault.ts` and `repository.list`. (`packages/core/src/node/vault.ts:190-196, 328-380`, `repository.ts:359-439`)
+- [x] **`M-09` `recent.ts` RMW race & silent manifest wipe on transient read failure:** Queue updates per `manifestPath` and bail out on non-`ENOENT` read error instead of overwriting with 1 entry. (`packages/core/src/node/recent.ts:67-152`)
+- [x] **`M-10` Small core defensive bugs:**
   - `commands/chapter.ts:109-143`: unknown `blockHandling.kind` falls into destructive `delete-blocks` instead of rejecting.
   - `validation.ts:710-733`: emits duplicate `top-level-block-has-parent` error for the same block.
   - `commands/block.ts:701-703`: `applyBlockSplit` strips anchors without `mergeAdjacentTextChildren`.

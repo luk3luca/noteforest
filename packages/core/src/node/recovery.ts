@@ -342,7 +342,9 @@ export async function restoreCandidateToPackage(
     }
   }
   try {
-    await writeFileAtomic(targetDocument, stringifyDocument(parsed.document), {
+    const payload =
+      parsed.migratedFrom === undefined ? text : stringifyDocument(parsed.document);
+    await writeFileAtomic(targetDocument, payload, {
       ...(options.hooks === undefined ? {} : { hooks: options.hooks }),
     });
     return {
