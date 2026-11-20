@@ -1,88 +1,125 @@
-# Batch — v0.1.3 polish: code-theme polarity and palette reason
+# Batch — Structural refactor wave 1 (R-01, R-03, R-04)
 
-**Role:** one Builder, separate worktree.
-**Base:** the commit that contains this brief.
-**Contract:** `docs/plan.md` #3 (mixed-polarity code-theme chrome) and #7 (clipped Read reason in the
-palette).
-**Sentinel:** none unless the product owner explicitly approves one.
-**Timebox:** one builder session; stop after one failed fix attempt and report.
+**Role:** Builder (parallel worktrees)
+**Base:** `a7af4e9` (main)
+**Scope:** pure structural refactors. No behavior, schema, UX, or dependency changes.
+**Integration:** the orchestrator merges each slice, runs the full gate once, and owns
+`docs/architecture/codebase-audit-2026-11.md`.
 
-## Goal
+Each slice is one commit on its own branch. Do not edit `docs/batch/`, the audit, `docs/plan.md`,
+or another slice's files. Report the branch, commit, changed files and real command timings.
 
-Ship the two remaining small UI fixes from the shortlist. One branch, one integration, one full
-`verify`; cut 0.1.3 if green.
+## Shared rules
 
-## Scope
+- Read `AGENTS.md`, this brief, and only the linked files.
+- Preserve every public export and every observable behavior. A refactor that changes output,
+  ordering, error types, IPC channels or DOM classes is out of scope.
+- No new dependencies. No destructive git commands. No secrets.
+- Do not run `npm run verify` or the full UI suite; the orchestrator does that once after integration.
+  Run the targeted checks named below.
+- If `node_modules` is missing in the worktree, symlink the main checkout's
+  `/Users/luca/Coding/Personal/noteforest/node_modules` into it; do not reinstall.
+- Stop and report if the refactor would need a behavior change, a public contract change, or an ADR.
 
-### #3 — mixed-polarity code-theme chrome
+## R-01 — Decompose `apps/desktop/src/main/library.ts` (first coherent slice)
 
-- When the selected code theme's polarity differs from the app theme (`Light+` on a dark app,
-  `Monokai`/`Dark+` on a light app), the code fence row and the copy chip must use the code theme's
-  own surface and ink, not the app-theme `--surface-*`/`--text-*` chrome. The code block surface
-  already follows `--code-surface`.
-- Keep all four code themes selectable; do not filter the picker, do not add a new preference.
-- Same-polarity combinations (`Dark+`/`Monokai` on dark, `Light+`/`One Light` on light) keep their
-  current chrome exactly.
-- The language label already follows `--code-text`; do not regress it. The fence separator/border
-  stays visible against the code surface.
-- Add a CSS/unit guard for the four polarity combinations and one UI screenshot per mixed case
-  (`editor-appearance` is the owning suite). No new design token unless the existing
-  `--code-surface`/`--code-text` cannot express the shade; prefer `color-mix` or the existing
-  tokens.
+**Goal:** remove at least ~1,200 LOC from `library.ts` without changing behavior.
 
-### #7 — clipped Read reason in the palette
+**In scope:**
+- Extract `seed-fixtures.ts`: `seedDocument`, `demoDocument`, `performanceDocument`,
+  `performanceMixedDocument`, `withAnchoredBranches`, and the small content/branch seed helpers.
+  `main/index.ts` keeps importing `seedDocument` from `library.ts`; re-export it there.
+- Extract `session-store.ts`: session read/write, the serialized write queue, legacy override
+  migration, and the types/functions that only serve the session file.
+- Extract `settings-store.ts`: settings read/write/defaults and the app-settings queue.
+- Extract `library-roots-runtime.ts`: active library path, library roots, recent-library
+  read/write/remove, and their write queue.
+- Add `main/path-utils.ts` for the duplicated `isPathInside`/`isStrictlyInside` and
+  `main/json-utils.ts` for `isRecord`/`errorMessage`/`messageOf` when those helpers are used by
+  more than one extracted module; update call sites in `library.ts` only.
+- Keep `library.ts` as the public barrel for the main process: existing imports from
+  `../src/main/library` must keep working.
 
-- The palette reason span (`.nf-palette-reason`) is ellipsized at 190 px and has no tooltip of its
-  own; the full string is already in `data-palette-reason` and the key/menu toast. Add a tooltip on
-  the reason span (native `title` is acceptable; a custom tooltip only if it already exists in the
-  palette) so hovering the clipped text shows the full reason.
-- Do not wrap the row or change its height; do not change the copy, the label, the data attribute or
-  the disabled behaviour.
-- Add a UI assertion in the owning palette suite: the reason span's tooltip equals the full reason
-  and the row still renders the short label. One screenshot is enough; no new suite file.
+**Out of scope:** `document-ops`, `asset-ops`, `vault-ops`, the seed document shapes, IPC channels,
+lock semantics, save ordering, and any logic change. Those remain for a later slice.
 
-## Out of scope
+**Read:** `apps/desktop/src/main/library.ts`, `apps/desktop/src/main/index.ts`,
+`apps/desktop/src/shared/api.ts`, `apps/desktop/test/{library-roots,document-lifecycle-main,backup-restore,recovery-library,vault-main,library-rich-cell,settings,markdown-files}.test.ts`.
 
-- Filtering the code-theme picker, new theme tokens, changes to the Page/PDF code colours.
-- #5 (Page Edit second undo), #8 (read-only sentence copy), #9 (Fit page), #1/#2/#4/#6, and every
-  v2 feature.
-- No new dependency, no document-schema change, no copy change, no new UI suite file.
+**Acceptance:**
+- `library.ts` loses at least ~1,200 LOC, with the extracted modules owning the listed seams.
+- No public export removed from `library.ts`.
+- `npm run typecheck` passes.
+- `npm run check:boundaries` passes.
+- `npx vitest run apps/desktop/test` passes (same count as before the slice).
+- `rg` shows no leftover duplicate `isPathInside`/`isStrictlyInside`/`errorMessage` copies in the
+  extracted modules.
 
-## Likely files
+## R-03 — Split `apps/desktop/src/renderer/src/styles.css` by surface
 
-- `apps/desktop/src/renderer/src/styles.css` — the polarity rule (fence + copy chip).
-- `apps/desktop/src/renderer/src/shell/CommandPalette.tsx` — reason span tooltip.
-- `apps/desktop/test/` or the existing CSS guard for the polarity combinations;
-  `tests/ui/editor-appearance.test.mjs` and `tests/ui/command-surface.test.mjs` (extend, do not add a
-  suite). Screenshots under the existing artifact folders.
-- `docs/batch/report-polish.md` — builder report.
+**Goal:** one CSS manifest plus per-surface partials, with the same computed cascade, and a print
+entry that no longer loads the shell/editor/settings CSS.
 
-## Checks
+**In scope:**
+- Create `src/renderer/src/styles/` partials: `tokens`, `shell`, `sidebar`, `editor`, `page`,
+  `dialogs`, `settings`, `markdown`, `print`. Keep `styles.css` as the import manifest in the
+  **exact original order** (or a single ordered `@import` list). Vite must bundle the same order.
+- Extract `page-paper.css` (page + print paper/sheet/fragment rules) and make the print entry
+  import only what it needs: `print.css`, `page-paper.css`, tokens, and any shared primitive it
+  actually uses. Do not import the shell/editor/settings partials in the print entry.
+- Remove only the proven duplicates named in R-03: the duplicated
+  `.nf-tab[data-active="true"]` rule, the duplicated `hljs-*` block, the duplicated
+  `.tableWrapper` scrollbar block, and the hardcoded page colors shared between `.nf-page-scope`
+  and `.nf-page-edit-prose` (replace with the existing token).
+- Do not rename selectors, change specificity, reorder rules inside a surface, or change tokens
+  unless the duplicate removal requires it.
 
-- Focused unit/CSS guard tests and `npm run typecheck`; `npm test` if the builder wants the full unit
-  pass.
-- Do **not** run `npm run verify:fast`, e2e or any Electron UI suite: the orchestrator runs the
-  single serialized lane (`editor-appearance`, `command-surface`) after the merge.
-- One commit; no merge, push, tag, PR, `docs/plan.md`/brief edits, `tests/ui/suites.mjs`, version or
-  lockfile changes.
+**Out of scope:** visual redesign, token changes beyond deduplication, print layout logic.
 
-## Acceptance
+**Read:** `apps/desktop/src/renderer/src/styles.css`, `apps/desktop/src/renderer/src/print/`,
+`apps/desktop/src/renderer/index.html` / print entry, `tests/visual/`, `tests/ui/m4b1-page-view.test.mjs`,
+`tests/ui/m4c1-print-compositor.test.mjs`, `tests/ui/m4c2-pdf-export.test.mjs`.
 
-- Light+ in a dark app and Monokai/One Light in a light app: fence and copy chip sit on the code
-  surface with readable code ink; same-polarity combinations unchanged; the border/separator is
-  visible.
-- The palette reason span exposes the full reason in a tooltip; the row height and copy are
-  unchanged; `data-palette-reason` stays.
-- Unit/CSS guard and typecheck green; one serialized UI lane; one full `verify` at integration; no
-  dependency, schema or copy change.
+**Acceptance:**
+- `npm run build` passes.
+- `node --test tests/ui/m4b1-page-view.test.mjs` passes.
+- `node --test tests/ui/m4c1-print-compositor.test.mjs` passes.
+- `node --test tests/ui/m4c2-pdf-export.test.mjs` passes.
+- `node --test tests/visual/m4b1-page-view.test.mjs` passes (build first).
+- The print entry's CSS imports do not include `sidebar`, `editor`, `settings` or `dialogs`
+  partials. Show the import list in the report.
+- `styles.css` no longer contains the named duplicate blocks.
 
-## Stop and report
+## R-04 — Decompose `packages/core/src/anchors.ts`
 
-- A fix needs a new token/preference, a copy change or a file outside the listed areas.
-- A step stays red after one fix attempt.
-- A visible change beyond the brief appears.
+**Goal:** a thin `anchors.ts` barrel over `packages/core/src/anchors/` modules, with the same
+exports and behavior.
 
-## Report
+**In scope:**
+- Split into `anchors/{shared,selectors,bindings,projection,index,resolve}.ts`:
+  - `shared`: small pure helpers/types used by more than one module;
+  - `selectors`: selector validation, mirror checks, selector-shaped helpers;
+  - `bindings`: binding read/write/inspection, `anchor` marks, atomic `anchorIds`;
+  - `projection`: plain-text projection, occurrences, ranges, node paths;
+  - `index`: `buildBlockAnchorIndex` and the per-block index types;
+  - `resolve`: `resolveAnchor`, document resolution, compare/order.
+- `anchors.ts` becomes a barrel that re-exports every current public symbol. Internal imports point
+  at the new modules; no behavior changes.
+- Add `packages/core/src/guards.ts` with `isRecord` (and only the guards needed by the new modules),
+  and use it in the split modules and `structure-index.ts`/`validation.ts` where the local copy is
+  identical. Do not rewrite unrelated core files.
 
-Summary, files, checks with timings, acceptance pass/fail, screenshot paths, risks, next step. One
-commit; no merge, push, tag or PR.
+**Out of scope:** structural sharing in `executeCommand`, order-key helper merges, asset/vault
+deduplication, changes to resolution rules or selector formats.
+
+**Read:** `packages/core/src/anchors.ts`, `packages/core/src/index.ts`,
+`packages/core/src/{block-ops.ts,duplicate.ts,validation.ts,anchor-index.ts,structure-index.ts}`,
+`packages/core/test/{anchors,anchor-commands,anchor-index,fixtures,split-merge}.test.ts`.
+
+**Acceptance:**
+- All current `anchors.ts` named exports still exist from `@noteforest/core` (the barrel).
+- `npm run typecheck` passes.
+- `npm run check:boundaries` passes.
+- `npx vitest run packages/core` passes (432 tests before the slice).
+- No import cycle; the modules may import `shared`/`guards` but not the barrel.
+- `anchors.ts` is at most a thin re-export file (no implementation blocks).
