@@ -1,0 +1,3586 @@
+/* ------------------------------------------------------------------ editor */
+
+.nf-editor-area {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg-canvas);
+}
+
+.nf-editor {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.nf-continuous-surface {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+/*
+ * Read mode keeps the continuous ProseMirror surface mounted for selection,
+ * links, anchors, copy, scroll and zoom. Only authoring chrome disappears.
+ */
+.nf-editor[data-interaction-mode="read"] .nf-gutter,
+.nf-editor[data-interaction-mode="read"] .nf-add-edge,
+.nf-editor[data-interaction-mode="read"] .nf-image-actions,
+.nf-editor[data-interaction-mode="read"] .nf-image-draw-layer,
+.nf-editor[data-interaction-mode="read"] .nf-image-draft {
+  display: none;
+}
+
+/*
+ * The chapter and canvas footers participate in normal flow. Hide them
+ * visually without collapsing their box: removing the box would shrink the
+ * scroll height and clamp a preserved scroll position on a mode switch.
+ */
+.nf-editor[data-interaction-mode="read"] .nf-chapter-footer,
+.nf-editor[data-interaction-mode="read"] .nf-canvas-footer {
+  visibility: hidden;
+}
+
+.nf-editor[data-interaction-mode="read"] .nf-chapter-title {
+  pointer-events: none;
+  cursor: default;
+}
+
+.nf-editor[data-interaction-mode="read"] .nf-prosemirror {
+  caret-color: transparent;
+}
+
+.nf-editor-scroll {
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.nf-canvas {
+  /* Grow with the placed tree up to the finite canvas cap. min-width keeps a
+     short document centered at the viewport width; a deep branch expands the
+     surface and scrolls instead of wrapping at the window edge. */
+  width: max-content;
+  min-width: 100%;
+  max-width: var(--nf-canvas-max);
+  margin: 0 auto;
+  padding: var(--nf-canvas-pad-top) var(--nf-canvas-pad-x)
+    var(--nf-canvas-pad-bottom);
+}
+
+.nf-canvas-content {
+  position: relative;
+  min-height: 200px;
+}
+
+.nf-canvas-footer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 28px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-1);
+}
+
+.nf-canvas-action {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--radius-control);
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.nf-canvas-action:hover {
+  background: var(--surface-1);
+  color: var(--text-1);
+}
+
+.nf-repair-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--border-1);
+  background: var(--surface-1);
+  color: var(--warning);
+  font-size: 12px;
+}
+
+.nf-repair-dismiss {
+  margin-left: auto;
+  color: var(--text-2);
+  font-size: 11.5px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* ------------------------------------------------- document status panel */
+
+/*
+ * R3 document status panel. Shell chrome between the Toolbar and the canvas
+ * panel: a neutral surface with a warning icon and title, never a colored left
+ * stripe. The canvas reflows because the panel is in normal flow. Appearance
+ * animates height/opacity for 120 ms; the global reduced-motion rule removes it.
+ */
+/* L3 draft materialization failure: same neutral detached surface, warning in
+   the icon/title only, actions on the right. */
+.nf-draft-banner {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-panel);
+  background: var(--surface-1);
+  color: var(--text-2);
+  font-size: calc(11.5px * var(--ui-scale));
+}
+
+.nf-draft-banner-icon {
+  flex: none;
+  margin-top: 1px;
+  color: var(--warning);
+}
+
+.nf-draft-banner-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.nf-draft-banner-title {
+  color: var(--text-1);
+  font-weight: 550;
+}
+
+.nf-draft-banner-message {
+  margin-top: 2px;
+  color: var(--text-2);
+}
+
+.nf-draft-banner-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+/* L4 Move to Trash confirmation: title + full package path. */
+.nf-trash-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.nf-status-panel {
+  flex: none;
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 10px 14px;
+  padding: 12px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-panel);
+  background: var(--surface-1);
+  animation: nf-status-appear 120ms var(--motion);
+}
+
+@keyframes nf-status-appear {
+  from {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.nf-status-icon {
+  color: var(--warning);
+  margin-top: 1px;
+}
+
+.nf-status-copy {
+  min-width: 0;
+}
+
+.nf-status-title {
+  display: block;
+  color: var(--warning);
+  font-size: calc(12.5px * var(--ui-scale));
+  font-weight: 600;
+}
+
+.nf-status-body {
+  margin: 4px 0 0;
+  color: var(--text-2);
+  font-size: calc(12px * var(--ui-scale));
+  line-height: 1.45;
+}
+
+.nf-status-details {
+  margin-top: 6px;
+}
+
+.nf-status-details summary {
+  cursor: pointer;
+  color: var(--text-3);
+  font-size: calc(11.5px * var(--ui-scale));
+}
+
+.nf-status-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin: 6px 0 0;
+  font-size: calc(11.5px * var(--ui-scale));
+}
+
+.nf-status-meta div {
+  display: flex;
+  gap: 5px;
+}
+
+.nf-status-meta dt {
+  color: var(--text-3);
+}
+
+.nf-status-meta dd {
+  margin: 0;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.nf-status-meta-wide {
+  flex-basis: 100%;
+}
+
+.nf-status-error {
+  margin: 8px 0 0;
+  color: var(--danger);
+  font-size: calc(12px * var(--ui-scale));
+}
+
+.nf-status-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-self: end;
+}
+
+/* 34 px slim bar: the explanation survives Cancel; Review opens the panel. */
+.nf-status-slim {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-panel);
+  background: var(--surface-1);
+  color: var(--text-2);
+  font-size: calc(11.5px * var(--ui-scale));
+}
+
+.nf-status-slim-icon {
+  flex: none;
+  color: var(--warning);
+}
+
+.nf-status-slim-label {
+  flex: none;
+  color: var(--text-1);
+  font-weight: 550;
+}
+
+.nf-status-slim-reason {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nf-status-slim-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.nf-status-slim-details {
+  position: relative;
+  margin: 0;
+}
+
+.nf-status-slim-details summary {
+  cursor: pointer;
+  color: var(--text-2);
+  font-size: calc(11.5px * var(--ui-scale));
+}
+
+.nf-status-slim-details-popover {
+  position: absolute;
+  right: 0;
+  top: 22px;
+  z-index: 30;
+  width: 340px;
+  max-width: 70vw;
+  padding: 10px 12px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-panel);
+  background: var(--surface-3);
+  box-shadow: var(--shadow-panel);
+  color: var(--text-2);
+  font-size: calc(11.5px * var(--ui-scale));
+  line-height: 1.45;
+}
+
+.nf-status-slim-details-popover p {
+  margin: 0;
+}
+
+.nf-status-slim-details-popover .nf-status-meta {
+  margin-top: 8px;
+}
+
+@media (max-width: 760px) {
+  .nf-status-panel {
+    grid-template-columns: 16px minmax(0, 1fr);
+  }
+
+  .nf-status-actions {
+    grid-column: 2;
+    justify-self: start;
+    flex-wrap: wrap;
+  }
+}
+
+/* Persistent save-failure recovery surface (R4). Shell chrome between the
+   Toolbar and the canvas panel, matching DraftMaterializeBanner and the R3
+   DocumentStatusPanel: one neutral panel, one border, a warning/danger icon and
+   title, body copy, actions on the right. No colored left stripe and no danger
+   title bar. */
+.nf-save-failure {
+  flex: none;
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 10px 14px;
+  padding: 12px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-panel);
+  background: var(--surface-1);
+  animation: nf-status-appear 120ms var(--motion);
+}
+
+.nf-save-failure-icon {
+  margin-top: 1px;
+  color: var(--danger);
+}
+
+.nf-save-failure[data-save-failure-tone='warning'] .nf-save-failure-icon,
+.nf-save-failure[data-save-failure-tone='warning'] .nf-save-failure-title {
+  color: var(--warning);
+}
+
+.nf-save-failure-copy {
+  min-width: 0;
+}
+
+.nf-save-failure-title {
+  display: block;
+  color: var(--danger);
+  font-size: calc(12.5px * var(--ui-scale));
+  font-weight: 600;
+}
+
+.nf-save-failure-hint {
+  margin: 4px 0 0;
+  color: var(--text-2);
+  font-size: calc(12px * var(--ui-scale));
+  line-height: 1.45;
+}
+
+.nf-save-failure-paused {
+  margin: 2px 0 0;
+  color: var(--text-3);
+  font-size: calc(11.5px * var(--ui-scale));
+  line-height: 1.45;
+}
+
+/* The shared Details disclosure sits after the body copy, before the actions
+   (dialogs.md §3.4). It keeps its own geometry; only the banner's top spacing
+   is tightened. */
+.nf-save-failure .nf-details {
+  margin-top: 6px;
+}
+
+/* Recovery surface: one message plus its Details value, in the same slot. */
+.nf-recovery-error .nf-details {
+  margin-top: 4px;
+}
+
+.nf-save-failure-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  max-width: 360px;
+}
+
+@media (max-width: 760px) {
+  .nf-save-failure {
+    grid-template-columns: 16px minmax(0, 1fr);
+  }
+
+  .nf-save-failure-actions {
+    grid-column: 2;
+    justify-content: flex-start;
+    justify-self: start;
+    max-width: none;
+  }
+}
+
+/* Read-only package recovery tab. Never a modal: it must stay inspectable. */
+.nf-recovery {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 36px 40px 56px;
+  background: var(--bg-canvas);
+}
+
+.nf-recovery-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 24px;
+  max-width: 860px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--border-1);
+}
+
+.nf-recovery-heading {
+  flex: 1 1 420px;
+  min-width: 0;
+}
+
+.nf-recovery-eyebrow {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--warning);
+  font-size: calc(10.5px * var(--ui-scale));
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.nf-recovery-title {
+  margin: 0;
+  color: var(--text-1);
+  font-family: var(--ui-font);
+  font-size: calc(21px * var(--ui-scale));
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.nf-recovery-subtitle {
+  margin: 4px 0 0;
+  color: var(--text-2);
+  font-size: calc(13px * var(--ui-scale));
+}
+
+.nf-recovery-copy {
+  max-width: 660px;
+  margin: 10px 0 0;
+  color: var(--text-2);
+  font-size: calc(12.5px * var(--ui-scale));
+  line-height: 1.55;
+}
+
+.nf-recovery-pill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-control);
+  background: var(--surface-1);
+  color: var(--warning);
+  font-size: calc(10.5px * var(--ui-scale));
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.nf-recovery-meta {
+  display: grid;
+  grid-template-columns: minmax(120px, 0.3fr) minmax(0, 1fr);
+  gap: 12px 24px;
+  max-width: 860px;
+  margin: 20px 0 0;
+}
+
+.nf-recovery-meta div {
+  min-width: 0;
+}
+
+.nf-recovery-meta-wide {
+  grid-column: 1 / -1;
+}
+
+.nf-recovery-meta dt {
+  margin-bottom: 3px;
+  color: var(--text-3);
+  font-size: calc(10.5px * var(--ui-scale));
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.nf-recovery-meta dd {
+  margin: 0;
+  color: var(--text-2);
+  font-size: calc(12.5px * var(--ui-scale));
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.nf-recovery-meta code {
+  font-family: var(--font-mono);
+  font-size: calc(11px * var(--ui-scale));
+  color: var(--text-3);
+}
+
+/* The Reason row keeps the short line; the raw core sentence is its Details. */
+.nf-recovery-meta dd .nf-details {
+  margin-top: 4px;
+}
+
+.nf-recovery-details {
+  max-width: 860px;
+  margin-top: 14px;
+  color: var(--text-2);
+  font-size: calc(12px * var(--ui-scale));
+}
+
+.nf-recovery-details summary {
+  cursor: pointer;
+  color: var(--text-3);
+}
+
+.nf-recovery-details ul {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  line-height: 1.55;
+}
+
+.nf-recovery-details li {
+  overflow-wrap: anywhere;
+}
+
+.nf-recovery-backups {
+  max-width: 860px;
+  margin-top: 26px;
+}
+
+.nf-recovery-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+  margin-bottom: 10px;
+}
+
+.nf-recovery-section-head h2 {
+  margin: 0;
+  color: var(--text-1);
+  font-size: calc(13px * var(--ui-scale));
+  font-weight: 600;
+}
+
+.nf-recovery-section-head span {
+  color: var(--text-3);
+  font-size: calc(11.5px * var(--ui-scale));
+}
+
+.nf-recovery-backup-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 4px;
+  background: var(--surface-1);
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-control);
+}
+
+.nf-recovery-backup {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 8px;
+  border-radius: var(--radius-control);
+}
+
+.nf-recovery-backup:hover {
+  background: var(--accent-soft);
+}
+
+.nf-recovery-backup-invalid {
+  opacity: 0.62;
+}
+
+.nf-recovery-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.nf-recovery-actions .nf-button {
+  gap: 6px;
+}
+
+.nf-recovery-actions .nf-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.nf-prosemirror {
+  outline: none;
+  position: relative;
+  z-index: 1;
+  min-height: 200px;
+  caret-color: var(--accent);
+}
+
+.nf-prosemirror ::selection {
+  background: var(--accent-soft);
+}
+
+.nf-chapter {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: var(--nf-chapter-gap);
+}
+
+.nf-chapter-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 14px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border-1);
+}
+
+.nf-chapter-label {
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.nf-chapter-title {
+  margin: 0;
+  padding: 1px 2px;
+  border-radius: var(--radius-control);
+  font-family: var(--ui-font);
+  font-size: 20px;
+  line-height: 1.3;
+  font-weight: 600;
+  color: var(--text-1);
+  text-align: left;
+  align-self: flex-start;
+}
+
+.nf-chapter-title:hover {
+  background: var(--surface-1);
+}
+
+.nf-chapter-title-input {
+  width: 100%;
+  padding: 1px 2px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--surface-1);
+  box-shadow: inset 0 0 0 1px var(--border-2);
+  font-family: var(--ui-font);
+  font-size: 20px;
+  line-height: 1.3;
+  font-weight: 600;
+  color: var(--text-1);
+  outline: none;
+}
+
+.nf-chapter-blocks {
+  display: block;
+}
+
+.nf-chapter-blocks > div {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nf-child-row-gap);
+}
+
+/* A legacy chapter can be empty; the editor keeps its title and this row. */
+.nf-chapter-empty {
+  display: flex;
+  align-items: center;
+  min-height: 34px;
+  margin-top: 6px;
+  padding: 0 10px;
+  border: 1px dashed var(--border-1);
+  border-radius: var(--radius-control);
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.nf-chapter-empty-copy {
+  font-style: italic;
+}
+
+/* Per-chapter add row: it belongs to this chapter, not to "the last one". */
+.nf-chapter-footer {
+  display: flex;
+  margin-top: 10px;
+  padding-left: 2px;
+}
+
+.nf-chapter-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 6px;
+  margin-left: -6px;
+  border-radius: var(--radius-control);
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.nf-chapter-add:hover {
+  background: var(--surface-1);
+  color: var(--text-1);
+}
+
+.nf-chapter-add:focus-visible {
+  outline: 2px solid var(--accent-ring);
+  outline-offset: 1px;
+  color: var(--text-1);
+}
+
+.nf-block-node {
+  display: contents;
+}
+
+.nf-block-inner {
+  display: block;
+  width: 100%;
+}
+
+/* TipTap's React node view inserts the real contentDOM as a child. */
+.nf-block-inner[data-collapsed="true"] > div > .react-renderer.node-calloutLane,
+.nf-block-inner[data-collapsed="true"] > div > .react-renderer.node-branchChildren {
+  display: none;
+}
+
+/* One row = [card][child group]. The group offsets itself to the shared depth
+   column; the editor never wraps, it scrolls horizontally. */
+.nf-block-inner > div {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  gap: 0;
+}
+
+.nf-block-inner > div > .react-renderer.node-blockBody,
+.nf-block-inner > div > .react-renderer.node-branchChildren {
+  display: contents;
+}
+
+.nf-block-body {
+  position: relative;
+  flex: 0 0 auto;
+  min-width: var(--nf-child-min-width);
+  max-width: var(--nf-child-max-width);
+  padding: var(--nf-card-padding);
+  /* Continuous note-card surface; Page cards/print keep the shared radius. */
+  border-radius: var(--nf-note-radius);
+  background: var(--note-surface);
+  transition: background 120ms var(--motion), box-shadow 120ms var(--motion);
+}
+
+/* Top-level and child cards share the same note surface: a top-level block is a
+   note too, not canvas transparency. */
+.nf-block-body[data-top-level="true"] {
+  min-width: var(--nf-top-level-min-width);
+  max-width: var(--nf-top-level-max-width);
+}
+
+.nf-block-body:hover {
+  background: var(--note-surface-hover);
+}
+
+.nf-block-body[data-active="true"] {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.nf-block-body[data-drop="before"]::after,
+.nf-block-body[data-drop="after"]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--accent);
+  border-radius: 1px;
+}
+
+.nf-block-body[data-drop="before"]::after {
+  top: -13px;
+}
+
+.nf-block-body[data-drop="after"]::after {
+  bottom: -13px;
+}
+
+.nf-block-prose {
+  outline: none;
+  font-family: var(--ui-font);
+  font-size: 15.5px;
+  line-height: 1.55;
+  color: var(--text-1);
+  overflow-wrap: break-word;
+}
+
+.nf-block-prose > *:first-child {
+  margin-top: 0;
+}
+
+.nf-block-prose > *:last-child {
+  margin-bottom: 0;
+}
+
+/* The React node-view wrapper is the first child of `.nf-block-prose`, so the
+   direct reset above never reaches the real heading/paragraph. Reset only the
+   wrapper's first/last element; nested margins elsewhere stay intact. */
+.nf-block-prose > :first-child > :first-child {
+  margin-top: 0;
+}
+
+.nf-block-prose > :last-child > :last-child {
+  margin-bottom: 0;
+}
+
+/* Text-anchor marker: dotted underline + dot, visible on every resolved span.
+   The mark carries data-anchor-mark/-ids so tests can assert the binding. */
+.nf-anchor-mark {
+  text-decoration-line: underline;
+  text-decoration-style: dotted;
+  text-decoration-color: var(--accent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.22em;
+  border-radius: 2px;
+}
+
+.nf-anchor-mark[data-anchor-ids]::after {
+  content: "";
+  display: inline-block;
+  width: 4px;
+  height: 4px;
+  margin-left: 2px;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: 0.35em;
+}
+
+.nf-anchor-mark[data-anchor-selected="true"] {
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+  text-decoration-color: var(--accent);
+}
+
+/* An anchor with no live outgoing branch is idle: the binding and anchor
+   record survive (so undo restores them exactly), but the marker is gone. */
+.nf-anchor-mark[data-anchor-idle="true"] {
+  text-decoration-line: none;
+}
+
+.nf-anchor-mark[data-anchor-idle="true"]::after,
+.nf-formula-anchor[data-anchor-idle="true"]::after {
+  display: none;
+}
+
+.nf-anchor-mark[data-anchor-idle="true"][data-anchor-selected="true"] {
+  background: transparent;
+  box-shadow: none;
+}
+
+/* Whole-formula anchor (M3c1): the math node view carries data-anchor-ids.
+   The dot is durable while the formula has at least one anchored branch. */
+.nf-formula-anchor {
+  position: relative;
+}
+
+.nf-formula-anchor[data-anchor-ids]::after {
+  content: "";
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.nf-formula-anchor[data-type="block-math"][data-anchor-ids]::after {
+  right: 6px;
+  top: 6px;
+}
+
+.nf-formula-anchor[data-type="inline-math"][data-anchor-ids]::after {
+  right: -5px;
+  top: -2px;
+}
+
+.nf-formula-anchor[data-anchor-selected="true"] {
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+  border-radius: 3px;
+}
+
+.nf-formula-anchor.ProseMirror-selectednode {
+  outline: 1px dashed var(--accent);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+/* Best-effort formula-term geometry (M3c2b): a live KaTeX text rect, rendered
+   as a DOM overlay. No coordinates are stored; a missing unique match keeps
+   the formula rectangle and quote chip. */
+.nf-formula-term-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.nf-formula-term-highlight {
+  position: absolute;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--accent-strong) 14%, transparent);
+  box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--accent-strong) 80%, transparent);
+  pointer-events: none;
+}
+
+.nf-formula-term-highlight[data-anchor-term-ids]::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: -3px;
+  width: 5px;
+  height: 5px;
+  margin-top: -2.5px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.nf-formula-term-highlight[data-anchor-selected="true"] {
+  background: color-mix(in srgb, var(--accent-strong) 28%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-strong) 90%, transparent);
+}
+
+.nf-block-body[data-anchor-markers="true"] .nf-formula-term-highlight::after {
+  visibility: hidden;
+}
+
+/* Code range anchor (M3c3a): subtle per-line highlight and a gutter dot at the
+   first selected line. The layer never receives pointer events, so text
+   selection inside the code block stays native. */
+.nf-code-anchor-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.nf-code-anchor-range {
+  position: absolute;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent-strong) 14%, transparent);
+  box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--accent-strong) 80%, transparent);
+  pointer-events: none;
+}
+
+.nf-code-anchor-range[data-anchor-selected="true"] {
+  background: color-mix(in srgb, var(--accent-strong) 28%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-strong) 90%, transparent);
+}
+
+.nf-code-anchor-marker {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 1px var(--surface-1);
+  pointer-events: none;
+}
+
+.nf-code-anchor-marker[data-anchor-selected="true"] {
+  box-shadow:
+    0 0 0 1px var(--surface-1),
+    0 0 0 3px var(--accent-soft);
+}
+
+.nf-block-prose pre[data-anchor-kind="code"] {
+  position: relative;
+}
+
+.nf-block-prose pre[data-anchor-kind="code"][data-anchor-selected="true"] {
+  outline: 1px solid var(--accent);
+  outline-offset: 3px;
+}
+
+/* Marker buttons replace the decorative dot on the selected block only. */
+.nf-anchor-markers {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.nf-anchor-marker {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border-radius: 50%;
+  background: transparent;
+  pointer-events: auto;
+}
+
+.nf-anchor-marker-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 1px var(--surface-1);
+}
+
+.nf-anchor-marker:hover {
+  background: var(--accent-soft);
+}
+
+.nf-anchor-marker[data-anchor-state="broken"] .nf-anchor-marker-dot,
+.nf-anchor-marker[data-anchor-state="ambiguous"] .nf-anchor-marker-dot,
+.nf-anchor-marker[data-anchor-state="block-missing"] .nf-anchor-marker-dot {
+  background: var(--warning);
+}
+
+.nf-anchor-marker:focus-visible {
+  outline: 2px solid var(--accent-ring);
+  outline-offset: 1px;
+}
+
+/* Idle anchors keep their binding but lose every visual marker, including
+   overlays that may still be mounted between a branch deletion and the next
+   editor rebuild. */
+.nf-anchor-marker[data-anchor-idle="true"],
+.nf-formula-term-highlight[data-anchor-idle="true"],
+.nf-code-anchor-range[data-anchor-idle="true"],
+.nf-code-anchor-marker[data-anchor-idle="true"] {
+  display: none;
+}
+
+.nf-block-body[data-anchor-markers="true"] .nf-anchor-mark[data-anchor-ids]::after,
+.nf-block-body[data-anchor-markers="true"] .nf-formula-anchor[data-anchor-ids]::after {
+  visibility: hidden;
+}
+
+/* Card chrome (S2.2): one bottom row inside
+   the card. It is in flow, so a card with a state or a reference grows by one
+   row and nothing is absolutely positioned over the card edge or the next
+   card. Order is state first, then references; the row wraps. */
+.nf-block-chrome {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  margin-top: 6px;
+}
+
+.nf-anchor-warning {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 1 auto;
+  max-width: 100%;
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid var(--warning);
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+  color: var(--warning);
+  font-family: var(--ui-font);
+  font-size: 10.5px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.nf-anchor-warning:hover {
+  background: var(--surface-3);
+}
+
+.nf-anchor-warning:focus-visible {
+  outline: 2px solid var(--accent-ring);
+  outline-offset: 1px;
+}
+
+/* Reference chips (M3d1) live in the card's chrome row. See also keeps the
+   dashed border and Referenced by the solid one: a non-colour cue. */
+.nf-ref-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: 0 1 auto;
+  max-width: 174px;
+  height: 20px;
+  padding: 0 6px;
+  border: 1px dashed var(--border-2);
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-family: var(--ui-font);
+  font-size: 10.5px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.nf-ref-chip:hover {
+  border-color: var(--accent);
+  color: var(--text-1);
+}
+
+.nf-ref-chip:focus-visible {
+  outline: 2px solid var(--accent-ring);
+  outline-offset: 1px;
+}
+
+.nf-ref-chip-kind {
+  flex: 0 0 auto;
+  color: var(--accent);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  font-size: 8.5px;
+}
+
+.nf-ref-chip-quote {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 64px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--accent);
+}
+
+.nf-ref-chip-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nf-ref-chip-referenced-by {
+  border-style: solid;
+}
+
+.nf-ref-chip-referenced-by .nf-ref-chip-kind {
+  color: var(--text-3);
+}
+
+.nf-block-prose p {
+  margin: 0 0 8px;
+}
+
+.nf-block-prose h1,
+.nf-block-prose h2,
+.nf-block-prose h3 {
+  font-family: var(--ui-font);
+  font-weight: 600;
+  color: var(--text-1);
+  margin: 12px 0 6px;
+}
+
+.nf-block-prose h1 {
+  font-size: 20px;
+  line-height: 1.3;
+}
+
+.nf-block-prose h2 {
+  font-size: 18px;
+  line-height: 1.35;
+}
+
+.nf-block-prose h3 {
+  font-size: 16px;
+  line-height: 1.4;
+}
+
+.nf-block-prose ul,
+.nf-block-prose ol {
+  margin: 4px 0 8px;
+  padding-left: 20px;
+}
+
+.nf-block-prose li {
+  margin: 2px 0;
+}
+
+.nf-block-prose li > p {
+  margin: 0;
+}
+
+/* List markers --------------------------------------------------------------
+   Tailwind preflight resets every `ul`/`ol` to `list-style: none`, so the block
+   prose had indentation but no marker at any depth. Restore the markers only
+   for the editor prose (Continuous Edit/Read and the Page Edit overlay, which
+   share the extension set); menus, sidebars, settings, dialogs and the Page
+   renderer keep their own explicit `.nf-li-marker` glyphs and its print
+   compositor never mounts this scope.
+
+   The depth cycle counts any list ancestor, so a mixed `ol` inside `ul` still
+   gets the depth-2 marker for its type. Depth 1–6 cycle; deeper nesting keeps
+   the depth-6 step (the marker stays visible, it just repeats). The 20 px
+   padding-left above is the marker gutter: an outside marker is painted there,
+   inside the card, so it is never clipped. */
+.nf-block-prose ul {
+  list-style-type: disc;
+}
+
+.nf-block-prose :is(ul, ol) ul {
+  list-style-type: circle;
+}
+
+.nf-block-prose :is(ul, ol) :is(ul, ol) ul {
+  list-style-type: square;
+}
+
+.nf-block-prose :is(ul, ol) :is(ul, ol) :is(ul, ol) ul {
+  list-style-type: disc;
+}
+
+.nf-block-prose :is(ul, ol) :is(ul, ol) :is(ul, ol) :is(ul, ol) ul {
+  list-style-type: circle;
+}
+
+.nf-block-prose
+  :is(ul, ol)
+  :is(ul, ol)
+  :is(ul, ol)
+  :is(ul, ol)
+  :is(ul, ol)
+  ul {
+  list-style-type: square;
+}
+
+.nf-block-prose ol {
+  list-style-type: decimal;
+}
+
+.nf-block-prose :is(ul, ol) ol {
+  list-style-type: lower-alpha;
+}
+
+.nf-block-prose :is(ul, ol) :is(ul, ol) ol {
+  list-style-type: lower-roman;
+}
+
+.nf-block-prose :is(ul, ol) :is(ul, ol) :is(ul, ol) ol {
+  list-style-type: decimal;
+}
+
+.nf-block-prose :is(ul, ol) :is(ul, ol) :is(ul, ol) :is(ul, ol) ol {
+  list-style-type: lower-alpha;
+}
+
+.nf-block-prose
+  :is(ul, ol)
+  :is(ul, ol)
+  :is(ul, ol)
+  :is(ul, ol)
+  :is(ul, ol)
+  ol {
+  list-style-type: lower-roman;
+}
+
+/* The marker is a quiet label, not content: the muted text role. */
+.nf-block-prose li::marker {
+  color: var(--text-3);
+}
+
+/* The Page Edit overlay is the only block prose on fixed light paper; its
+   markers follow the page muted role instead of the shell theme so the marker
+   does not change colour with the app theme. Page Read and print render no
+   block prose at all. */
+.nf-page-scope .nf-block-prose li::marker {
+  color: var(--nf-page-muted);
+}
+
+.nf-block-prose blockquote {
+  margin: 8px 0;
+  padding-left: 12px;
+  border-left: 2px solid var(--border-2);
+  color: var(--text-2);
+}
+
+.nf-block-prose code {
+  font-family: var(--mono-font);
+  font-size: 0.82em;
+  background: var(--surface-2);
+  border-radius: 3px;
+  padding: 1px 4px;
+}
+
+.nf-block-prose pre {
+  margin: 8px 0;
+  padding: 10px 12px;
+  background: var(--surface-2);
+  border-radius: var(--radius-control);
+  overflow-x: auto;
+  font-family: var(--mono-font);
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+.nf-block-prose pre code {
+  background: transparent;
+  padding: 0;
+  font-size: inherit;
+}
+
+/* Inline-code live preview: the canonical mark stays; widget backticks show at
+   both ends only while the caret is inside the marked range. */
+.nf-block-prose .nf-inline-code-delim {
+  margin: 0 1px;
+  color: var(--text-3);
+  font-family: var(--mono-font);
+  font-size: 0.82em;
+  user-select: none;
+  pointer-events: none;
+}
+
+/* Heading marker: the `#` affordance at the start of an editable heading. It is
+   never document text; the inline-code delimiter above is its styling twin. */
+.nf-block-prose .nf-heading-marker {
+  margin-right: 0.3em;
+  color: var(--text-3);
+  font-family: var(--mono-font);
+  font-size: 0.82em;
+  user-select: none;
+  pointer-events: none;
+}
+
+.nf-block-prose a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.nf-block-prose img {
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--nf-card-radius);
+  display: block;
+}
+
+/* Canonical image nodes fill the block content width and keep their intrinsic
+   aspect ratio. The node view owns both the image and the missing placeholder. */
+.nf-image-node {
+  display: block;
+  width: 100%;
+  margin: 8px 0 0;
+}
+
+.nf-image-el {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--nf-card-radius);
+}
+
+.nf-image-missing {
+  display: flex;
+  width: 100%;
+  min-height: 104px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 16px;
+  border: 1px dashed var(--border-2);
+  border-radius: var(--nf-card-radius);
+  background: var(--surface-2);
+  color: var(--text-2);
+  text-align: center;
+}
+
+.nf-image-missing-title {
+  color: var(--text-1);
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.nf-image-missing-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono-font);
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+
+.nf-image-missing-hint {
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+/* Image anchor geometry (M3c3b2). The frame owns the rendered image; overlay
+   regions are positioned in percentages from the canonical normalized rect, so
+   a display resize never changes the anchor. */
+.nf-image-frame {
+  position: relative;
+  display: block;
+  line-height: 0;
+}
+
+.nf-image-regions {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.nf-image-region {
+  position: absolute;
+  pointer-events: none;
+}
+
+.nf-image-region-outline {
+  position: absolute;
+  inset: 0;
+  border: 1.5px solid transparent;
+  border-radius: 3px;
+  cursor: pointer;
+  pointer-events: auto;
+  /* Selected/hover is border + numbered marker only. A translucent fill over
+     the image obscures the pixels a region anchor refers to. */
+  transition: border-color 120ms var(--motion);
+}
+
+.nf-image-region:hover .nf-image-region-outline,
+.nf-image-region[data-anchor-selected="true"] .nf-image-region-outline {
+  border-color: var(--accent);
+  background: transparent;
+}
+
+.nf-image-region-marker {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  display: inline-flex;
+  width: 22px;
+  height: 22px;
+  align-items: center;
+  justify-content: center;
+  transform: translate(-35%, -35%);
+  border: 1px solid var(--accent);
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--accent);
+  font-family: var(--ui-font);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  pointer-events: auto;
+}
+
+.nf-image-region-marker:hover,
+.nf-image-region[data-anchor-selected="true"] .nf-image-region-marker {
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.nf-image-region-marker:focus-visible {
+  outline: 2px solid var(--accent-ring);
+  outline-offset: 2px;
+}
+
+.nf-image-region-point .nf-image-region-marker {
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 0 4px var(--accent-soft);
+}
+
+.nf-image-draw-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.nf-image-draw-hint {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--border-2);
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 10px;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.nf-image-draft {
+  position: absolute;
+  z-index: 4;
+  border: 1.5px solid var(--accent);
+  border-radius: 3px;
+  background: var(--accent-soft);
+  pointer-events: none;
+}
+
+.nf-image-draft-pending {
+  border-style: dashed;
+}
+
+.nf-image-draft-point {
+  width: 0 !important;
+  height: 0 !important;
+  border: 0;
+  background: transparent;
+}
+
+.nf-image-draft-point::before {
+  content: "";
+  position: absolute;
+  top: -9px;
+  left: -9px;
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 3px var(--surface-1);
+}
+
+.nf-image-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 24px;
+  margin-top: 6px;
+  color: var(--text-2);
+  font-family: var(--ui-font);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.nf-image-action {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 11px;
+  line-height: 1;
+}
+
+.nf-image-action:hover {
+  border-color: var(--border-2);
+  color: var(--text-1);
+}
+
+.nf-image-action-primary {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text-1);
+}
+
+.nf-image-action-note {
+  color: var(--text-3);
+}
+
+.nf-image-action-error {
+  color: var(--danger);
+}
+
+
+.nf-block-prose table {
+  border-collapse: collapse;
+  margin: 8px 0;
+  width: 100%;
+  font-size: 14px;
+}
+
+.nf-block-prose th,
+.nf-block-prose td {
+  border: 1px solid var(--border-1);
+  padding: 5px 8px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.nf-block-prose th {
+  background: var(--surface-2);
+  font-weight: 600;
+}
+
+.nf-block-prose hr {
+  border: 0;
+  border-top: 1px solid var(--border-1);
+  margin: 12px 0;
+}
+
+.nf-block-prose .katex {
+  font-size: 1em;
+}
+
+.nf-block-prose [data-type="block-math"],
+.nf-block-prose .block-math {
+  margin: 12px 0;
+  text-align: center;
+  overflow-x: auto;
+}
+
+.nf-block-prose p.is-empty {
+  position: relative;
+}
+
+.nf-block-prose p.is-empty::before {
+  content: attr(data-placeholder);
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-3);
+  pointer-events: none;
+  opacity: 0;
+  font-family: var(--ui-font);
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+.nf-block-body[data-active="true"] .nf-block-prose p.is-empty::before {
+  opacity: 1;
+}
+
+/* Collapse lives at the top-right of the card, not in an in-flow footer: a
+   one-line block with children stays one line tall. It uses the same 18 px
+   circle as the add controls (border + surface), so the card chrome reads as one
+   family; its center sits on the right edge, like the add-child control. */
+.nf-branch-port {
+  position: absolute;
+  right: -9px;
+  top: -9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  /* No horizontal padding in the expanded state: the chevron center stays on
+     the same vertical line as the add-child control below it. A multi-digit
+     count grows the pill to the left from the fixed right edge. */
+  padding: 0;
+  border: 1px solid var(--border-2);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  opacity: 0;
+  transition: opacity 120ms var(--motion), background 120ms var(--motion);
+  z-index: 4;
+}
+
+.nf-block-body:hover .nf-branch-port,
+.nf-block-body[data-active="true"] .nf-branch-port,
+.nf-branch-port:focus-visible {
+  opacity: 1;
+}
+
+.nf-port-chevron {
+  transform: rotate(90deg);
+}
+
+.nf-branch-port[data-collapsed="true"] {
+  opacity: 1;
+}
+
+.nf-branch-port[data-collapsed="true"] .nf-port-chevron {
+  display: none;
+}
+
+.nf-port-dot {
+  display: none;
+}
+
+/* The count lives inside the same circle; it never draws a second bubble. */
+.nf-branch-port[data-collapsed="true"] .nf-port-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 3px;
+  color: var(--text-2);
+  font-size: 10px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.nf-branch-port:hover {
+  background: var(--surface-3);
+  color: var(--text-1);
+}
+
+.nf-gutter {
+  position: absolute;
+  left: -16px;
+  top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  width: 14px;
+  opacity: 0;
+  transition: opacity 120ms var(--motion);
+}
+
+.nf-block-body:hover .nf-gutter,
+.nf-block-body[data-active="true"] .nf-gutter,
+.nf-gutter:focus-within {
+  opacity: 1;
+}
+
+.nf-gutter-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 20px;
+  border-radius: var(--radius-control);
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.nf-gutter-button:hover {
+  background: var(--surface-3);
+  color: var(--text-1);
+}
+
+.nf-gutter-handle {
+  cursor: grab;
+}
+
+body.nf-dragging-block {
+  cursor: grabbing;
+  user-select: none;
+}
+
+body.nf-dragging-block .nf-gutter-handle {
+  cursor: grabbing;
+}
+
+.nf-gutter-handle:active {
+  cursor: grabbing;
+}
+
+/* Right edge center adds a child (the branch port); bottom edge adds a
+   sibling. Both are overlays so hovering never changes card geometry. */
+.nf-add-edge {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--border-2);
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--text-2);
+  opacity: 0;
+  transition: opacity 120ms var(--motion), background 120ms var(--motion);
+  z-index: 2;
+}
+
+.nf-add-child {
+  right: -8px;
+  top: 50%;
+  width: 16px;
+  height: 16px;
+  transform: translateY(-50%);
+}
+
+.nf-add-sibling {
+  bottom: -9px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+/* Reference chips own the bottom-right overlay. Move the add-sibling control
+   to the left corner on those cards so the two never cover each other; both
+   remain overlays, so card geometry is unchanged. */
+.nf-block-body[data-has-references="true"] .nf-add-sibling {
+  left: 12px;
+  right: auto;
+  transform: none;
+}
+
+.nf-block-body:hover .nf-add-edge,
+.nf-block-body[data-active="true"] .nf-add-edge,
+.nf-add-edge:focus-visible {
+  opacity: 1;
+}
+
+.nf-add-edge:hover {
+  background: var(--surface-3);
+  color: var(--text-1);
+}
+
+/* The child group is a flow sibling of its own parent card. Parent-relative
+   placement (D23): its left edge is the card's right edge plus the gap; there
+   is no global x per depth. Deep branches overflow into the editor's
+   horizontal scroll instead of wrapping. */
+.nf-branch-children {
+  flex: 0 0 auto;
+  margin-left: var(--nf-child-gap);
+}
+
+.nf-branch-children-measure {
+  display: block;
+}
+
+.nf-branch-children-inner {
+  display: block;
+}
+
+.nf-branch-children-inner > div {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nf-child-row-gap);
+}
+
+/* ----------------------------------------------------------- below stack */
+/*
+ * Anchored callouts and wrapped direct children are an editor projection, not
+ * canonical structure. With a below stack the parent card and the lane occupy
+ * the left column; direct children that fit stay in the right group beside the
+ * card. The right group is absolutely placed so a tall subtree never pushes
+ * the lane away from the card; its height is reserved through
+ * `--nf-right-group-height` so following blocks cannot overlap it.
+ */
+.nf-block-inner[data-callouts="true"] > div {
+  position: relative;
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  min-height: var(--nf-right-group-height, 0px);
+  isolation: isolate;
+}
+
+/* `--nf-right-group-height` is a per-node reservation, but custom properties
+   inherit. Reset it on every nested renderer, not only on a callout node: a
+   descendant with callouts but no right group of its own must not reserve its
+   ancestor's height. Without this, a callout-only row inherited the parent's
+   reservation, the parent's group measured the inflated row, and the value
+   compounded on each resize until a chapter was millions of pixels tall. A
+   nested node that does have a right group sets its own value again from
+   BranchChildrenView. */
+.nf-block-inner > div > .react-renderer {
+  --nf-right-group-height: 0px;
+}
+
+/* Below-stack stacking order: the parent card keeps its bottom controls on
+   top, the anchored callout lane paints above the direct-child column, and the
+   right group stays behind both. The safe zone still prevents overlap; this
+   order is the safety net for transient measure/reflow states so an anchor
+   child can never be hidden behind a direct child. */
+.nf-block-inner[data-callouts="true"]
+  > div
+  > .react-renderer.node-blockBody
+  > .nf-block-body {
+  z-index: var(--nf-z-card);
+}
+
+.nf-block-inner[data-callouts="true"] > div > .react-renderer.node-calloutLane {
+  position: relative;
+  z-index: var(--nf-z-lane);
+}
+
+.nf-block-inner[data-callouts="true"] > div > .react-renderer.node-branchChildren {
+  z-index: var(--nf-z-right-group);
+}
+
+.nf-block-inner[data-callouts="true"] > div > .react-renderer.node-calloutLane {
+  width: 100%;
+}
+
+/* A narrow parent keeps its own measured card width even when the callout lane
+   grows past it; without this the card would stretch to the lane column. */
+.nf-block-inner[data-callouts="true"]
+  > div
+  > .react-renderer.node-blockBody
+  > .nf-block-body {
+  width: max-content;
+}
+
+.nf-block-inner[data-callouts="true"] > div > .react-renderer.node-branchChildren {
+  position: absolute;
+  top: 0;
+  /* Only the lane's excess past the parent pushes the right group. The lane
+     starts at the parent's left edge, so this equals
+     max(parent.right, lane.right) + siblingGap. */
+  left: calc(var(--nf-lane-width, 100%) + var(--nf-child-gap));
+  display: block;
+}
+
+/* Keep collapse authoritative over the below-stack layout rules above. */
+.nf-block-inner[data-collapsed="true"] > div > .react-renderer.node-calloutLane,
+.nf-block-inner[data-collapsed="true"] > div > .react-renderer.node-branchChildren {
+  display: none;
+}
+
+.nf-block-inner[data-callouts="true"] > div > .react-renderer.node-branchChildren,
+.nf-block-inner[data-callouts="true"] > div > .react-renderer.node-branchChildren > .nf-branch-children {
+  margin-left: 0;
+}
+
+.nf-callout-lane {
+  width: 100%;
+  /* Keep the following row a few px clear of the last below-stack card. */
+  padding-bottom: 8px;
+}
+
+.nf-callout-measure {
+  width: var(--nf-lane-width, 100%);
+}
+
+.nf-callout-lane-inner {
+  display: block;
+  width: 100%;
+}
+
+.nf-callout-lane-inner > div {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nf-callout-lane-inner > div > .react-renderer.node-branchBlock {
+  display: contents;
+}
+
+/* A narrow parent can leave less than childMinWidth after the row indent.
+   Below-stack cards may shrink instead of overflowing the parent. */
+.nf-block-body[data-below-row="true"] {
+  min-width: 0;
+}
+
+/* The row offset is measured against the live anchor mark in the parent card.
+   The dot and dotted leader are decorative; the quote chip carries the text. */
+.nf-block-node.nf-callout-row {
+  position: relative;
+  display: block;
+  align-self: stretch;
+  margin-left: var(--nf-callout-offset, 0px);
+  max-width: calc(100% - var(--nf-callout-offset, 0px));
+  padding-top: 10px;
+}
+
+.nf-block-node.nf-callout-row .nf-block-body {
+  max-width: 100%;
+}
+
+/* Wrapped direct children are plain rows in the same below stack: no quote
+   chip, no anchor dot/leader, indented from the parent card left. */
+.nf-block-node.nf-below-row {
+  position: relative;
+  display: block;
+  align-self: stretch;
+  margin-left: var(--nf-row-indent);
+  max-width: calc(100% - var(--nf-row-indent));
+}
+
+.nf-block-node.nf-below-row .nf-block-body {
+  max-width: 100%;
+}
+
+.nf-callout-dot {
+  position: absolute;
+  top: 1px;
+  left: var(--nf-callout-dot-left, 0px);
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--accent);
+  opacity: 0.72;
+  pointer-events: none;
+}
+
+.nf-callout-leader {
+  position: absolute;
+  top: 3px;
+  left: var(--nf-callout-leader-left, 0px);
+  width: var(--nf-callout-leader-width, 0px);
+  border-top: 1px dotted var(--border-2);
+  pointer-events: none;
+}
+
+.nf-block-body[data-callout="true"] {
+  background: var(--note-surface);
+  box-shadow: inset 0 0 0 1px var(--border-1);
+}
+
+.nf-block-body[data-callout="true"]:hover {
+  background: var(--note-surface-hover);
+}
+
+.nf-block-body[data-callout="true"][data-active="true"] {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.nf-block-body[data-anchor-branch-selected="true"] {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.nf-callout-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin: -1px -1px 6px;
+}
+
+/*
+ * Anchor quote chip: squared app control (3 px), not a pill. The resting
+ * border stays border-1 (documented SC 1.4.11 exception); hover promotes the
+ * boundary to border-2, and selection uses the accent-soft fill with an
+ * accent-strong inset border.
+ */
+.nf-callout-quote {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  /* One chip height with the state and reference chips (20 px): the quote
+     carries a slightly larger 11 px face, so the line box is centred instead of
+     inflating the chip. A KaTeX formula may still grow past 20 px. */
+  min-height: 20px;
+  padding: 0 6px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-family: var(--ui-font);
+  font-size: 11px;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.nf-callout-quote:hover {
+  border-color: var(--border-2);
+  color: var(--text-1);
+}
+
+.nf-callout-quote[data-anchor-selected="true"] {
+  border-color: transparent;
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent-strong);
+  color: var(--text-1);
+}
+
+.nf-callout-quote:focus-visible {
+  outline: 2px solid var(--accent-ring);
+  outline-offset: 1px;
+}
+
+.nf-callout-quote-glyph {
+  color: var(--accent);
+  flex: 0 0 auto;
+}
+
+.nf-callout-quote-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Code anchors keep a code face and the same truncation. */
+.nf-callout-quote-code {
+  font-family: var(--mono-font);
+  font-size: 11px;
+}
+
+/* Inline KaTeX: a term or short whole formula, never wider than the chip. */
+.nf-callout-quote-formula {
+  display: inline-flex;
+  align-items: center;
+  max-width: min(180px, 100%);
+  overflow: hidden;
+}
+
+.nf-callout-quote-formula .katex {
+  font-size: 1.05em;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.nf-callout-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: 0 0 auto;
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid var(--warning);
+  border-radius: var(--radius-control);
+  color: var(--warning);
+  font-family: var(--ui-font);
+  font-size: 10.5px;
+  line-height: 1;
+}
+
+/* ------------------------------------------------------------------- edges */
+
+.nf-edge-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  z-index: var(--nf-z-edge);
+}
+
+.nf-edge-path {
+  stroke: var(--edge);
+  stroke-width: var(--nf-edge-width);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: stroke 120ms var(--motion), stroke-width 120ms var(--motion);
+}
+
+.nf-edge-trunk {
+  stroke: var(--edge);
+  stroke-width: var(--nf-edge-width);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: stroke 120ms var(--motion), stroke-width 120ms var(--motion);
+}
+
+.nf-edge-active {
+  stroke: var(--edge-active);
+  stroke-width: var(--nf-edge-width-active);
+}
+
+.nf-edge-muted {
+  stroke: var(--edge-muted);
+  stroke-width: var(--nf-edge-width-muted);
+}
+
+.nf-edge-defect {
+  stroke: var(--warning);
+  stroke-dasharray: 3 3;
+}
+
+/* The arrowhead is an explicit fixed-size polygon, not a marker: a short final
+   segment can never scale or squash it. */
+.nf-edge-arrow {
+  fill: var(--edge);
+  stroke: none;
+  pointer-events: none;
+}
+
+.nf-edge-arrow.nf-edge-active {
+  fill: var(--edge-active);
+  stroke: none;
+}
+
+.nf-edge-arrow.nf-edge-muted {
+  fill: var(--edge-muted);
+  stroke: none;
+}
+
+.nf-edge-arrow.nf-edge-defect {
+  fill: var(--warning);
+  stroke: none;
+}
+
+/* Reference edges (M3d1): dashed, thin, open chevron. They never share the
+   primary trunk and are routed only after cards are placed. B2: no state is
+   carried by a fade — the neutral stroke is legible at full opacity on the
+   canvas in both polarities (`--edge-reference`), and the dash pattern plus
+   the open chevron keep it distinct from the solid muted branches. */
+.nf-edge-reference {
+  stroke: var(--edge-reference);
+  stroke-width: var(--nf-edge-width);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 5 4;
+  transition: stroke 120ms var(--motion);
+}
+
+.nf-edge-reference.nf-edge-reference-active {
+  stroke: var(--edge-active);
+}
+
+.nf-edge-reference-arrow {
+  stroke: var(--edge-reference);
+  stroke-width: var(--nf-edge-width);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.nf-edge-reference-arrow.nf-edge-reference-active {
+  stroke: var(--edge-active);
+}
+
+.nf-edge-reference-hit {
+  pointer-events: stroke;
+  cursor: pointer;
+}
+
+.nf-edge-hit {
+  pointer-events: stroke;
+  cursor: pointer;
+}
+
+.nf-edge-trunk-hit {
+  pointer-events: stroke;
+  cursor: pointer;
+}
+
+/* ------------------------------------------------------------------ bubble */
+
+.nf-bubble {
+  display: flex;
+  align-items: center;
+  padding: 4px;
+  background: var(--surface-3);
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-overlay);
+  box-shadow: var(--shadow-panel);
+  z-index: 30;
+}
+
+.nf-bubble-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.nf-bubble-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-control);
+  color: var(--text-2);
+}
+
+.nf-bubble-button:hover {
+  background: var(--surface-2);
+  color: var(--text-1);
+}
+
+.nf-bubble-button[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* The highlighter row: four tone swatches, plus a remove control when the
+   selection already carries a tone. One row, no menu. */
+.nf-bubble-divider {
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: var(--border-1);
+}
+
+.nf-bubble-highlights {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.nf-bubble-swatch {
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--border-2);
+  border-radius: 50%;
+}
+
+.nf-bubble-swatch[data-highlight-swatch="blue"] {
+  background: var(--nf-highlight-blue);
+}
+
+.nf-bubble-swatch[data-highlight-swatch="green"] {
+  background: var(--nf-highlight-green);
+}
+
+.nf-bubble-swatch[data-highlight-swatch="amber"] {
+  background: var(--nf-highlight-amber);
+}
+
+.nf-bubble-swatch[data-highlight-swatch="rose"] {
+  background: var(--nf-highlight-rose);
+}
+
+/* Pressed is a neutral ring, not a second colour: the state must not rely on
+   hue alone against a hue-tinted swatch. */
+.nf-bubble-swatch[aria-pressed="true"] {
+  box-shadow: 0 0 0 2px var(--surface-3), 0 0 0 3px var(--text-1);
+}
+
+.nf-bubble-swatch:focus-visible {
+  outline: 2px solid var(--accent-ring);
+  outline-offset: 2px;
+}
+
+.nf-bubble-link {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.nf-bubble-input {
+  width: 220px;
+  height: 26px;
+  padding: 0 6px;
+  background: var(--surface-1);
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-control);
+  font-size: 12px;
+  outline: none;
+}
+
+.nf-bubble-input:focus {
+  border-color: var(--border-2);
+}
+
+/* ---------------------------------------------------------------- statusbar */
+
+/* A floating 24 px bar inset by 8 px; no border-top and no second toolbar. */
+.nf-statusbar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex: none;
+  height: 24px;
+  margin: 0 8px 8px;
+  padding: 0 10px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-strip);
+  background: var(--bg-sidebar);
+  font-size: calc(10.5px * var(--ui-scale));
+  color: var(--text-3);
+  user-select: none;
+}
+
+.nf-status-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.nf-status-secondary {
+  color: var(--text-3);
+}
+
+.nf-status-muted {
+  color: var(--text-3);
+}
+
+.nf-status-spacer {
+  flex: 1;
+}
+
+.nf-status-health {
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--warning);
+  font-size: calc(10.5px * var(--ui-scale));
+}
+
+.nf-status-health:hover {
+  background: color-mix(in srgb, var(--warning) 12%, transparent);
+}
+
+.nf-status-health:focus-visible {
+  outline: 2px solid var(--accent-ring);
+  outline-offset: 1px;
+}
+
+/* Document health's informational roll-up (idle/orphans/structure). It is
+   deliberately muted: none of these needs repair. */
+.nf-status-health-info {
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-3);
+  font-size: calc(10.5px * var(--ui-scale));
+}
+
+.nf-status-health-info:hover {
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+
+.nf-status-health-info:focus-visible {
+  outline: 2px solid var(--accent-ring);
+  outline-offset: 1px;
+}
+
+.nf-status-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+
+.nf-status-saved .nf-status-dot {
+  background: var(--success);
+}
+
+.nf-status-unsaved .nf-status-dot {
+  background: var(--warning);
+}
+
+.nf-status-saving .nf-status-dot {
+  background: var(--accent);
+}
+
+.nf-status-error {
+  color: var(--danger);
+}
+
+.nf-status-error .nf-status-dot {
+  background: var(--danger);
+}
+
+/* --------------------------------------------------------------- empty */
+
+.nf-empty-state {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: 40px;
+}
+
+.nf-empty-inner {
+  max-width: 380px;
+  text-align: left;
+}
+
+.nf-empty-title {
+  margin: 0 0 8px;
+  font-family: var(--ui-font);
+  font-size: calc(24px * var(--ui-scale));
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.nf-empty-title-small {
+  font-size: calc(19px * var(--ui-scale));
+}
+
+.nf-empty-copy {
+  margin: 0 0 16px;
+  color: var(--text-2);
+  font-size: calc(13px * var(--ui-scale));
+}
+
+.nf-empty-path {
+  display: block;
+  margin: 0 0 16px;
+  font-family: var(--mono-font);
+  font-size: calc(11px * var(--ui-scale));
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+
+.nf-empty-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.nf-empty-hint {
+  margin: 20px 0 0;
+  color: var(--text-3);
+  font-size: calc(11.5px * var(--ui-scale));
+}
+
+/* ----------------------------------------------------------------- buttons */
+
+.nf-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-control);
+  background: var(--surface-1);
+  color: var(--text-2);
+  font-size: calc(12.5px * var(--ui-scale));
+  transition: background 120ms var(--motion), border-color 120ms var(--motion);
+}
+
+.nf-button:hover {
+  background: var(--surface-2);
+  border-color: var(--border-2);
+  color: var(--text-1);
+}
+
+.nf-button-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.nf-button-primary:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  color: var(--accent-contrast);
+}
+
+.nf-button-danger {
+  border-color: var(--danger-border);
+  color: var(--danger);
+}
+
+.nf-button-danger:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+/* -------------------------------------------------------------------- find */
+
+/*
+ * Canvas header find cluster (docs/design/find-bar.md §2). One 28 px cluster
+ * inside the 34 px canvas header, in the empty centre between the left tools
+ * and the page/zoom/layout controls: no card, no shadow, no extra row, nothing
+ * overlays the note or the page. The input shrinks first at narrow widths; the
+ * count, arrows and close stay. Anatomy is query + count + previous/next +
+ * close, nothing else.
+ */
+.nf-find-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 1 360px;
+  min-width: 0;
+  max-width: 360px;
+  height: 28px;
+  padding: 0 1px;
+}
+
+.nf-find-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-control);
+  background: var(--surface-1);
+  color: var(--text-1);
+  font-family: var(--ui-font);
+  font-size: 12px;
+  line-height: 1;
+  outline: none;
+}
+
+.nf-find-input::placeholder {
+  color: var(--text-3);
+}
+
+.nf-find-input:focus-visible {
+  border-color: var(--accent-strong);
+  outline: 1px solid var(--accent-ring);
+  outline-offset: 0;
+}
+
+.nf-find-count {
+  flex: 0 0 auto;
+  padding: 0 5px;
+  color: var(--text-3);
+  font-family: var(--ui-font);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.nf-find-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 22px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.nf-find-button:hover:not(:disabled) {
+  border-color: var(--border-1);
+  background: var(--surface-1);
+  color: var(--text-1);
+}
+
+.nf-find-button:focus-visible {
+  outline: 2px solid var(--accent-ring);
+  outline-offset: 1px;
+}
+
+.nf-find-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* The one shared whole-word toggle (`ab`): 22 px inside either 28 px cluster,
+   underlined 9.5 px label. Both the canvas-header cluster and the sidebar header use
+   this class, so on/off looks identical in both surfaces. Active is the soft
+   accent fill, never a different glyph. */
+.nf-whole-word {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 22px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-3);
+  font-family: var(--ui-font);
+  font-size: calc(9.5px * var(--ui-scale));
+  line-height: 1;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.nf-whole-word:hover {
+  border-color: var(--border-1);
+  background: var(--surface-1);
+  color: var(--text-1);
+}
+
+.nf-whole-word[aria-pressed='true'] {
+  border-color: transparent;
+  background: var(--accent-soft);
+  color: var(--text-1);
+}
+
+.nf-whole-word:focus-visible {
+  outline: 2px solid var(--accent-ring);
+  outline-offset: 1px;
+}
+
+/* Continuous: every match is marked; the current one is stronger. Plugin
+   decorations only — no document change, no history entry. */
+.nf-find-hit {
+  border-radius: 2px;
+  background: var(--accent-soft);
+}
+
+.nf-find-hit-current {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent-strong);
+}
+
+/*
+ * Stored text highlight (F4b, docs/design/highlight.md §2–§5). The highlight is
+ * a content mark rendered as a real span: a background tint and nothing else —
+ * no padding, border, weight, or effect, so it can never move text or a
+ * measured page. The text colour is inherited, never changed. The find is a
+ * transient layer above it: in Continuous the find decoration span sits inside
+ * the mark span, so the find tint wins without a second document path.
+ */
+.nf-continuous-surface .nf-highlight {
+  color: inherit;
+}
+
+.nf-continuous-surface .nf-highlight[data-highlight-tone="blue"] {
+  background-color: var(--nf-highlight-blue);
+}
+
+.nf-continuous-surface .nf-highlight[data-highlight-tone="green"] {
+  background-color: var(--nf-highlight-green);
+}
+
+.nf-continuous-surface .nf-highlight[data-highlight-tone="amber"] {
+  background-color: var(--nf-highlight-amber);
+}
+
+.nf-continuous-surface .nf-highlight[data-highlight-tone="rose"] {
+  background-color: var(--nf-highlight-rose);
+}
+
+/*
+ * Sidebar Search (docs/design/sidebar.md §3–§6). The browsing presentation: the
+ * shared section header (title, occurrence count, shared `ab` toggle, close), a
+ * 28 px field, then collapsible chapter groups → optional real block label →
+ * occurrence cards with a two-line snippet. The match is emphasised; code and
+ * LaTeX snippets use the mono face. The current card carries `data-current`
+ * (accent border + ring) and keeps `aria-selected`.
+ */
+.nf-search-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--sb-row-height);
+  margin: 0 0 6px;
+  padding: 0 6px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-control);
+  background: var(--surface-1);
+  color: var(--text-3);
+}
+
+.nf-search-field:focus-within {
+  border-color: var(--border-2);
+}
+
+.nf-search-field input {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  border: 0;
+  background: transparent;
+  outline: none;
+  color: var(--text-1);
+  font-size: var(--sb-result);
+}
+
+.nf-search-field input::placeholder {
+  color: var(--text-3);
+}
+
+.nf-search-field input:disabled {
+  color: var(--text-3);
+}
+
+.nf-search-results {
+  padding: 0;
+}
+
+/* Chapter disclosure (design §6): the same control as a Health group — a 28 px
+   row, a 16 px chevron on the left, the 9.5 uppercase label and the
+   occurrence count at the right. The count stays visible when closed. */
+.nf-search-group-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-height: var(--sb-row-height);
+  padding: 0 6px 0 2px;
+  color: var(--text-2);
+  font-size: var(--sb-label);
+  text-align: left;
+}
+
+.nf-search-group-row:hover {
+  background: var(--surface-1);
+  color: var(--text-1);
+}
+
+.nf-search-group-row:focus-visible {
+  outline: 2px solid var(--accent-ring);
+  outline-offset: 1px;
+}
+
+.nf-search-group-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  color: var(--text-3);
+}
+
+.nf-search-group-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--sb-label);
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.nf-search-chapter-count {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--sb-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+/* B2 indent: the block label and its occurrence cards sit 12 px in from the
+   panel edge. A block without a label adds no heading. */
+.nf-search-block {
+  padding-inline-start: 12px;
+}
+
+.nf-search-block-title {
+  padding: 6px 8px 3px;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--sb-meta);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The one result card (design §5), shared with Health. Cards are outlines, not
+   pills and not accent bars: 1 px border, surface-1, radius 4, 7×8 padding.
+   Exactly two variants: `data-current` (Search, accent border + 1 px ring) and
+   `data-selected` (Health, surface-2 + border-2, no accent). */
+.nf-result-row {
+  display: block;
+  width: 100%;
+  padding: 7px 8px;
+  border: 1px solid var(--border-1);
+  border-radius: 4px;
+  background: var(--surface-1);
+  color: var(--text-2);
+  font-size: var(--sb-result);
+  line-height: 1.45;
+  text-align: start;
+}
+
+.nf-result-row:hover {
+  border-color: var(--border-2);
+  background: var(--surface-2);
+}
+
+.nf-result-row[data-current='true'] {
+  border-color: var(--accent);
+  background: var(--surface-2);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.nf-result-row[data-selected='true'] {
+  border-color: var(--border-2);
+  background: var(--surface-2);
+}
+
+.nf-search-row + .nf-search-row {
+  margin-top: 3px;
+}
+
+.nf-search-row:focus-visible {
+  outline: 2px solid var(--accent-ring);
+  outline-offset: -2px;
+}
+
+.nf-search-snippet {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: var(--sb-result);
+  line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.nf-search-snippet-mono {
+  font-family: var(--mono-font);
+}
+
+.nf-search-match {
+  border-radius: 2px;
+  background: var(--accent-soft);
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+.nf-search-ell {
+  color: var(--text-3);
+}
+
+
+/* ------------------------------------------------------ special text editing */
+/*
+ * Areas A–D of the special-text brief. The code chrome and syntax colours are
+ * editor-only: Page Read/Edit and the print compositor never receive these
+ * classes or variables. Table scrolling is scoped to the Continuous surface,
+ * so the Page/PDF table layout is untouched.
+ */
+
+/* A · Code block: auto-close chrome. */
+.nf-continuous-surface .nf-code-block {
+  position: relative;
+  margin: 8px 0;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-control);
+}
+
+/* The code block takes the active code theme's own surface and ink (B2): a
+   theme is a surface, not a set of colours painted on our note card. Continuous
+   and the flat Markdown guest editor are the two shell code surfaces; inline
+   code, tables, and prose never read `--code-surface`. The border stays the
+   shell hairline. */
+.nf-continuous-surface .nf-code-block,
+.nf-markdown-document .nf-code-block {
+  background: var(--code-surface);
+  color: var(--code-text);
+}
+
+.nf-continuous-surface .nf-code-block .nf-code-pre {
+  margin: 0;
+  padding: 10px 12px;
+  background: transparent;
+  border-radius: 0;
+  overflow-x: auto;
+}
+
+.nf-continuous-surface .nf-code-block .nf-code-content {
+  font-family: var(--mono-font);
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+.nf-code-actions {
+  position: absolute;
+  top: 3px;
+  right: 5px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.nf-code-label {
+  /* The language label sits on the code surface, so it follows the theme ink
+     (B2): on a white Light+ block a shell --text-3 label would vanish. It is
+     meta text, so it reads at 60 %. */
+  color: var(--code-text);
+  opacity: 0.6;
+  font-family: var(--mono-font);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  user-select: none;
+}
+
+.nf-code-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  margin-left: auto;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+  color: var(--text-3);
+  font-size: 10.5px;
+}
+
+.nf-code-copy:hover {
+  border-color: var(--border-2);
+  background: var(--surface-1);
+  color: var(--text-1);
+}
+
+.nf-code-block[data-code-state="editing"] .nf-code-actions {
+  display: none;
+}
+
+.nf-code-fence {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 10px;
+  background: var(--surface-3);
+  color: var(--text-3);
+  font-family: var(--mono-font);
+  font-size: 12px;
+  user-select: none;
+}
+
+.nf-code-fence-open {
+  border-bottom: 1px solid var(--border-1);
+  border-radius: var(--radius-control) var(--radius-control) 0 0;
+}
+
+.nf-code-fence-close-row {
+  padding: 0;
+  border-top: 1px dashed var(--border-1);
+  border-radius: 0 0 var(--radius-control) var(--radius-control);
+}
+
+.nf-code-fence-mark {
+  color: var(--text-3);
+}
+
+.nf-code-fence-close {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 10px;
+  color: var(--text-3);
+  font-family: var(--mono-font);
+  font-size: 12px;
+  text-align: left;
+}
+
+.nf-code-fence-close:hover {
+  background: var(--surface-2);
+  color: var(--accent);
+}
+
+.nf-code-fence-hint {
+  color: var(--text-3);
+  font-family: var(--ui-font);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.nf-code-lang-input {
+  width: 14ch;
+  min-width: 6ch;
+  padding: 1px 4px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--accent);
+  font-family: var(--mono-font);
+  font-size: 12px;
+  outline: none;
+}
+
+.nf-code-lang-input::placeholder {
+  color: var(--text-3);
+  opacity: 0.7;
+}
+
+.nf-code-lang-input:focus {
+  border-color: var(--border-2);
+  background: var(--surface-2);
+}
+
+/* B2 mixed-polarity chrome (plan #3). A code theme owns a surface and ink, so
+   when its polarity differs from the app theme (Light+/One Light on a dark app,
+   Dark+/Monokai on a light app) the fence rows and the copy chip follow
+   `--code-surface`/`--code-text` instead of the shell `--surface-*`/`--text-*`
+   chrome. One selector per app-theme × code-theme pair states the four mixed
+   pairs exactly; the six same-polarity pairs keep the rules above untouched.
+   The separators stay the shell hairline: in a mixed pair that hairline is
+   always the opposite polarity of the code surface, so it stays visible. */
+html[data-theme="dark"][data-code-theme="light-plus"] .nf-code-fence,
+html[data-theme="dark"][data-code-theme="one-light"] .nf-code-fence,
+html[data-theme="light"][data-code-theme="dark-plus"] .nf-code-fence,
+html[data-theme="light"][data-code-theme="monokai"] .nf-code-fence {
+  background: var(--code-surface);
+  color: var(--code-text);
+}
+
+html[data-theme="dark"][data-code-theme="light-plus"] .nf-code-fence-mark,
+html[data-theme="dark"][data-code-theme="light-plus"] .nf-code-fence-hint,
+html[data-theme="dark"][data-code-theme="light-plus"] .nf-code-fence-close,
+html[data-theme="dark"][data-code-theme="one-light"] .nf-code-fence-mark,
+html[data-theme="dark"][data-code-theme="one-light"] .nf-code-fence-hint,
+html[data-theme="dark"][data-code-theme="one-light"] .nf-code-fence-close,
+html[data-theme="light"][data-code-theme="dark-plus"] .nf-code-fence-mark,
+html[data-theme="light"][data-code-theme="dark-plus"] .nf-code-fence-hint,
+html[data-theme="light"][data-code-theme="dark-plus"] .nf-code-fence-close,
+html[data-theme="light"][data-code-theme="monokai"] .nf-code-fence-mark,
+html[data-theme="light"][data-code-theme="monokai"] .nf-code-fence-hint,
+html[data-theme="light"][data-code-theme="monokai"] .nf-code-fence-close {
+  color: var(--code-text);
+  opacity: 0.72;
+}
+
+html[data-theme="dark"][data-code-theme="light-plus"] .nf-code-fence-close:hover,
+html[data-theme="dark"][data-code-theme="one-light"] .nf-code-fence-close:hover,
+html[data-theme="light"][data-code-theme="dark-plus"] .nf-code-fence-close:hover,
+html[data-theme="light"][data-code-theme="monokai"] .nf-code-fence-close:hover {
+  background: color-mix(in srgb, var(--code-text) 12%, var(--code-surface));
+  color: var(--code-text);
+  opacity: 1;
+}
+
+html[data-theme="dark"][data-code-theme="light-plus"] .nf-code-lang-input,
+html[data-theme="dark"][data-code-theme="one-light"] .nf-code-lang-input,
+html[data-theme="light"][data-code-theme="dark-plus"] .nf-code-lang-input,
+html[data-theme="light"][data-code-theme="monokai"] .nf-code-lang-input {
+  color: var(--code-text);
+}
+
+html[data-theme="dark"][data-code-theme="light-plus"] .nf-code-lang-input::placeholder,
+html[data-theme="dark"][data-code-theme="one-light"] .nf-code-lang-input::placeholder,
+html[data-theme="light"][data-code-theme="dark-plus"] .nf-code-lang-input::placeholder,
+html[data-theme="light"][data-code-theme="monokai"] .nf-code-lang-input::placeholder {
+  color: var(--code-text);
+  opacity: 0.6;
+}
+
+html[data-theme="dark"][data-code-theme="light-plus"] .nf-code-lang-input:focus,
+html[data-theme="dark"][data-code-theme="one-light"] .nf-code-lang-input:focus,
+html[data-theme="light"][data-code-theme="dark-plus"] .nf-code-lang-input:focus,
+html[data-theme="light"][data-code-theme="monokai"] .nf-code-lang-input:focus {
+  background: color-mix(in srgb, var(--code-text) 12%, var(--code-surface));
+}
+
+html[data-theme="dark"][data-code-theme="light-plus"] .nf-code-copy,
+html[data-theme="dark"][data-code-theme="one-light"] .nf-code-copy,
+html[data-theme="light"][data-code-theme="dark-plus"] .nf-code-copy,
+html[data-theme="light"][data-code-theme="monokai"] .nf-code-copy {
+  background: color-mix(in srgb, var(--code-text) 16%, var(--code-surface));
+  color: var(--code-text);
+}
+
+html[data-theme="dark"][data-code-theme="light-plus"] .nf-code-copy:hover,
+html[data-theme="dark"][data-code-theme="one-light"] .nf-code-copy:hover,
+html[data-theme="light"][data-code-theme="dark-plus"] .nf-code-copy:hover,
+html[data-theme="light"][data-code-theme="monokai"] .nf-code-copy:hover {
+  border-color: color-mix(in srgb, var(--code-text) 50%, var(--code-surface));
+  background: color-mix(in srgb, var(--code-text) 26%, var(--code-surface));
+  color: var(--code-text);
+}
+
+
+/* A · Syntax colours (editor appearance phase 1). The same token roles reach
+   Continuous, Page Read/Edit, and print. `hljs-*` classes only exist on
+   highlighted code-block content, so tables, inline code, and prose never read
+   these rules. The paper uses its own fixed One Light roles; Continuous follows
+   the app theme (Monokai dark, One Light light). Font style/weight stay
+   Continuous-only: Page/PDF typography may not change. */
+.nf-continuous-surface .hljs-comment,
+.nf-continuous-surface .hljs-quote,
+.nf-markdown-editor .hljs-comment,
+.nf-markdown-editor .hljs-quote {
+  color: var(--code-comment);
+  font-style: italic;
+}
+.nf-continuous-surface .hljs-keyword,
+.nf-continuous-surface .hljs-selector-tag,
+.nf-continuous-surface .hljs-literal,
+.nf-continuous-surface .hljs-doctag,
+.nf-markdown-editor .hljs-keyword,
+.nf-markdown-editor .hljs-selector-tag,
+.nf-markdown-editor .hljs-literal,
+.nf-markdown-editor .hljs-doctag {
+  color: var(--code-keyword);
+}
+.nf-continuous-surface .hljs-string,
+.nf-continuous-surface .hljs-regexp,
+.nf-continuous-surface .hljs-addition,
+.nf-markdown-editor .hljs-string,
+.nf-markdown-editor .hljs-regexp,
+.nf-markdown-editor .hljs-addition {
+  color: var(--code-string);
+}
+.nf-continuous-surface .hljs-number,
+.nf-continuous-surface .hljs-symbol,
+.nf-continuous-surface .hljs-bullet,
+.nf-markdown-editor .hljs-number,
+.nf-markdown-editor .hljs-symbol,
+.nf-markdown-editor .hljs-bullet {
+  color: var(--code-number);
+}
+.nf-continuous-surface .hljs-title,
+.nf-continuous-surface .hljs-title.function_,
+.nf-continuous-surface .hljs-section,
+.nf-markdown-editor .hljs-title,
+.nf-markdown-editor .hljs-title.function_,
+.nf-markdown-editor .hljs-section {
+  color: var(--code-function);
+}
+.nf-continuous-surface .hljs-type,
+.nf-continuous-surface .hljs-built_in,
+.nf-continuous-surface .hljs-class .hljs-title,
+.nf-markdown-editor .hljs-type,
+.nf-markdown-editor .hljs-built_in,
+.nf-markdown-editor .hljs-class .hljs-title {
+  color: var(--code-type);
+}
+.nf-continuous-surface .hljs-attr,
+.nf-continuous-surface .hljs-attribute,
+.nf-continuous-surface .hljs-variable,
+.nf-continuous-surface .hljs-template-variable,
+.nf-markdown-editor .hljs-attr,
+.nf-markdown-editor .hljs-attribute,
+.nf-markdown-editor .hljs-variable,
+.nf-markdown-editor .hljs-template-variable {
+  color: var(--code-meta);
+}
+.nf-continuous-surface .hljs-tag,
+.nf-continuous-surface .hljs-name,
+.nf-continuous-surface .hljs-deletion,
+.nf-markdown-editor .hljs-tag,
+.nf-markdown-editor .hljs-name,
+.nf-markdown-editor .hljs-deletion {
+  color: var(--code-tag);
+}
+.nf-continuous-surface .hljs-emphasis,
+.nf-markdown-editor .hljs-emphasis {
+  font-style: italic;
+}
+.nf-continuous-surface .hljs-strong,
+.nf-markdown-editor .hljs-strong {
+  font-weight: 650;
+}
+
+/* C · Formula in-place source editor. */
+.nf-formula-node {
+  position: relative;
+}
+
+/*
+ * One selection rectangle: an inline formula is an atomic inline-block, so its
+ * box has the formula's full rendered height/width and the dashed anchor
+ * outline can never fragment across line boxes. No fixed size, no scaling.
+ */
+.nf-formula-node[data-type="inline-math"] {
+  display: inline-block;
+  vertical-align: middle;
+}
+
+/*
+ * While the source editor is open the term-highlight and anchor-marker layers
+ * would sit over the textarea. Hide them for that block so the caret and the
+ * textarea keep the pointer and focus.
+ */
+.nf-block-body:has(.nf-formula-node-editing) .nf-formula-term-layer,
+.nf-block-body:has(.nf-formula-node-editing) .nf-anchor-markers {
+  display: none;
+}
+
+.nf-formula-source-editor {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
+  max-width: 100%;
+  padding: 4px 6px;
+  border: 1px solid var(--border-2);
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+  font-family: var(--mono-font);
+  vertical-align: baseline;
+}
+
+.nf-formula-node[data-type="block-math"] .nf-formula-source-editor {
+  display: flex;
+}
+
+.nf-formula-source-delim {
+  color: var(--text-3);
+  font-size: 12px;
+  user-select: none;
+}
+
+.nf-formula-node .nf-formula-source {
+  flex: 1 1 22ch;
+  width: auto;
+  min-width: 12ch;
+  min-height: 0;
+  margin: 0;
+  padding: 1px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--text-1);
+  font-family: var(--mono-font);
+  font-size: 12px;
+  line-height: 1.5;
+  resize: none;
+  outline: none;
+}
+
+.nf-formula-actions {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-top: 4px;
+}
+
+.nf-formula-action {
+  height: 22px;
+  padding: 0 8px;
+  font-size: 11px;
+}
+
+.nf-formula-action:disabled {
+  opacity: 0.45;
+}
+
+.nf-formula-preview {
+  display: block;
+  flex-basis: 100%;
+  min-height: 0;
+  padding-top: 4px;
+  color: var(--text-2);
+  font-family: var(--ui-font);
+  font-size: 0.95em;
+  overflow-x: auto;
+}
+
+/* D · Continuous table scrolling: the wrapper scrolls, the card does not grow. */,
+.nf-continuous-surface .nf-block-prose .tableWrapper,
+/* D · Continuous table scrolling: the wrapper scrolls, the card does not grow. */,
+.nf-markdown-document .nf-block-prose .tableWrapper {
+  max-width: 100%;
+  margin: 8px 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.nf-continuous-surface .nf-block-prose .tableWrapper::-webkit-scrollbar,
+.nf-markdown-document .nf-block-prose .tableWrapper::-webkit-scrollbar {
+  height: 8px;
+}
+.nf-continuous-surface .nf-block-prose .tableWrapper::-webkit-scrollbar-thumb,
+.nf-markdown-document .nf-block-prose .tableWrapper::-webkit-scrollbar-thumb {
+  border-radius: 4px;
+  background: var(--border-2);
+}
+.nf-continuous-surface .nf-block-prose .tableWrapper::-webkit-scrollbar-track,
+.nf-markdown-document .nf-block-prose .tableWrapper::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.nf-continuous-surface .nf-block-prose .tableWrapper > table {
+  margin: 0;
+  width: max-content;
+  /* TableView writes an inline per-column min-width; max-content is the value
+     that keeps cells unwrapped and lets the wrapper scroll instead. */
+  min-width: max-content !important;
+}
+
+/* D · Contextual table toolbar. One compact icon row: the panel is no taller
+   than a table header row. Placement is header-aware (below the table when the
+   caret is in the header row); see TableToolbar.tsx. */
+.nf-table-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-overlay);
+  background: var(--surface-3);
+  box-shadow: var(--shadow-panel);
+  z-index: 30;
+}
+
+.nf-table-toolbar-row {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+}
+
+.nf-table-toolbar .nf-bubble-button {
+  width: 22px;
+  height: 22px;
+}
+
+.nf-bubble-sep {
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: var(--border-1);
+}
+
+.nf-table-toolbar .nf-bubble-sep {
+  height: 14px;
+  margin: 0 3px;
+}
+
+.nf-table-toolbar-glyph {
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+
+/* The copy confirmation is announced and remains in the button's text for the
+   existing feedback contract; the visible cue is the icon swap. */
+.nf-table-toolbar-feedback {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The source preview is a separate read-only panel, not part of the toolbar
+   silhouette: expanding it never grows the bar over the table or the active
+   cell. It sits in the empty lower-right corner of the editor. */
+.nf-table-source-panel {
+  position: fixed;
+  right: 16px;
+  bottom: 44px;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 360px;
+  max-width: calc(100vw - 32px);
+  max-height: 240px;
+  padding: 6px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-overlay);
+  background: var(--surface-3);
+  box-shadow: var(--shadow-panel);
+}
+
+.nf-table-source-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 22px;
+  color: var(--text-2);
+  font-size: 11px;
+}
+
+.nf-table-source-header .nf-bubble-button {
+  flex: none;
+  width: 22px;
+  height: 22px;
+}
+
+.nf-table-source {
+  max-width: 360px;
+  max-height: 180px;
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-control);
+  background: var(--surface-1);
+  color: var(--text-2);
+  font-family: var(--mono-font);
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: pre;
+  overflow: auto;
+  user-select: text;
+}
+
+.nf-table-source-panel .nf-table-source {
+  max-width: none;
+}
+
+/* D · Size picker. */
+.nf-table-size-dialog {
+  width: 100%;
+}
+
+.nf-table-size-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: center;
+  padding: 4px 0 8px;
+}
+
+.nf-table-size-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.nf-table-size-row {
+  display: flex;
+  gap: 3px;
+}
+
+.nf-table-size-cell {
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--border-2);
+  border-radius: 2px;
+  background: var(--surface-1);
+}
+
+.nf-table-size-cell:hover {
+  border-color: var(--accent);
+}
+
+.nf-table-size-cell[data-table-size-active="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.nf-table-size-cell[aria-pressed="true"] {
+  border-color: var(--accent-strong);
+}
+
+.nf-table-size-label {
+  margin: 0;
+  color: var(--text-2);
+  font-family: var(--mono-font);
+  font-size: 12px;
+}
+
+/* The chrome uses the `hidden` attribute; author display rules must not win. */
+.nf-code-block .nf-code-actions[hidden],
+.nf-code-block .nf-code-fence[hidden],
+.nf-code-block .nf-code-label[hidden] {
+  display: none;
+}

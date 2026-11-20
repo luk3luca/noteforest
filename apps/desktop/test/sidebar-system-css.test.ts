@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { rendererStyles } from './styles-source';
 import {
   SIDEBAR_DEPTH_STEP,
   SIDEBAR_ROW_INDENT,
@@ -22,10 +23,7 @@ import {
  * 4. the needs-repair indicator is a dot, not a counter.
  */
 
-const stylesSource = readFileSync(
-  resolve(import.meta.dirname, '../src/renderer/src/styles.css'),
-  'utf8',
-);
+const stylesSource = rendererStyles;
 const sidebarSource = readFileSync(
   resolve(import.meta.dirname, '../src/renderer/src/shell/Sidebar.tsx'),
   'utf8',

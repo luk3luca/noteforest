@@ -1,8 +1,5 @@
-import { readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-
-const stylesPath = resolve(import.meta.dirname, '../src/renderer/src/styles.css');
+import { rendererStyles } from './styles-source';
 
 interface CssRule {
   selector: string;
@@ -70,7 +67,7 @@ const REQUIRED_COVERAGE = [
 
 describe('no left accent bars', () => {
   it('keeps left borders out of every tree, block, callout, page, and library row', async () => {
-    const css = await readFile(stylesPath, 'utf8');
+    const css = rendererStyles;
     const rowRules = rules(css).filter((rule) =>
       LEFT_ACCENT_FREE.some((token) => rule.selector.includes(token)),
     );
@@ -95,7 +92,7 @@ describe('no left accent bars', () => {
   });
 
   it('removes the anchor-row left rule and the first/last radius adjustments', async () => {
-    const css = await readFile(stylesPath, 'utf8');
+    const css = rendererStyles;
     const anchorRules = rules(css).filter((rule) =>
       rule.selector.includes('.nf-tree-anchor-row'),
     );
@@ -116,7 +113,7 @@ describe('no left accent bars', () => {
   });
 
   it('keeps the save-failure and status panels neutral detached surfaces (R4)', async () => {
-    const css = await readFile(stylesPath, 'utf8');
+    const css = rendererStyles;
     const allRules = rules(css);
     for (const token of ['nf-save-failure', 'nf-draft-banner', 'nf-status-panel', 'nf-status-slim']) {
       const surface = allRules.find((rule) =>

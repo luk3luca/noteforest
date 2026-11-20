@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { rendererStyles } from './styles-source';
 import {
   CONTINUOUS_EDGE_STYLE,
   DEFAULT_LAYOUT_OPTIONS,
@@ -23,7 +24,7 @@ import { contrastRatio } from '../src/renderer/src/lib/code-themes';
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8');
 
-const stylesSource = read('../src/renderer/src/styles.css');
+const stylesSource = rendererStyles;
 const layoutSource = read('../../../packages/layout/src/layout.ts');
 const pageSettingsSource = read('../../../packages/layout/src/page-settings.ts');
 const typesSource = read('../../../packages/layout/src/types.ts');

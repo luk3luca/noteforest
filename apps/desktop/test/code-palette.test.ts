@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { rendererStyles } from './styles-source';
 import { CODE_THEMES, contrastRatio } from '../src/renderer/src/lib/code-themes';
 
 /**
@@ -17,10 +18,7 @@ import { CODE_THEMES, contrastRatio } from '../src/renderer/src/lib/code-themes'
  * the selector scoping that protects tables, inline code, and prose.
  */
 
-const stylesSource = readFileSync(
-  new URL('../src/renderer/src/styles.css', import.meta.url),
-  'utf8',
-);
+const stylesSource = rendererStyles;
 const css = stylesSource
   .replace(/\/\*[\s\S]*?\*\//g, ' ')
   .replace(/\s+/g, ' ')
@@ -202,8 +200,14 @@ describe('page code palette', () => {
       (rule) => rule.selector === '.nf-page-scope .nf-seg-code-line',
     );
     expect(segment).toBeDefined();
-    expect(declarations(segment!.body).get('background')).toBe('#f5f7f9');
-    expect(declarations(segment!.body).get('border-left')).toBe('1px solid #e0e5e9');
+    expect(declarations(segment!.body).get('background')).toBe('var(--nf-page-code-block-bg)');
+    expect(declarations(segment!.body).get('border-left')).toBe(
+      '1px solid var(--nf-page-code-block-border)',
+    );
+    // The dedup moved the literals to one Page token block; the values must
+    // stay the fixed light-skin colours the PDF is verified against.
+    expect(stylesSource).toContain('--nf-page-code-block-bg: #f5f7f9;');
+    expect(stylesSource).toContain('--nf-page-code-block-border: #e0e5e9;');
     const line = rules.find((rule) => rule.selector === '.nf-page-scope .nf-code-line');
     expect(declarations(line!.body).get('white-space')).toBe('pre');
   });

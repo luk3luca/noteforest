@@ -1,0 +1,551 @@
+.nf-app {
+  display: grid;
+  grid-template-rows: 30px minmax(0, 1fr) auto;
+  height: 100vh;
+  background: var(--bg-app);
+  overflow: hidden;
+}
+
+/* --------------------------------------------------------------- titlebar */
+
+.nf-titlebar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  /* The native macOS traffic lights overlay this row (hiddenInset window). */
+  padding: 0 14px 0 84px;
+  background: var(--bg-app);
+  -webkit-app-region: drag;
+  user-select: none;
+}
+
+.nf-app-name {
+  color: var(--text-3);
+  font-size: calc(11px * var(--ui-scale));
+  letter-spacing: 0.01em;
+  /* Optical centering against the native traffic lights (trafficLightPosition
+     y 9 + ~12 px light height). The 30 px row and the 84 px native inset stay
+     untouched; line-height 1 removes the half-leading that pulled the glyphs
+     up, and the half-pixel offset seats them on the lights' visual center. */
+  line-height: 1;
+  transform: translateY(0.5px);
+}
+
+/* ---------------------------------------------------------------- toolbar */
+
+/* The Toolbar is a rounded panel in the main column, so the tabs start after
+   the Sidebar and shift with the collapsed rail. No full-width hard rule. */
+.nf-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  height: 44px;
+  min-width: 0;
+  padding: 0 8px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-panel);
+  background: var(--bg-sidebar);
+  user-select: none;
+}
+
+.nf-toolbar-leading {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+}
+
+.nf-toolbar-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex: none;
+  height: 26px;
+  min-width: 26px;
+  padding: 0 5px;
+  border-radius: var(--radius-control);
+  color: var(--text-2);
+  transition: background 120ms var(--motion), color 120ms var(--motion);
+}
+
+.nf-toolbar-button:hover {
+  background: var(--surface-2);
+  color: var(--text-1);
+}
+
+.nf-toolbar-button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.nf-toolbar-button:disabled:hover {
+  background: transparent;
+  color: var(--text-2);
+}
+
+.nf-palette-button {
+  flex: none;
+  height: 28px;
+  padding: 0 7px;
+  border: 1px solid var(--border-1);
+  background: var(--bg-canvas);
+}
+
+.nf-palette-button span {
+  font-size: calc(10.5px * var(--ui-scale));
+  color: var(--text-3);
+}
+
+/* ------------------------------------------------------------ canvas header */
+
+/*
+ * Shell C: the fixed 34 px header lives inside the rounded canvas panel, above
+ * the scroll container. It is a sibling of the scroll area, so it never moves
+ * with the canvas. Undo/redo and Page controls sit left; icon-only layout/mode
+ * segments sit right. Six px lateral padding keeps the focus rings visible
+ * without re-introducing the old 40 px content gutter.
+ */
+.nf-canvas-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  height: 34px;
+  min-width: 0;
+  padding: 0 6px;
+  background: var(--bg-canvas);
+  user-select: none;
+}
+
+.nf-header-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  min-width: 0;
+}
+
+.nf-header-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-control);
+  color: var(--text-2);
+  transition: background 120ms var(--motion), color 120ms var(--motion);
+}
+
+.nf-header-button:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--text-1);
+}
+
+.nf-header-button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.nf-header-button:disabled:hover {
+  background: transparent;
+  color: var(--text-2);
+}
+
+.nf-header-divider {
+  flex: none;
+  width: 1px;
+  height: 18px;
+  background: var(--border-1);
+}
+
+.nf-header-spacer {
+  flex: 1;
+  min-width: 0;
+}
+
+.nf-header-export {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  margin-left: 2px;
+  padding: 0 8px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-control);
+  background: var(--surface-1);
+  color: var(--text-2);
+  font-size: calc(11.5px * var(--ui-scale));
+  white-space: nowrap;
+}
+
+.nf-header-export:hover {
+  background: var(--surface-2);
+  color: var(--text-1);
+}
+
+/* --------------------------------------------------------- view controls */
+
+.nf-view-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  -webkit-app-region: no-drag;
+}
+
+.nf-view-group {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  height: 28px;
+  padding: 1px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-control);
+  background: var(--surface-1);
+}
+
+.nf-view-segment {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  border-radius: 2px;
+  color: var(--text-2);
+  white-space: nowrap;
+  transition: background 120ms var(--motion), color 120ms var(--motion);
+}
+
+.nf-view-segment:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--text-1);
+}
+
+.nf-view-segment[aria-pressed="true"] {
+  background: var(--surface-3);
+  color: var(--text-1);
+}
+
+.nf-view-segment:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.nf-view-segment:disabled:hover {
+  background: transparent;
+  color: var(--text-2);
+}
+
+.nf-zoom-group {
+  gap: 0;
+}
+
+.nf-zoom-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 24px;
+  border-radius: 2px;
+  color: var(--text-3);
+}
+
+.nf-zoom-button:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--text-1);
+}
+
+.nf-zoom-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.nf-zoom-button:disabled:hover {
+  background: transparent;
+  color: var(--text-3);
+}
+
+.nf-zoom-value {
+  min-width: 42px;
+  height: 24px;
+  padding: 0 2px;
+  border-radius: 2px;
+  color: var(--text-2);
+  font-size: calc(11px * var(--ui-scale));
+  font-variant-numeric: tabular-nums;
+}
+
+.nf-zoom-value:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--text-1);
+}
+
+.nf-zoom-value:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.nf-zoom-value:disabled:hover {
+  background: transparent;
+}
+
+/* ------------------------------------------------------------------- tabs */
+
+.nf-tab-strip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  -webkit-app-region: no-drag;
+}
+
+/*
+ * Tabs shrink to a 96 px floor instead of scrolling. The `+` and overflow
+ * chevron are outside this box, so they stay visible at every width; the
+ * overflow menu remains the way to reach a tab that can no longer fit.
+ */
+.nf-tablist {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+/*
+ * R3 tab policy. Every tab may expand to 220 px; the active tab grows with the
+ * others. Inactive tabs shrink first (flex-shrink 1000 vs 1), from 220 to an
+ * 80 px floor; only at that floor does the active tab shrink to 170. Status
+ * icons and the close control never shrink, and the title ellipsizes.
+ */
+.nf-tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1000 220px;
+  height: 34px;
+  min-width: 80px;
+  max-width: 220px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-chip);
+  -webkit-app-region: no-drag;
+  background: transparent;
+  color: var(--text-2);
+  transition: background 120ms var(--motion), border-color 120ms var(--motion);
+}
+
+.nf-tab:hover {
+  background: var(--surface-1);
+  color: var(--text-1);
+}
+
+.nf-tab[data-active="true"] {
+  flex: 1 1 220px;
+  min-width: 170px;
+  max-width: 220px;
+  background: var(--bg-canvas);
+  border-color: var(--border-1);
+  color: var(--text-1);
+}
+
+.nf-tab[data-dragging="true"] {
+  z-index: 2;
+  background: var(--surface-2);
+}
+
+.nf-tab-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+  height: 100%;
+  padding: 0 4px 0 10px;
+  text-align: left;
+}
+
+.nf-tab-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(12px * var(--ui-scale));
+  color: var(--text-2);
+}
+
+.nf-tab[data-active="true"] .nf-tab-title {
+  color: var(--text-1);
+}
+
+.nf-tab-dot {
+  width: 5px;
+  height: 5px;
+  flex: 0 0 5px;
+  border-radius: 50%;
+  background: var(--warning);
+}
+
+.nf-tab-lock {
+  flex: none;
+  color: var(--text-3);
+}
+
+.nf-tab-missing {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 12px;
+  width: 12px;
+  height: 12px;
+  border: 1px solid var(--warning);
+  border-radius: 50%;
+  font-size: calc(9px * var(--ui-scale));
+  color: var(--warning);
+}
+
+.nf-tab-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-right: 6px;
+  border-radius: var(--radius-control);
+  color: var(--text-3);
+  opacity: 0;
+  transition: opacity 120ms var(--motion), background 120ms var(--motion);
+}
+
+.nf-tab:hover .nf-tab-close,
+.nf-tab[data-active="true"] .nf-tab-close,
+.nf-tab-close:focus-visible {
+  opacity: 1;
+}
+
+.nf-tab-close:hover {
+  background: var(--surface-3);
+  color: var(--text-1);
+}
+
+.nf-tab-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  padding: 0 2px;
+  -webkit-app-region: no-drag;
+}
+
+/* --------------------------------------------------------------- workspace */
+
+/* The body is a floating row of rounded panels with 8 px gaps. */
+.nf-workspace-shell {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  padding: 4px 8px 8px;
+  overflow: hidden;
+}
+
+.nf-workspace {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+.nf-sidebar-panel {
+  min-width: 0;
+  height: 100%;
+  display: flex;
+}
+
+.nf-sidebar-panel > .nf-sidebar {
+  flex: 1 1 auto;
+}
+
+.nf-main-panel {
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+}
+
+.nf-main-column {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  gap: 8px;
+}
+
+.nf-canvas-panel {
+  /* The canvas card. The find cluster lives inside the canvas header, so it
+     never overlays the note or the Page zoom. */
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-panel);
+}
+
+.nf-canvas-panel > .nf-editor-column {
+  flex: 1;
+}
+
+.nf-editor-column {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+}
+
+/* An 8 px gap doubles as the resize handle; no full-height hard rule. */
+.nf-separator {
+  position: relative;
+  flex: 0 0 8px;
+  width: 8px;
+  cursor: col-resize;
+  background: transparent;
+}
+
+.nf-separator::after {
+  content: "";
+  position: absolute;
+  inset: 4px auto 4px 4px;
+  width: 1px;
+  background: transparent;
+}
+
+.nf-separator:hover::after,
+.nf-separator[data-separator="active"]::after {
+  background: var(--border-2);
+}
+
+.nf-workspace-shell[data-rail="true"] .nf-separator {
+  cursor: default;
+}
+
+.nf-workspace-shell[data-rail="true"] .nf-separator:hover::after {
+  background: transparent;
+}

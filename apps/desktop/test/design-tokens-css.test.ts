@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { rendererStyles } from './styles-source';
 import {
   continuousCssVariables,
   DEFAULT_CONTINUOUS_SETTINGS,
@@ -11,10 +12,7 @@ import {
 } from '../src/renderer/src/lib/design-tokens';
 import { GEOMETRY } from '../src/renderer/src/lib/geometry';
 
-const stylesSource = readFileSync(
-  new URL('../src/renderer/src/styles.css', import.meta.url),
-  'utf8',
-);
+const stylesSource = rendererStyles;
 const mainSource = readFileSync(
   new URL('../src/renderer/src/main.tsx', import.meta.url),
   'utf8',

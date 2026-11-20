@@ -1,0 +1,306 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-canvas: var(--bg-canvas);
+  --color-sidebar: var(--bg-sidebar);
+  --color-surface-1: var(--surface-1);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-subtle: var(--border-1);
+  --color-subtle-strong: var(--border-2);
+  --color-body: var(--text-1);
+  --color-secondary: var(--text-2);
+  --color-tertiary: var(--text-3);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --font-ui: var(--ui-font);
+  --font-mono: var(--mono-font);
+}
+
+/* ---------------------------------------------------------------------------
+ * Shell color contract (R3)
+ *
+ * One role per meaning. Components ask for a role; only the theme blocks below
+ * and the accent registry (`packages/layout/src/appearance.ts`, applied as root
+ * inline variables) declare a color. Page/print keep a separate fixed light
+ * skin further down; they never inherit these roles.
+ *
+ * Dark and light carry the neutral roles; `system` is resolved to one of them
+ * by `applyAppearance`. The migration aliases at the end are `var()` references
+ * only, kept for one release; components use the canonical names.
+ * ------------------------------------------------------------------------- */
+
+/* Non-color root tokens: fonts, radii, motion, and the explicit shell text
+   scale. Geometry tokens are applied at boot (`lib/apply-design-tokens.ts`). */
+:root {
+  --ui-scale: 1;
+  --ui-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+  --mono-font: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --radius-control: 3px;
+  --radius-overlay: 6px;
+  /* V0 floating-shell radii (lab: 8 px panels, 7 px tab chips, 6 px strip). */
+  --radius-panel: 8px;
+  --radius-chip: 7px;
+  --radius-strip: 6px;
+  --motion: cubic-bezier(0.2, 0.7, 0.2, 1);
+  /* Sidebar system (docs/design/sidebar.md §3): one row ladder and one type
+     scale for Library, Outline, Health and Search. Every sidebar rule reads
+     these, so a section cannot invent a size. The five row roles are title,
+     row, result, meta and label; `--sb-count` is the section-header count
+     metric from §4 (11 px, not a row role). The guard in
+     `test/sidebar-system-css.test.ts` rejects a literal font-size in a
+     sidebar selector. */
+  --sb-title: calc(13px * var(--ui-scale));
+  --sb-row: calc(12.5px * var(--ui-scale));
+  --sb-result: calc(12px * var(--ui-scale));
+  --sb-meta: calc(10.5px * var(--ui-scale));
+  --sb-label: calc(9.5px * var(--ui-scale));
+  --sb-count: calc(11px * var(--ui-scale));
+  --sb-row-height: 28px;
+  --sb-result-height: 40px;
+}
+
+html,
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-app: #101113;
+  --bg-canvas: #17181a;
+  --bg-sidebar: #131416;
+  --surface-1: #1b1d20;
+  --surface-2: #202329;
+  --surface-3: #262a30;
+  /* Continuous note-card surface and hover: one step off the canvas so a card
+     reads as a note, not as canvas whitespace. Not --surface-1: in light that
+     role is white and would equal the canvas. */
+  --note-surface: #1b1d20;
+  --note-surface-hover: #202329;
+  --text-1: #e7e8ea;
+  --text-2: #a6abb2;
+  --text-3: #949aa2;
+  --border-1: #2e3238;
+  --border-2: #6e737a;
+  /* Edge states (B2) are legible at full opacity: nothing is carried by a fade.
+     Resting primary edges are the accent-strong alias below (selected and
+     resting share one colour; width carries selection), reference stays the
+     dashed neutral, and the solid muted grey stays quieter than the reference
+     while still clearing 3:1 on --bg-canvas (reference 4.73, muted 3.69). */
+  --edge-reference: #7b858f;
+  --edge-muted: #6a737c;
+  --danger: #d98b8b;
+  --danger-soft: #351f22;
+  --danger-border: #6a3a3d;
+  --success: #8fbf9f;
+  --success-soft: #1e2f26;
+  --warning: #d6b17a;
+  --warning-soft: #352c1e;
+  --warning-border: #6a5536;
+  /* Syntax colours are code-theme data, not app-theme data: the root carries
+     `data-code-theme` and the blocks after the theme blocks declare the eight
+     roles plus the theme's own surface (B2). */
+  --overlay: rgb(0 0 0 / 0.4);
+  --shadow-panel: 0 8px 24px rgb(0 0 0 / 0.35);
+  --shadow-overlay: 0 24px 64px rgb(0 0 0 / 0.55);
+  /* Batch V toast shadow, kept as its own role so the accepted toast look is
+     unchanged and no component carries a literal. */
+  --shadow-toast: 0 12px 32px rgb(0 0 0 / 0.45);
+}
+
+html[data-theme="light"] {
+  color-scheme: light;
+  --bg-app: #f3f5f7;
+  --bg-canvas: #ffffff;
+  --bg-sidebar: #edf1f4;
+  --surface-1: #ffffff;
+  --surface-2: #f2f5f7;
+  --surface-3: #e8edf1;
+  /* Light note cards need their own surface: --surface-1 is white, so a card
+     would disappear into the canvas. */
+  --note-surface: #f2f6f9;
+  --note-surface-hover: #e9f0f5;
+  --text-1: #1a1f23;
+  --text-2: #4d5a63;
+  --text-3: #5b6771;
+  --border-1: #d7dee4;
+  --border-2: #82888c;
+  /* Light edge states (B2): with the 0.78 fade gone the reference token already
+     clears 3:1 at full opacity (4.52), so the muted grey is the only colour
+     change — 2.51 at full opacity becomes 3.71, still quieter than the
+     reference. */
+  --edge-reference: #6c7882;
+  --edge-muted: #7c868f;
+  --danger: #a23b32;
+  --danger-soft: #fbeae7;
+  --danger-border: #e0b3ac;
+  --success: #2f6b4f;
+  --success-soft: #e6f2eb;
+  --warning: #8a5a00;
+  --warning-soft: #fff4dc;
+  --warning-border: #e6c98a;
+  --overlay: rgb(16 20 24 / 0.38);
+  --shadow-panel: 0 8px 24px rgb(16 20 24 / 0.12);
+  --shadow-overlay: 0 24px 64px rgb(16 20 24 / 0.2);
+  --shadow-toast: 0 12px 32px rgb(16 20 24 / 0.18);
+}
+
+/*
+ * Code themes (B2, design: code-themes.md). One block per theme: the eight
+ * syntax roles, the theme's own code surface, and its own ink for text the
+ * grammar does not classify. Values are the themes' documented colours,
+ * verbatim; `apps/desktop/src/renderer/src/lib/code-themes.ts` is the product
+ * source and a unit test proves these blocks equal the registry.
+ *
+ * The root always carries `data-code-theme` for the resolved theme (`auto` is
+ * Dark+ in the dark theme, Light+ in light), so the attribute is the only
+ * switch and no `--code-*` role lives on `html` or on a `data-theme` block.
+ * Page Read/Edit and print never read these: the paper keeps its own fixed
+ * One Light roles in `--nf-page-code-*`.
+ */
+html[data-code-theme="dark-plus"] {
+  --code-surface: #1e1e1e;
+  --code-text: #d4d4d4;
+  --code-keyword: #569cd6;
+  --code-string: #ce9178;
+  --code-number: #b5cea8;
+  --code-comment: #6a9955;
+  --code-function: #dcdcaa;
+  --code-type: #4ec9b0;
+  --code-tag: #569cd6;
+  --code-meta: #569cd6;
+}
+
+html[data-code-theme="light-plus"] {
+  --code-surface: #ffffff;
+  --code-text: #000000;
+  --code-keyword: #0000ff;
+  --code-string: #a31515;
+  --code-number: #098658;
+  --code-comment: #008000;
+  --code-function: #795e26;
+  --code-type: #267f99;
+  --code-tag: #800000;
+  --code-meta: #0000ff;
+}
+
+html[data-code-theme="monokai"] {
+  --code-surface: #272822;
+  --code-text: #f8f8f2;
+  --code-keyword: #f92672;
+  --code-string: #e6db74;
+  --code-number: #ae81ff;
+  --code-comment: #75715e;
+  --code-function: #a6e22e;
+  --code-type: #66d9ef;
+  --code-tag: #f92672;
+  --code-meta: #fd971f;
+}
+
+html[data-code-theme="one-light"] {
+  --code-surface: #fafafa;
+  --code-text: #383a42;
+  --code-keyword: #a626a4;
+  --code-string: #50a14f;
+  --code-number: #986801;
+  --code-comment: #a0a1a7;
+  --code-function: #4078f2;
+  --code-type: #c18401;
+  --code-tag: #e45649;
+  --code-meta: #986801;
+}
+
+/*
+ * Migration aliases and derived roles. Aliases are `var()` references, never
+ * duplicated values: a role change reaches both names. `--accent-ring`,
+ * `--edge`, `--edge-active`, and `--focus-ring` all derive from
+ * `--accent-strong`; a resting primary edge already uses the selected accent,
+ * and selection is carried by width plus muted branches (no second color).
+ */
+:root {
+  --shell: var(--bg-app);
+  --canvas: var(--bg-canvas);
+  --sidebar: var(--bg-sidebar);
+  --text: var(--text-1);
+  --text-secondary: var(--text-2);
+  --text-tertiary: var(--text-3);
+  --border: var(--border-1);
+  --border-strong: var(--border-2);
+  --accent-ring: var(--accent-strong);
+  --edge: var(--accent-strong);
+  --edge-active: var(--accent-strong);
+  --focus-ring: var(--accent-ring);
+}
+
+/*
+ * Continuous text highlights (F4b, docs/design/highlight.md §3). A flat tint of
+ * the current role at the ratified strengths; the text keeps its own colour, so
+ * a highlight never changes contrast. The Page/PDF paper overrides these with
+ * its own fixed light tones below: the paper never reads a shell role.
+ */
+:root {
+  --nf-highlight-blue: color-mix(in srgb, var(--accent) 20%, transparent);
+  --nf-highlight-green: color-mix(in srgb, var(--success) 20%, transparent);
+  --nf-highlight-amber: color-mix(in srgb, var(--warning) 22%, transparent);
+  --nf-highlight-rose: color-mix(in srgb, var(--danger) 18%, transparent);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg-canvas);
+  color: var(--text-1);
+  font-family: var(--ui-font);
+  /* Explicit shell text scale: chrome only, never Page/PDF. */
+  font-size: calc(13px * var(--ui-scale));
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overflow: hidden;
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent-ring);
+  outline-offset: 1px;
+}
+
+.nf-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+::selection {
+  background: var(--accent-soft);
+  color: var(--text-1);
+}

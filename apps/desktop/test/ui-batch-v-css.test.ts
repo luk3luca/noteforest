@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { rendererStyles } from './styles-source';
 
 /**
  * Batch V visual guards. The Electron UI suite covers the live geometry and
@@ -7,10 +8,7 @@ import { describe, expect, it } from 'vitest';
  * special document (missing/locked tabs) from drifting silently.
  */
 
-const stylesSource = readFileSync(
-  new URL('../src/renderer/src/styles.css', import.meta.url),
-  'utf8',
-);
+const stylesSource = rendererStyles;
 const css = stylesSource
   .replace(/\/\*[\s\S]*?\*\//g, ' ')
   .replace(/\s+/g, ' ')

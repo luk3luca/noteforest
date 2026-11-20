@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { rendererStyles } from './styles-source';
 import type { ContentNode } from '@noteforest/layout';
 import {
   buildSegments,
@@ -24,7 +25,7 @@ import {
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8');
 
-const stylesSource = read('../src/renderer/src/styles.css');
+const stylesSource = rendererStyles;
 const printCssSource = read('../src/renderer/src/print/print.css');
 const printDocumentSource = read('../src/renderer/src/print/PrintDocument.tsx');
 const printModelSource = read('../../../packages/pdf/src/printModel.ts');
