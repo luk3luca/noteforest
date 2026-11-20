@@ -4,24 +4,22 @@
  * The renderer never sees the filesystem. Every document is opened once
  * through `@noteforest/core/node`, held as a single `DocumentStore`, and
  * mutated only through typed commands.
+ *
+ * This file is the public barrel for the main process. Session persistence,
+ * personal settings, seed fixtures, and the active-library/roots runtime live
+ * in sibling modules and are re-exported here so existing imports keep working.
  */
 
 import { constants as fsConstants, promises as fs } from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import {
   createDocument as createCoreDocument,
   createDocumentCopy,
   executeCommand,
-  orderKeysAfter,
   parseDocumentJson,
-  validateDocument,
   type AssetAvailability,
   type Asset,
   type AssetReadResult,
-  type Branch,
-  type ContentBlock,
-  type ContentNode,
   type Document,
   type DocumentCommand,
 } from '@noteforest/core';
@@ -29,10 +27,7 @@ import {
   backupsDirForPackage,
   backupAssetReferences,
   breakStaleLock,
-  createUniquePackageDir,
-  defaultAppSupportDir,
   documentJsonPath,
-  assetsDirPath,
   isLockStale,
   materializeDocumentPackage,
   NodeAssetStore,
@@ -52,7 +47,6 @@ import {
   VAULT_MARKER_NAME,
   type DocumentStore,
   type OpenDocumentResult as CoreOpenDocumentResult,
-  type RecentDocumentsManifest,
   type VaultDocumentRow,
   type VaultNode,
   type VaultScan,
@@ -63,7 +57,6 @@ import type {
   BackupCandidateView,
   CreateDraftInput,
   CreateDraftResult,
-  CreateLibraryInput,
   CreateVaultFolderInput,
   DocumentSettingsBackupView,
   DocumentSettingsEntry,
@@ -84,7 +77,6 @@ import type {
   MoveVaultEntryInput,
   OpenDocumentResult,
   OpenDocumentSnapshot,
-  RecentLibraryView,
   RecoveryDocumentView,
   ReloadDocumentResult,
   RemoveMissingDocumentResult,
@@ -105,33 +97,15 @@ import type {
   VaultEntryKind,
   VaultMoveView,
 } from '../shared/api.js';
-import {
-  DEFAULT_APP_SETTINGS,
-  normalizeAppSettings,
-  normalizePageSettingsOverride,
-  type AppSettings,
-} from '@noteforest/layout';
-import {
-  SIDEBAR_MAX_WIDTH,
-  SIDEBAR_MIN_WIDTH,
-  SIDEBAR_SNAP_WIDTH,
-} from '../shared/shell.js';
-import {
-  SETTINGS_SCHEMA_VERSION,
-  isRecord,
-  migrateSettingsDocument,
-  settingsDocumentForWrite,
-} from '../shared/settings-file.js';
+import type { AppSettings } from '@noteforest/layout';
 import {
   commandRejection,
   libraryRowReasonText,
   recoveryReasonText,
 } from './core-reasons.js';
-import type { LegacySessionOverride } from '../shared/document-settings.js';
 import {
   findNewestValidDocumentSettingsBackup,
   migrateLegacySessionOverrides,
-  preserveCorruptFile,
   readDocumentSettingsFile,
   remapDocumentSettingsPaths,
   removeDocumentSettingsEntries,
@@ -142,74 +116,78 @@ import {
 } from './document-settings.js';
 import { saveFailureCode } from './save-error.js';
 import { trashUnusedAsset } from './unused-images.js';
-import { normalizeDocumentViewState } from '../shared/view-state.js';
 import { isMarkdownPath, isMarkdownFileName, markdownFileTitle } from '../shared/markdown.js';
 import { authorizeMarkdownPath, readMarkdownFile } from './markdown-file.js';
 import {
   backupCandidates,
-  isPathInside,
   restoreDestinationProblem,
   uniqueRestoreDestination,
 } from './backup-restore.js';
 import { recoveryDetails, recoveryStatus, recoveryTitle } from './recovery-view.js';
 import { mentionsTableCells, unrepresentableTableCells } from './table-cell-guard.js';
 import {
-  IMAGE_EXTENSIONS,
   MAX_IMAGE_BYTES,
   SUPPORTED_IMAGE_MIMES,
   imageMimeFromName,
 } from '../shared/images.js';
 import { readImageDimensions } from './image-dimensions.js';
 import { draftIdFromKey, draftKey, isDraftKey } from '../shared/drafts.js';
+import { libraryBasename, normalizeLibraryPath } from './library-roots.js';
+import { errorMessage } from './json-utils.js';
+import { appSupportDir, isPathInside } from './path-utils.js';
 import {
-  duplicateLibraryBasenames,
-  libraryBasename,
-  normalizeLibraryPath,
-  readLibraryRoots,
-  removeLibraryRecent,
-  replaceLibraryRecent,
-  upsertLibraryRecent,
-  writeLibraryRoots,
-  type LibraryRootEntry,
-} from './library-roots.js';
+  activeLibraryPath,
+  activateLibraryPath,
+  canonicalLibraryPath,
+  currentLibraryCacheKey,
+  ensureLibraryCacheScope,
+  isInsideKnownLibrary,
+  knownLibraryPaths,
+  libraryRootForPath,
+  pathIsDirectory,
+  recentLibraryViews,
+  reconcileMovedDocuments,
+  validateLibraryRoot,
+} from './library-roots-runtime.js';
+import {
+  enqueueSessionWrite,
+  readSession,
+  readSessionWithOverrides,
+  writeSessionFile,
+} from './session-store.js';
+import { readSettingsFile } from './settings-store.js';
 
-const DEFAULT_SESSION: SessionState = {
-  tabs: [],
-  activeTab: null,
-  sidebarCollapsed: false,
-  sidebarWidth: SIDEBAR_SNAP_WIDTH,
-  collapsedTopics: {},
-  sidebarTab: 'library',
-  expandedLibraryFolders: [],
-};
+export { libraryDir, appSupportDir } from './path-utils.js';
+export {
+  activeLibraryPath,
+  isKnownLibraryRoot,
+  isKnownLibraryDirectory,
+  isInsideKnownLibrary,
+  libraryRootForPath,
+  openLibraryPath,
+  createLibraryRoot,
+  switchLibraryRoot,
+  removeRecentLibraryRoot,
+  locateLibraryRoot,
+} from './library-roots-runtime.js';
+export {
+  readSession,
+  writeSession,
+  saveRendererSession,
+  readSessionWithOverrides,
+  type SessionRead,
+} from './session-store.js';
+export {
+  readSettings,
+  readSettingsFile,
+  writeSettings,
+  resetSettings,
+  flushSettingsWrites,
+  type SettingsFileRead,
+} from './settings-store.js';
+export { seedDocument } from './seed-fixtures.js';
 
-export function libraryDir(): string {
-  const override = process.env['NOTEFOREST_LIBRARY'];
-  if (override !== undefined && override.length > 0) return path.resolve(override);
-  return path.join(os.homedir(), 'Documents', 'NoteForest');
-}
 
-export function appSupportDir(): string {
-  return process.env['NOTEFOREST_APP_SUPPORT'] ?? defaultAppSupportDir();
-}
-
-function sessionPath(): string {
-  return path.join(appSupportDir(), 'shell-session.json');
-}
-
-function settingsPath(): string {
-  return path.join(appSupportDir(), 'settings.json');
-}
-
-/**
- * Active library and recents are session/app-support state. The cache is keyed
- * by the seed/support paths so an isolated test environment (or a worktree
- * launch) never reuses another environment's active library.
- */
-let activeLibraryCache: string | null | undefined;
-let knownLibrariesCache: string[] | null = null;
-let knownLibraryCanonicalCache: string[] | null = null;
-let libraryCacheKey = '';
 
 /**
  * Last vault scan per root. `scanLibrary` is called by bootstrap, refresh, and
@@ -239,563 +217,8 @@ export function invalidateLibraryScanFor(root?: string): void {
   if (path.resolve(root) === vaultScanCache.root) vaultScanCache = null;
 }
 
-function currentLibraryCacheKey(): string {
-  return `${libraryDir()}\0${appSupportDir()}`;
-}
-
-function ensureLibraryCacheScope(): void {
-  const key = currentLibraryCacheKey();
-  if (key === libraryCacheKey) return;
-  libraryCacheKey = key;
-  activeLibraryCache = undefined;
-  knownLibrariesCache = null;
-  knownLibraryCanonicalCache = null;
-  vaultScanCache = null;
-}
-
-async function pathIsDirectory(target: string): Promise<boolean> {
-  try {
-    return (await fs.stat(target)).isDirectory();
-  } catch {
-    return false;
-  }
-}
-
-async function canonicalLibraryPath(target: string): Promise<string> {
-  const resolved = path.resolve(target);
-  try {
-    return await fs.realpath(resolved);
-  } catch {
-    const parent = path.dirname(resolved);
-    if (parent === resolved) return resolved;
-    return path.join(await canonicalLibraryPath(parent), path.basename(resolved));
-  }
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error && error.message.length > 0
-    ? error.message
-    : String(error);
-}
-
 function dedupeWarnings(warnings: readonly string[]): string[] {
   return [...new Set(warnings)];
-}
-
-async function persistActiveLibrary(next: string | null): Promise<void> {
-  await enqueueSessionWrite(async () => {
-    const session = await readSession();
-    if (session.activeLibrary === next) return;
-    await writeSessionFile({ ...session, activeLibrary: next });
-  });
-}
-
-async function addRecentLibrary(
-  chosen: string,
-  lastOpenedAt: string,
-): Promise<LibraryRootEntry[]> {
-  const roots = await readLibraryRoots(appSupportDir());
-  const chosenCanonical = await canonicalLibraryPath(chosen);
-  const kept: LibraryRootEntry[] = [];
-  for (const entry of roots.libraries) {
-    if ((await canonicalLibraryPath(entry.path)) === chosenCanonical) continue;
-    kept.push(entry);
-  }
-  const next = upsertLibraryRecent(kept, {
-    path: normalizeLibraryPath(chosen),
-    lastOpenedAt,
-  });
-  await writeLibraryRoots(appSupportDir(), next);
-  knownLibrariesCache = null;
-  knownLibraryCanonicalCache = null;
-  return next;
-}
-
-/**
- * Resolve the active library from the session. A missing stored library is
- * returned as-is (never recreated). Only a session with no `activeLibrary`
- * field and no recents seeds the default `~/Documents/NoteForest`; an explicit
- * `null` means the user removed the last library and stays empty.
- */
-export async function activeLibraryPath(): Promise<string | null> {
-  ensureLibraryCacheScope();
-  if (activeLibraryCache !== undefined) return activeLibraryCache;
-
-  const session = await readSession();
-  if (session.activeLibrary !== undefined) {
-    activeLibraryCache =
-      session.activeLibrary === null
-        ? null
-        : normalizeLibraryPath(session.activeLibrary);
-    if (activeLibraryCache !== null) {
-      const roots = await readLibraryRoots(appSupportDir());
-      const present = roots.libraries.some(
-        (entry) => normalizeLibraryPath(entry.path) === activeLibraryCache,
-      );
-      if (!present) {
-        await addRecentLibrary(activeLibraryCache, new Date().toISOString());
-      }
-    }
-    return activeLibraryCache;
-  }
-
-  const roots = await readLibraryRoots(appSupportDir());
-  if (roots.libraries.length > 0) {
-    activeLibraryCache = roots.libraries[0]?.path ?? null;
-    await persistActiveLibrary(activeLibraryCache);
-    return activeLibraryCache;
-  }
-
-  // First run (or a pre-L2 session with no recents): create the seed/default
-  // library once and record it. This is the only path that creates a root.
-  const seed = normalizeLibraryPath(libraryDir());
-  await fs.mkdir(seed, { recursive: true });
-  activeLibraryCache = seed;
-  await addRecentLibrary(seed, new Date().toISOString());
-  await persistActiveLibrary(seed);
-  return seed;
-}
-
-async function knownLibraryPaths(): Promise<string[]> {
-  ensureLibraryCacheScope();
-  if (knownLibrariesCache !== null) return knownLibrariesCache;
-  const active = await activeLibraryPath();
-  const roots = await readLibraryRoots(appSupportDir());
-  const candidates = [
-    ...(active === null ? [] : [active]),
-    ...roots.libraries.map((entry) => entry.path),
-  ];
-  const paths: string[] = [];
-  const seen = new Set<string>();
-  for (const candidate of candidates) {
-    const normalized = normalizeLibraryPath(candidate);
-    if (seen.has(normalized)) continue;
-    seen.add(normalized);
-    paths.push(normalized);
-  }
-  knownLibrariesCache = paths;
-  knownLibraryCanonicalCache = null;
-  return paths;
-}
-
-async function knownLibraryCanonicalPaths(): Promise<string[]> {
-  if (knownLibraryCanonicalCache !== null) return knownLibraryCanonicalCache;
-  const paths = await knownLibraryPaths();
-  const canonical: string[] = [];
-  const seen = new Set<string>();
-  for (const candidate of paths) {
-    const real = await canonicalLibraryPath(candidate);
-    if (seen.has(real)) continue;
-    seen.add(real);
-    canonical.push(real);
-  }
-  knownLibraryCanonicalCache = canonical;
-  return canonical;
-}
-
-/** True when `target` is one of the known library roots (active or recent). */
-export async function isKnownLibraryRoot(target: string): Promise<boolean> {
-  if (typeof target !== 'string' || target.length === 0 || !path.isAbsolute(target)) {
-    return false;
-  }
-  const canonical = await canonicalLibraryPath(target);
-  return (await knownLibraryCanonicalPaths()).includes(canonical);
-}
-
-/** True when `target` is an existing directory for one of the known library roots. */
-export async function isKnownLibraryDirectory(target: string): Promise<boolean> {
-  if (!(await isKnownLibraryRoot(target))) return false;
-  return pathIsDirectory(await canonicalLibraryPath(target));
-}
-
-/** Commands and opens are limited to the active library plus known recents. */
-export async function isInsideKnownLibrary(candidate: string): Promise<boolean> {
-  if (isDraftKey(candidate)) return false;
-  return (await libraryRootForPath(candidate)) !== null;
-}
-
-/** The known library root that contains `candidate`, or null. */
-export async function libraryRootForPath(candidate: string): Promise<string | null> {
-  const real = await canonicalLibraryPath(candidate);
-  for (const root of await knownLibraryPaths()) {
-    if (isPathInside(await canonicalLibraryPath(root), real)) return root;
-  }
-  return null;
-}
-
-async function recentLibraryViews(
-  active: string | null,
-): Promise<{ views: RecentLibraryView[]; warnings: string[] }> {
-  const roots = await readLibraryRoots(appSupportDir());
-  const duplicates = duplicateLibraryBasenames(roots.libraries);
-  const activeCanonical = active === null ? null : await canonicalLibraryPath(active);
-  const views: RecentLibraryView[] = [];
-  for (const entry of roots.libraries) {
-    const name = libraryBasename(entry.path);
-    const missing = !(await pathIsDirectory(entry.path));
-    const canonical = await canonicalLibraryPath(entry.path);
-    views.push({
-      path: entry.path,
-      name,
-      lastOpenedAt: entry.lastOpenedAt,
-      missing,
-      active: activeCanonical !== null && canonical === activeCanonical,
-      ...(duplicates.has(name) ? { parentPath: path.dirname(entry.path) } : {}),
-    });
-  }
-  return { views, warnings: roots.warnings };
-}
-
-async function activateLibraryPath(next: string): Promise<LibraryView> {
-  ensureLibraryCacheScope();
-  const normalized = normalizeLibraryPath(next);
-  activeLibraryCache = normalized;
-  knownLibrariesCache = null;
-  knownLibraryCanonicalCache = null;
-  await addRecentLibrary(normalized, new Date().toISOString());
-  await persistActiveLibrary(normalized);
-  // Opening a library always sees the current disk state.
-  return scanLibraryAfterChange(normalized);
-}
-
-interface LibraryValidation {
-  ok: boolean;
-  path?: string;
-  /** Short outcome, safe for the dialog line. */
-  message?: string;
-  /** Technical line (a path or an OS error), shown only in Details. */
-  details?: string;
-}
-
-/**
- * A library root is a real directory, not a document package, and not nested
- * with another known library. `ignorePath` is the missing path being located:
- * it is removed from the known set so its replacement can be validated.
- */
-async function validateLibraryRoot(
-  candidate: string,
-  ignorePath?: string,
-): Promise<LibraryValidation> {
-  if (typeof candidate !== 'string' || candidate.trim().length === 0) {
-    return { ok: false, message: 'No folder was chosen.' };
-  }
-  const resolved = normalizeLibraryPath(candidate);
-  if (!(await pathIsDirectory(resolved))) {
-    return { ok: false, message: 'That folder doesn’t exist.', details: resolved };
-  }
-  try {
-    await fs.access(resolved, fsConstants.R_OK);
-  } catch {
-    return { ok: false, message: 'That folder can’t be opened.', details: resolved };
-  }
-  if (await pathExists(documentJsonPath(resolved))) {
-    return {
-      ok: false,
-      message:
-        'This is a document, not a library. Choose the folder that contains NoteForest notes.',
-    };
-  }
-
-  const canonical = await canonicalLibraryPath(resolved);
-  const ignoreCanonical =
-    ignorePath === undefined ? null : await canonicalLibraryPath(ignorePath);
-  for (const root of await knownLibraryPaths()) {
-    const rootCanonical = await canonicalLibraryPath(root);
-    if (rootCanonical === canonical || rootCanonical === ignoreCanonical) continue;
-    if (isPathInside(rootCanonical, canonical)) {
-      return { ok: false, message: 'That folder is inside a library. Choose another parent.' };
-    }
-    if (isPathInside(canonical, rootCanonical)) {
-      return {
-        ok: false,
-        message: 'A library already exists in that folder. Choose another parent.',
-      };
-    }
-  }
-  return { ok: true, path: resolved };
-}
-
-async function validateNewLibraryTarget(target: string): Promise<LibraryValidation> {
-  const parent = path.dirname(target);
-  if (!(await pathIsDirectory(parent))) {
-    return { ok: false, message: 'Choose a parent folder that exists.' };
-  }
-  if (await pathExists(target)) {
-    return {
-      ok: false,
-      message: `A folder named “${path.basename(target)}” already exists there.`,
-    };
-  }
-  const canonical = await canonicalLibraryPath(target);
-  for (const root of await knownLibraryPaths()) {
-    const rootCanonical = await canonicalLibraryPath(root);
-    if (isPathInside(rootCanonical, canonical)) {
-      return { ok: false, message: 'That folder is inside a library. Choose another parent.' };
-    }
-    if (isPathInside(canonical, rootCanonical)) {
-      return {
-        ok: false,
-        message: 'A library already exists in that parent. Choose another.',
-      };
-    }
-  }
-  return { ok: true, path: target };
-}
-
-export async function openLibraryPath(candidate: string): Promise<LibraryActionResult> {
-  const validation = await validateLibraryRoot(candidate);
-  if (!validation.ok || validation.path === undefined) {
-    return {
-      ok: false,
-      message: validation.message ?? 'That folder cannot be a library.',
-      ...(validation.details === undefined ? {} : { details: validation.details }),
-    };
-  }
-  const library = await activateLibraryPath(validation.path);
-  const reconciliation = library.missing
-    ? { tabs: [], recentChanged: false }
-    : await reconcileMovedDocuments(validation.path, library.documents);
-  const refreshed = reconciliation.tabs.length > 0 || reconciliation.recentChanged;
-  return {
-    ok: true,
-    library: refreshed ? await scanLibrary(validation.path) : library,
-    ...(reconciliation.tabs.length === 0 ? {} : { reconciledTabs: reconciliation.tabs }),
-  };
-}
-
-export async function createLibraryRoot(
-  input: CreateLibraryInput,
-): Promise<LibraryActionResult> {
-  const name = typeof input?.name === 'string' ? input.name.trim() : '';
-  if (name.length === 0) return { ok: false, message: 'Enter a library name.' };
-  if (name === '.' || name === '..' || /[\\/]/.test(name)) {
-    return { ok: false, message: 'The library name cannot contain a path separator.' };
-  }
-  if (typeof input?.parentPath !== 'string' || input.parentPath.trim().length === 0) {
-    return { ok: false, message: 'Choose a parent folder.' };
-  }
-  const target = path.join(normalizeLibraryPath(input.parentPath), name);
-  const validation = await validateNewLibraryTarget(target);
-  if (!validation.ok || validation.path === undefined) {
-    return {
-      ok: false,
-      message: validation.message ?? 'That library cannot be created.',
-      ...(validation.details === undefined ? {} : { details: validation.details }),
-    };
-  }
-  try {
-    await fs.mkdir(validation.path);
-  } catch (error) {
-    return {
-      ok: false,
-      message: 'Couldn’t create the library.',
-      details: errorMessage(error),
-    };
-  }
-  const library = await activateLibraryPath(validation.path);
-  return { ok: true, library };
-}
-
-export async function switchLibraryRoot(candidate: string): Promise<LibraryActionResult> {
-  const resolved = normalizeLibraryPath(candidate);
-  const canonical = await canonicalLibraryPath(resolved);
-  let known = false;
-  for (const root of await knownLibraryCanonicalPaths()) {
-    if (root === canonical) {
-      known = true;
-      break;
-    }
-  }
-  if (!known) {
-    return { ok: false, message: 'That folder is not one of the known libraries.' };
-  }
-  const library = await activateLibraryPath(resolved);
-  const reconciliation = library.missing
-    ? { tabs: [], recentChanged: false }
-    : await reconcileMovedDocuments(resolved, library.documents);
-  const refreshed = reconciliation.tabs.length > 0 || reconciliation.recentChanged;
-  return {
-    ok: true,
-    library: refreshed ? await scanLibrary(resolved) : library,
-    ...(reconciliation.tabs.length === 0 ? {} : { reconciledTabs: reconciliation.tabs }),
-  };
-}
-
-export async function removeRecentLibraryRoot(
-  candidate: string,
-): Promise<LibraryActionResult> {
-  const resolved = normalizeLibraryPath(candidate);
-  const removedCanonical = await canonicalLibraryPath(resolved);
-  const roots = await readLibraryRoots(appSupportDir());
-  const next: LibraryRootEntry[] = [];
-  for (const entry of roots.libraries) {
-    if ((await canonicalLibraryPath(entry.path)) === removedCanonical) continue;
-    next.push(entry);
-  }
-  await writeLibraryRoots(appSupportDir(), next);
-  knownLibrariesCache = null;
-  knownLibraryCanonicalCache = null;
-
-  const active = await activeLibraryPath();
-  const activeCanonical = active === null ? null : await canonicalLibraryPath(active);
-  if (activeCanonical !== null && activeCanonical === removedCanonical) {
-    const fallback = next[0]?.path ?? null;
-    activeLibraryCache = fallback;
-    await persistActiveLibrary(fallback);
-    knownLibrariesCache = null;
-    knownLibraryCanonicalCache = null;
-    return { ok: true, library: await scanLibrary(fallback ?? undefined) };
-  }
-  return { ok: true, library: await scanLibrary(active ?? undefined) };
-}
-
-export async function locateLibraryRoot(
-  missingPath: string,
-  chosenPath: string,
-): Promise<LibraryActionResult> {
-  const missing = normalizeLibraryPath(missingPath);
-  const validation = await validateLibraryRoot(chosenPath, missing);
-  if (!validation.ok || validation.path === undefined) {
-    return { ok: false, message: validation.message ?? 'That folder cannot be the library.' };
-  }
-  const chosen = validation.path;
-  const roots = await readLibraryRoots(appSupportDir());
-  const next = replaceLibraryRecent(roots.libraries, missing, {
-    path: chosen,
-    lastOpenedAt: new Date().toISOString(),
-  });
-  await writeLibraryRoots(appSupportDir(), next);
-
-  const active = await activeLibraryPath();
-  const activeCanonical = active === null ? null : await canonicalLibraryPath(active);
-  const missingCanonical = await canonicalLibraryPath(missing);
-  const wasActive = activeCanonical !== null && activeCanonical === missingCanonical;
-  if (wasActive) {
-    activeLibraryCache = chosen;
-    await persistActiveLibrary(chosen);
-  }
-  knownLibrariesCache = null;
-  knownLibraryCanonicalCache = null;
-
-  const scanned = await scanLibrary(chosen);
-  const reconciliation = scanned.missing
-    ? { tabs: [], recentChanged: false }
-    : await reconcileMovedDocuments(chosen, scanned.documents);
-  const refreshed = reconciliation.tabs.length > 0 || reconciliation.recentChanged;
-  const view = wasActive
-    ? refreshed
-      ? await scanLibrary(chosen)
-      : scanned
-    : await scanLibrary(active ?? undefined);
-  return {
-    ok: true,
-    library: view,
-    ...(reconciliation.tabs.length === 0 ? {} : { reconciledTabs: reconciliation.tabs }),
-  };
-}
-
-/**
- * Match missing session tabs and recent-document entries to a scanned document
- * by canonical `document.id`. Legacy path-only entries (no id) stay missing.
- *
- * `recentChanged` tells the caller that the recent-documents manifest was
- * rewritten (a moved recent with no open tab), so the pre-reconciliation
- * `LibraryView` is stale and must be replaced with a fresh scan.
- */
-async function reconcileMovedDocuments(
-  root: string,
-  documents: LibraryView['documents'],
-): Promise<{
-  tabs: Array<{ from: string; to: string; documentId: string }>;
-  recentChanged: boolean;
-}> {
-  const byId = new Map<string, string>();
-  const duplicateIds = new Set<string>();
-  for (const document of documents) {
-    if (document.status === 'ok' && document.documentId !== null) {
-      if (byId.has(document.documentId)) duplicateIds.add(document.documentId);
-      else byId.set(document.documentId, document.packagePath);
-    }
-  }
-  // A duplicated document id (Save a copy / Finder duplicate) cannot identify
-  // one package: never bind a missing tab or recent to the wrong copy.
-  for (const id of duplicateIds) byId.delete(id);
-  if (duplicateIds.size > 0) {
-    console.warn(
-      `[noteforest] left moved documents unresolved for ${duplicateIds.size} duplicated document id(s): ${[...duplicateIds].join(', ')}`,
-    );
-  }
-  if (byId.size === 0) return { tabs: [], recentChanged: false };
-  const reconciled: Array<{ from: string; to: string; documentId: string }> = [];
-  let recentChanged = false;
-
-  await enqueueSessionWrite(async () => {
-    const session = await readSession();
-    const tabs: SessionTabState[] = [];
-    let sessionChanged = false;
-    for (const tab of session.tabs) {
-      const documentId = tab.documentId;
-      if (documentId === undefined || documentId === null) {
-        tabs.push(tab);
-        continue;
-      }
-      if (await pathExists(documentJsonPath(tab.packagePath))) {
-        tabs.push(tab);
-        continue;
-      }
-      const next = byId.get(documentId);
-      if (next === undefined) {
-        tabs.push(tab);
-        continue;
-      }
-      sessionChanged = true;
-      reconciled.push({ from: tab.packagePath, to: next, documentId });
-      tabs.push({ ...tab, packagePath: next });
-    }
-    if (sessionChanged) {
-      await writeSessionFile({ ...session, tabs });
-    }
-  });
-
-  try {
-    const read = await readRecentDocuments(appSupportDir());
-    let manifestChanged = false;
-    const items: RecentDocumentsManifest['items'] = [];
-    for (const item of read.manifest.items) {
-      if (await pathExists(documentJsonPath(item.path))) {
-        items.push(item);
-        continue;
-      }
-      const next = byId.get(item.documentId);
-      if (next === undefined) {
-        items.push(item);
-        continue;
-      }
-      const summary = documents.find((document) => document.packagePath === next);
-      manifestChanged = true;
-      items.push({
-        ...item,
-        path: next,
-        title: summary?.title ?? item.title,
-      });
-    }
-    if (manifestChanged) {
-      recentChanged = true;
-      const manifest: RecentDocumentsManifest = {
-        version: read.manifest.version,
-        items,
-      };
-      await fs.mkdir(appSupportDir(), { recursive: true });
-      await writeFileAtomic(
-        recentManifestPath(appSupportDir()),
-        `${JSON.stringify(manifest, null, 2)}\n`,
-      );
-    }
-  } catch {
-    // Recent-document reconciliation is best-effort; tabs are the primary state.
-  }
-  void root;
-  return { tabs: reconciled, recentChanged };
 }
 
 /**
@@ -1389,7 +812,7 @@ export async function scanLibrary(
 /**
  * Scan after a mutation: the cache can never serve a pre-change tree.
  */
-async function scanLibraryAfterChange(root?: string): Promise<LibraryView> {
+export async function scanLibraryAfterChange(root?: string): Promise<LibraryView> {
   invalidateLibraryScanFor(root);
   return scanLibrary(root, { force: true });
 }
@@ -3668,214 +3091,6 @@ export async function closeAllStores(): Promise<void> {
   await repository.closeAll();
 }
 
-// ---------------------------------------------------------------------------
-// Personal app settings (ADR-0008; never document content)
-// ---------------------------------------------------------------------------
-
-/** Last parsed `settings.json` object; used to preserve unknown fields on write. */
-let lastSettingsRaw: Record<string, unknown> = {};
-let settingsWriteQueue: Promise<void> = Promise.resolve();
-
-export interface SettingsFileRead {
-  settings: AppSettings;
-  status: SettingsFileStatus;
-  raw: Record<string, unknown>;
-}
-
-function settingsErrorMessage(error: unknown): string {
-  return error instanceof Error && error.message.length > 0
-    ? error.message
-    : String(error);
-}
-
-function isMissingFile(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    (error as { code?: unknown }).code === 'ENOENT'
-  );
-}
-
-/**
- * Read the global personal settings with an explicit status (S2-5).
- *
- * A missing file is normal (`defaults`). Corrupt JSON is preserved as
- * `settings.corrupt-<timestamp>.json` and reported; it is never silently
- * replaced on read. A newer schema is normalized for this session and kept at
- * its version on write.
- */
-export async function readSettingsFile(): Promise<SettingsFileRead> {
-  const defaults = structuredClone(DEFAULT_APP_SETTINGS);
-  let text: string;
-  try {
-    text = await fs.readFile(settingsPath(), 'utf8');
-  } catch (error) {
-    if (isMissingFile(error)) {
-      lastSettingsRaw = {};
-      return { settings: defaults, status: { state: 'defaults' }, raw: {} };
-    }
-    return {
-      settings: defaults,
-      status: { state: 'unreadable', message: settingsErrorMessage(error) },
-      raw: lastSettingsRaw,
-    };
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text) as unknown;
-  } catch (error) {
-    const backupPath = await preserveCorruptFile(settingsPath());
-    return {
-      settings: defaults,
-      status: {
-        state: 'corrupt',
-        message: settingsErrorMessage(error),
-        ...(backupPath === null ? {} : { backupPath }),
-      },
-      raw: {},
-    };
-  }
-  const migrated = migrateSettingsDocument(parsed);
-  lastSettingsRaw = migrated.raw;
-  if (migrated.storedVersion > SETTINGS_SCHEMA_VERSION) {
-    return {
-      settings: migrated.settings,
-      status: { state: 'newer', version: migrated.storedVersion },
-      raw: migrated.raw,
-    };
-  }
-  return {
-    settings: migrated.settings,
-    status: migrated.migrated ? { state: 'ok', migrated: true } : { state: 'ok' },
-    raw: migrated.raw,
-  };
-}
-
-/** Backwards-compatible accessor: the settings without their read status. */
-export async function readSettings(): Promise<AppSettings> {
-  return (await readSettingsFile()).settings;
-}
-
-/**
- * Raw settings object for one implicit write, or the reason the write must be
- * refused (UI Sentinel F3).
- *
- * A file that exists but cannot be read or parsed is treated like the corrupt
- * per-document map in `saveDocumentSettings`: the bytes and the backup stay
- * untouched until the user explicitly resets. The check runs at write time, so
- * a file corrupted after bootstrap is refused too.
- */
-type SettingsRawForWrite =
-  | { ok: true; raw: Record<string, unknown> }
-  | { ok: false; message: string; details?: string };
-
-async function readSettingsRawForWrite(): Promise<SettingsRawForWrite> {
-  let text: string;
-  try {
-    text = await fs.readFile(settingsPath(), 'utf8');
-  } catch (error) {
-    if (isMissingFile(error)) return { ok: true, raw: {} };
-    return {
-      ok: false,
-      message: 'Settings couldn’t be read. Nothing was written.',
-      details: settingsErrorMessage(error),
-    };
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text) as unknown;
-  } catch (error) {
-    return {
-      ok: false,
-      message: 'Settings couldn’t be read. Reset them to the defaults.',
-      details: settingsErrorMessage(error),
-    };
-  }
-  return { ok: true, raw: isRecord(parsed) ? parsed : lastSettingsRaw };
-}
-
-/** Serialize one settings-file write; the newest queued task wins. */
-function enqueueSettingsWrite(
-  task: () => Promise<SettingsSaveResult>,
-): Promise<SettingsSaveResult> {
-  const result = settingsWriteQueue.then(task, task);
-  settingsWriteQueue = result.then(
-    () => undefined,
-    () => undefined,
-  );
-  return result;
-}
-
-/**
- * Persist the global personal settings atomically. Writes are serialized so two
- * rapid Apply actions land in order (last write wins) and the result is only a
- * success after the rename completed. Known paths are replaced; every other
- * stored field survives (see `settingsDocumentForWrite`).
- *
- * An implicit write is refused while `settings.json` exists but cannot be read
- * or parsed: corrupt bytes are never silently replaced by a normal change.
- */
-export async function writeSettings(input: unknown): Promise<SettingsSaveResult> {
-  return enqueueSettingsWrite(async () => {
-    const settings = normalizeAppSettings(
-      input as Parameters<typeof normalizeAppSettings>[0],
-    );
-    const read = await readSettingsRawForWrite();
-    if (!read.ok) {
-      return {
-        ok: false,
-        message: read.message,
-        ...(read.details === undefined ? {} : { details: read.details }),
-      };
-    }
-    const document = settingsDocumentForWrite(read.raw, settings);
-    try {
-      await fs.mkdir(appSupportDir(), { recursive: true });
-      await writeFileAtomic(settingsPath(), `${JSON.stringify(document, null, 2)}\n`);
-      lastSettingsRaw = document;
-      return { ok: true };
-    } catch (error) {
-      return {
-        ok: false,
-        message: 'Settings weren’t saved.',
-        details: settingsErrorMessage(error),
-      };
-    }
-  });
-}
-
-/**
- * Explicit "Reset settings": atomically replace `settings.json` with the
- * product defaults. This is the only path allowed to replace a corrupt or
- * unreadable file, and it keeps the existing corrupt backup. Returns the real
- * write result so the renderer can clear the warning only after success.
- */
-export async function resetSettings(): Promise<SettingsSaveResult> {
-  return enqueueSettingsWrite(async () => {
-    const settings = normalizeAppSettings(
-      structuredClone(DEFAULT_APP_SETTINGS) as Parameters<typeof normalizeAppSettings>[0],
-    );
-    const document = settingsDocumentForWrite({}, settings);
-    try {
-      await fs.mkdir(appSupportDir(), { recursive: true });
-      await writeFileAtomic(settingsPath(), `${JSON.stringify(document, null, 2)}\n`);
-      lastSettingsRaw = document;
-      return { ok: true };
-    } catch (error) {
-      return {
-        ok: false,
-        message: 'Settings weren’t reset.',
-        details: settingsErrorMessage(error),
-      };
-    }
-  });
-}
-
-/** Test-only: wait for the serialized settings queue. */
-export async function flushSettingsWrites(): Promise<void> {
-  await settingsWriteQueue;
-}
-
 /** Durable per-document map used by bootstrap and the settings dialog. */
 export function readDocumentSettings(): ReturnType<typeof readDocumentSettingsFile> {
   return readDocumentSettingsFile(appSupportDir());
@@ -3904,164 +3119,6 @@ export function resetDocumentSettingsMap(): Promise<DocumentSettingsRecoveryResu
 /** Restore the newest valid map backup; the current file is backed up first. */
 export function restoreDocumentSettingsMap(): Promise<DocumentSettingsRecoveryResult> {
   return restoreDocumentSettingsBackup(appSupportDir());
-}
-
-// ---------------------------------------------------------------------------
-// Session (UI state only; not document content)
-// ---------------------------------------------------------------------------
-
-export interface SessionRead {
-  session: SessionState;
-  /**
-   * Pre-S2-2 session overrides, read only to migrate them once into
-   * `document-settings.json`. New session writes never contain these fields.
-   */
-  legacyOverrides: LegacySessionOverride[];
-}
-
-/**
- * Read the shell session. Legacy `pageSettingsOverride` and
- * `continuousSettingsOverride` fields are removed from the returned tabs and
- * reported separately so bootstrap can migrate them into the durable per-document
- * map (S2-2). A corrupt session still falls back to the empty default.
- */
-export async function readSessionWithOverrides(): Promise<SessionRead> {
-  const file = sessionPath();
-  try {
-    const text = await fs.readFile(file, 'utf8');
-    const raw = JSON.parse(text) as Partial<SessionState>;
-    const tabs: SessionTabState[] = [];
-    const legacyOverrides: LegacySessionOverride[] = [];
-    if (Array.isArray(raw.tabs)) {
-      for (const tab of raw.tabs) {
-        if (typeof tab !== 'object' || tab === null) continue;
-        const packagePath = (tab as { packagePath?: unknown }).packagePath;
-        if (typeof packagePath !== 'string' || packagePath.length === 0) continue;
-        const scrollTop = Number((tab as { scrollTop?: unknown }).scrollTop);
-        const selectedBlockId = (tab as { selectedBlockId?: unknown }).selectedBlockId;
-        const collapsedRaw = (tab as { collapsed?: unknown }).collapsed;
-        const collapsed = Array.isArray(collapsedRaw)
-          ? collapsedRaw.filter((item): item is string => typeof item === 'string')
-          : [];
-        const view = normalizeDocumentViewState({
-          layout: (tab as { layout?: unknown }).layout,
-          interactionMode: (tab as { interactionMode?: unknown }).interactionMode,
-          currentPage: (tab as { currentPage?: unknown }).currentPage,
-          pageZoom: (tab as { pageZoom?: unknown }).pageZoom,
-          pageFit: (tab as { pageFit?: unknown }).pageFit,
-          zoom: (tab as { zoom?: unknown }).zoom,
-        });
-        const pageSettingsOverride = normalizePageSettingsOverride(
-          (tab as { pageSettingsOverride?: unknown }).pageSettingsOverride,
-        );
-        if (pageSettingsOverride !== undefined) {
-          legacyOverrides.push({ packagePath, pageSettingsOverride });
-        }
-        tabs.push({
-          packagePath,
-          ...(typeof (tab as { documentId?: unknown }).documentId === 'string'
-            ? { documentId: (tab as { documentId: string }).documentId }
-            : {}),
-          scrollTop: Number.isFinite(scrollTop) && scrollTop >= 0 ? scrollTop : 0,
-          selectedBlockId: typeof selectedBlockId === 'string' ? selectedBlockId : null,
-          collapsed,
-          layout: view.layout,
-          interactionMode: view.interactionMode,
-          currentPage: view.currentPage,
-          pageZoom: view.pageZoom,
-          pageFit: view.pageFit,
-          zoom: view.zoom,
-        });
-      }
-    }
-    const activeTab =
-      typeof raw.activeTab === 'string' && tabs.some((tab) => tab.packagePath === raw.activeTab)
-        ? raw.activeTab
-        : tabs[0]?.packagePath ?? null;
-    const width = Number(raw.sidebarWidth);
-    const collapsedTopics: Record<string, string[]> = {};
-    if (typeof raw.collapsedTopics === 'object' && raw.collapsedTopics !== null) {
-      for (const [key, value] of Object.entries(raw.collapsedTopics)) {
-        if (Array.isArray(value)) {
-          collapsedTopics[key] = value.filter((item): item is string => typeof item === 'string');
-        }
-      }
-    }
-    const rawActiveLibrary = (raw as { activeLibrary?: unknown }).activeLibrary;
-    const activeLibrary =
-      rawActiveLibrary === null
-        ? null
-        : typeof rawActiveLibrary === 'string' && rawActiveLibrary.length > 0
-          ? path.resolve(rawActiveLibrary)
-          : undefined;
-    const rawExpanded = (raw as { expandedLibraryFolders?: unknown }).expandedLibraryFolders;
-    const expandedLibraryFolders = Array.isArray(rawExpanded)
-      ? rawExpanded
-          .filter((item): item is string => typeof item === 'string' && item.length > 0)
-          .slice(0, 500)
-      : undefined;
-    return {
-      session: {
-        tabs,
-        activeTab,
-        sidebarCollapsed: raw.sidebarCollapsed === true,
-        sidebarWidth:
-          Number.isFinite(width) &&
-          width >= SIDEBAR_MIN_WIDTH &&
-          width <= SIDEBAR_MAX_WIDTH
-            ? Math.round(width)
-            : SIDEBAR_SNAP_WIDTH,
-        collapsedTopics,
-        sidebarTab:
-          raw.sidebarTab === 'outline' ||
-          raw.sidebarTab === 'health' ||
-          raw.sidebarTab === 'search' ||
-          raw.sidebarTab === 'breaks'
-            ? raw.sidebarTab
-            : 'library',
-        ...(expandedLibraryFolders === undefined ? {} : { expandedLibraryFolders }),
-        ...(activeLibrary === undefined ? {} : { activeLibrary }),
-      },
-      legacyOverrides,
-    };
-  } catch {
-    return { session: structuredClone(DEFAULT_SESSION), legacyOverrides: [] };
-  }
-}
-
-let sessionWriteQueue: Promise<void> = Promise.resolve();
-
-function enqueueSessionWrite<T>(task: () => Promise<T>): Promise<T> {
-  const result = sessionWriteQueue.then(task, task);
-  sessionWriteQueue = result.then(
-    () => undefined,
-    () => undefined,
-  );
-  return result;
-}
-
-async function writeSessionFile(state: SessionState): Promise<void> {
-  await fs.mkdir(appSupportDir(), { recursive: true });
-  await writeFileAtomic(sessionPath(), `${JSON.stringify(state, null, 2)}\n`);
-}
-
-export async function readSession(): Promise<SessionState> {
-  return (await readSessionWithOverrides()).session;
-}
-
-export async function writeSession(state: SessionState): Promise<void> {
-  return enqueueSessionWrite(() => writeSessionFile(state));
-}
-
-export async function saveRendererSession(state: SessionState): Promise<void> {
-  return enqueueSessionWrite(async () => {
-    const existing = await readSession();
-    const next: SessionState =
-      state.activeLibrary === undefined && existing.activeLibrary !== undefined
-        ? { ...state, activeLibrary: existing.activeLibrary }
-        : state;
-    await writeSessionFile(next);
-  });
 }
 
 export async function bootstrap(): Promise<{
@@ -4152,585 +3209,4 @@ export async function bootstrap(): Promise<{
     markdownFiles,
     recoveries,
   };
-}
-
-// ---------------------------------------------------------------------------
-// Test/demo fixtures. Guarded by NOTEFOREST_ALLOW_SEED so normal launches can
-// never create data behind the user's back.
-// ---------------------------------------------------------------------------
-
-function seedAllowed(): boolean {
-  return process.env['NOTEFOREST_ALLOW_SEED'] === '1' || process.env['NOTEFOREST_E2E'] === '1';
-}
-
-function text(value: string): ContentNode {
-  return { type: 'text', text: value };
-}
-
-function paragraph(value: string): ContentNode {
-  return { type: 'paragraph', children: [text(value)] };
-}
-
-function heading(level: number, value: string): ContentNode {
-  return { type: 'heading', attrs: { level }, children: [text(value)] };
-}
-
-function contentOf(...children: ContentNode[]): ContentNode {
-  return { type: 'doc', children };
-}
-
-function block(content: ContentNode): ContentBlock {
-  return { id: crypto.randomUUID(), content };
-}
-
-function branch(sourceBlockId: string, targetBlockId: string, order: string): Branch {
-  return {
-    id: crypto.randomUUID(),
-    source: { blockId: sourceBlockId },
-    targetBlockId,
-    role: 'primary',
-    order,
-  };
-}
-
-async function writeSeedDocument(title: string, document: Document): Promise<string> {
-  const directory = await activeLibraryPath();
-  if (directory === null || directory.length === 0) {
-    throw new Error('No library is open.');
-  }
-  if (!(await pathIsDirectory(directory))) {
-    throw new Error('The library isn’t there any more.');
-  }
-  const report = validateDocument(document);
-  if (!report.ok) {
-    throw new Error(`seed document is invalid: ${report.errors.map((issue) => issue.message).join('; ')}`);
-  }
-  const packagePath = await createUniquePackageDir(directory, title);
-  await fs.mkdir(assetsDirPath(packagePath), { recursive: true });
-  await writeFileAtomic(documentJsonPath(packagePath), JSON.stringify(document, null, 2));
-  return packagePath;
-}
-
-function demoDocument(): Document {
-  const document = createCoreDocument({ title: 'Linear algebra', chapterTitle: 'Chapter 1 · Eigenvalues' });
-  const chapter = document.chapters[0];
-  if (chapter === undefined) throw new Error('missing seed chapter');
-  const add = (content: ContentNode, id = crypto.randomUUID()): ContentBlock => {
-    const item: ContentBlock = { id, content };
-    document.blocks[id] = item;
-    return item;
-  };
-  const A = add(contentOf(heading(2, 'Eigenvalues'), paragraph('A scalar λ is an eigenvalue of A if there is a nonzero vector v with Av = λv.')));
-  const B = add(contentOf(heading(3, 'Eigenvector'), paragraph('A nonzero vector v that satisfies Av = λv for some λ.')));
-  const C = add(contentOf(paragraph('Spectrum'), paragraph('The set of all eigenvalues of A, written σ(A).')));
-  const D = add(contentOf(paragraph('Characteristic polynomial'), paragraph('Eigenvalues are the roots of det(A − λI) = 0.')));
-  const E = add(contentOf(heading(2, 'Worked example'), paragraph('Take the symmetric matrix below. Its eigenvalues are 1 and 3.')));
-  const F = add(
-    contentOf(
-      paragraph('Trace and determinant'),
-      {
-        type: 'bulletList',
-        children: [
-          { type: 'listItem', children: [paragraph('trace(A) = λ₁ + λ₂')] },
-          { type: 'listItem', children: [paragraph('det(A) = λ₁ · λ₂')] },
-        ],
-      },
-    ),
-  );
-  const G = add(
-    contentOf(
-      {
-        type: 'codeBlock',
-        attrs: { language: 'text' },
-        children: [text('A = [[2, 1],\n     [1, 2]]')],
-      },
-      {
-        type: 'table',
-        children: [
-          {
-            type: 'tableRow',
-            children: [
-              { type: 'tableHeader', children: [paragraph('λ')] },
-              { type: 'tableHeader', children: [paragraph('eigenvector')] },
-            ],
-          },
-          {
-            type: 'tableRow',
-            children: [
-              { type: 'tableCell', children: [paragraph('1')] },
-              { type: 'tableCell', children: [paragraph('(1, −1)')] },
-            ],
-          },
-        ],
-      },
-    ),
-  );
-  chapter.topLevelBlockIds.push(A.id, E.id, F.id, G.id);
-  const addBranch = (source: string, target: string, order: string): void => {
-    const record = branch(source, target, order);
-    document.branches[record.id] = record;
-  };
-  addBranch(A.id, B.id, 'm');
-  addBranch(A.id, C.id, 't');
-  addBranch(B.id, D.id, 'm');
-  document.updatedAt = new Date().toISOString();
-  return document;
-}
-
-/**
- * Give one paragraph the text anchor mark. The quote is the first word of the
- * first paragraph, which stays unique inside the generated block.
- */
-function withTextAnchor(
-  content: ContentNode,
-  anchorId: string,
-): { content: ContentNode; quote: string } {
-  const children = [...(content.children ?? [])];
-  const index = children.findIndex((node) => node.type === 'paragraph');
-  const target = index >= 0 ? children[index] : undefined;
-  if (target === undefined) return { content, quote: '' };
-  const first = target.children?.[0];
-  const value = typeof first?.text === 'string' ? first.text : '';
-  const quote = value.split(/\s+/)[0] ?? '';
-  if (quote.length === 0) return { content, quote: '' };
-  const rest = value.slice(quote.length);
-  const anchored: ContentNode = {
-    type: 'text',
-    text: quote,
-    marks: [{ type: 'anchor', attrs: { anchorIds: [anchorId] } }],
-  };
-  const replacement: ContentNode = {
-    ...target,
-    children: [
-      anchored,
-      ...(rest.length > 0 ? [{ type: 'text', text: rest }] : []),
-      ...(target.children ?? []).slice(1),
-    ],
-  };
-  children[index] = replacement;
-  return { content: { ...content, children }, quote };
-}
-
-/**
- * Anchored performance seed: the 300-block stress tree plus an anchor every
- * tenth block with one primary branch to a new child, and a few code and
- * formula anchors. The app-level budgets then measure resolution work, not an
- * anchor-free document (the plain seeds have no anchors).
- */
-function withAnchoredBranches(document: Document): Document {
-  const createdIds = Object.keys(document.blocks);
-  const add = (sourceBlockId: string, anchorId: string): void => {
-    const targetId = crypto.randomUUID();
-    document.blocks[targetId] = {
-      id: targetId,
-      content: contentOf(paragraph(`Anchor target for ${anchorId}.`)),
-    };
-    const siblings = Object.values(document.branches)
-      .filter((candidate) => candidate.source.blockId === sourceBlockId)
-      .map((candidate) => candidate.order)
-      .sort();
-    const record = branch(sourceBlockId, targetId, orderKeysAfter(siblings.at(-1) ?? null, 1)[0] ?? 'm');
-    record.source.anchorId = anchorId;
-    document.branches[record.id] = record;
-  };
-
-  for (const [index, blockId] of createdIds.entries()) {
-    if (index % 10 !== 0) continue;
-    const block = document.blocks[blockId];
-    if (block === undefined) continue;
-    const anchorId = `perf-anchor-text-${index}`;
-    const anchored = withTextAnchor(block.content, anchorId);
-    if (anchored.quote.length === 0) continue;
-    block.content = anchored.content;
-    document.anchors[anchorId] = {
-      id: anchorId,
-      blockId,
-      kind: 'text',
-      selector: { kind: 'text', quote: anchored.quote, occurrenceHint: 1 },
-      quote: anchored.quote,
-      occurrenceHint: 1,
-    };
-    add(blockId, anchorId);
-  }
-
-  const chapter = document.chapters[0];
-  if (chapter === undefined) throw new Error('missing seed chapter');
-  for (let index = 0; index < 3; index += 1) {
-    const codeId = crypto.randomUUID();
-    const codeAnchorId = `perf-anchor-code-${index}`;
-    const codeText = `const total${index} = sum(matrix, vector);\nreturn total${index};`;
-    document.blocks[codeId] = {
-      id: codeId,
-      content: contentOf({
-        type: 'codeBlock',
-        attrs: {
-          text: codeText,
-          language: 'typescript',
-          anchorIds: [codeAnchorId],
-        },
-      }),
-    };
-    chapter.topLevelBlockIds.push(codeId);
-    document.anchors[codeAnchorId] = {
-      id: codeAnchorId,
-      blockId: codeId,
-      kind: 'code',
-      selector: {
-        kind: 'code',
-        form: 'range',
-        quote: 'sum(matrix, vector)',
-        prefix: `const total${index} = `,
-        suffix: ';',
-        occurrenceHint: 1,
-        startOffset: `const total${index} = `.length,
-        endOffset: `const total${index} = `.length + 'sum(matrix, vector)'.length,
-        lineStart: 1,
-        lineEnd: 1,
-      },
-      quote: 'sum(matrix, vector)',
-      occurrenceHint: 1,
-    };
-    add(codeId, codeAnchorId);
-
-    const formulaId = crypto.randomUUID();
-    const formulaAnchorId = `perf-anchor-formula-${index}`;
-    const latex = `E_${index} = mc^2`;
-    document.blocks[formulaId] = {
-      id: formulaId,
-      content: contentOf({
-        type: 'mathBlock',
-        attrs: { latex, anchorIds: [formulaAnchorId] },
-      }),
-    };
-    chapter.topLevelBlockIds.push(formulaId);
-    document.anchors[formulaAnchorId] = {
-      id: formulaAnchorId,
-      blockId: formulaId,
-      kind: 'formula',
-      selector: { kind: 'formula', form: 'whole', latex },
-      quote: latex,
-    };
-    add(formulaId, formulaAnchorId);
-  }
-
-  document.updatedAt = new Date().toISOString();
-  return document;
-}
-
-/**
- * Mixed realistic performance seed.
- *
- * A note is not 1,000 identical paragraphs: it has a deep chain, a wide sibling
- * group, callout lanes, formulas, code, tables, long paragraphs, anchors and
- * reference edges. Those are the structures that stress the editor projection,
- * anchor resolution, KaTeX/lowlight and the edge overlay. Counts are a mixture,
- * not a flat list, and callout children are included in the total.
- */
-function performanceMixedDocument(count = 1000): Document {
-  const document = createCoreDocument({ title: `${count} mixed blocks`, chapterTitle: 'Main' });
-  const second = {
-    id: crypto.randomUUID(),
-    title: 'Appendix',
-    topLevelBlockIds: [] as string[],
-  };
-  document.chapters.push(second);
-  const main = document.chapters[0];
-  if (main === undefined) throw new Error('missing seed chapter');
-
-  const longText = (index: number): string =>
-    `Long study paragraph ${index}. ` +
-    'A characteristic polynomial det(A − λI) = 0 links eigenvalues, trace and determinant; ' +
-    'the quick brown fox jumps over the lazy dog while the proof continues across several lines of reasoning. '.repeat(8);
-
-  const codeText = (index: number): string =>
-    Array.from(
-      { length: 10 },
-      (_, line) => `const value${index}_${line} = sum(matrix, vector); // ${line}`,
-    ).join('\n');
-
-  const bodyFor = (index: number): ContentNode => {
-    if (index % 37 === 0) {
-      return contentOf(
-        paragraph(`Table ${index} · comparison`),
-        {
-          type: 'table',
-          children: Array.from({ length: 5 }, (_, row) => ({
-            type: 'tableRow',
-            children: Array.from({ length: 3 }, (_, col) => ({
-              type: row === 0 ? 'tableHeader' : 'tableCell',
-              children: [
-                paragraph(
-                  row === 0 ? `Column ${col + 1}` : `Cell ${row}.${col + 1} of ${index}`,
-                ),
-              ],
-            })),
-          })),
-        },
-      );
-    }
-    if (index % 13 === 0) {
-      return contentOf({
-        type: 'codeBlock',
-        attrs: { language: 'typescript' },
-        children: [text(codeText(index))],
-      });
-    }
-    if (index % 11 === 0) {
-      return contentOf(
-        paragraph(`Formula ${index}`),
-        {
-          type: 'mathBlock',
-          attrs: { latex: `E_${index} = mc^2 + \\sum_{i=1}^{n} x_i^2` },
-        },
-      );
-    }
-    if (index % 5 === 0) {
-      return contentOf(
-        heading(3, `Topic ${index}`),
-        paragraph(longText(index)),
-        {
-          type: 'bulletList',
-          children: [
-            { type: 'listItem', children: [paragraph(`First point about ${index}`)] },
-            { type: 'listItem', children: [paragraph(`Second point about ${index}`)] },
-          ],
-        },
-      );
-    }
-    if (index % 7 === 0) {
-      return contentOf(
-        paragraph(`Claim ${index}. The proof follows.`),
-        {
-          type: 'blockquote',
-          children: [
-            paragraph(`A quoted remark about ${index} with a short supporting sentence.`),
-          ],
-        },
-      );
-    }
-    if (index % 9 === 0) return contentOf(paragraph(longText(index)));
-    return contentOf(
-      paragraph(
-        `Block ${index}: a short line of study text with an equation-like token x${index}.`,
-      ),
-    );
-  };
-
-  const addBlock = (content: ContentNode, chapterId: string, parentId: string | null): string => {
-    const id = crypto.randomUUID();
-    document.blocks[id] = { id, content };
-    if (parentId === null) {
-      const chapter = document.chapters.find((candidate) => candidate.id === chapterId) ?? main;
-      chapter.topLevelBlockIds.push(id);
-    } else {
-      const siblings = Object.values(document.branches)
-        .filter(
-          (candidate) =>
-            candidate.role === 'primary' && candidate.source.blockId === parentId,
-        )
-        .map((candidate) => candidate.order)
-        .sort();
-      const record = branch(parentId, id, orderKeysAfter(siblings.at(-1) ?? null, 1)[0] ?? 'm');
-      document.branches[record.id] = record;
-    }
-    return id;
-  };
-
-  let index = 0;
-  const nextBody = (): ContentNode => {
-    const body = bodyFor(index);
-    index += 1;
-    return body;
-  };
-
-  // 1) A 24-level deep chain under the first root: deep enough to exercise
-  // ancestor order and nested wrappers without turning the note into an
-  // adversarial 100-level scroll.
-  let current = addBlock(nextBody(), main.id, null);
-  for (let depth = 1; depth < 24; depth += 1) {
-    current = addBlock(nextBody(), main.id, current);
-  }
-
-  // 2) Four wide sibling groups (60 + 3 × 40 direct children): the below-stack
-  // and right-group placement paths at realistic fan-out.
-  const wide = addBlock(nextBody(), main.id, null);
-  for (let child = 0; child < 60; child += 1) addBlock(nextBody(), main.id, wide);
-  for (let group = 0; group < 3; group += 1) {
-    const parent = addBlock(nextBody(), main.id, null);
-    for (let child = 0; child < 40; child += 1) addBlock(nextBody(), main.id, parent);
-  }
-
-  // 3) A balanced forest for the rest; every fourth root goes to the appendix.
-  let wave = 0;
-  while (index < count) {
-    const chapterId = wave % 4 === 3 ? second.id : main.id;
-    const root = addBlock(nextBody(), chapterId, null);
-    for (let child = 0; child < 3 && index < count; child += 1) {
-      const childId = addBlock(nextBody(), chapterId, root);
-      for (let grand = 0; grand < 3 && index < count; grand += 1) {
-        addBlock(nextBody(), chapterId, childId);
-      }
-    }
-    wave += 1;
-  }
-
-  // 4) Anchored children: text callouts on every 10th block, plus formula and
-  // code anchors on a slice of the atomic blocks.
-  const ids = Object.keys(document.blocks);
-  for (const [position, blockId] of ids.entries()) {
-    if (position % 10 !== 0) continue;
-    const block = document.blocks[blockId];
-    if (block === undefined) continue;
-    const anchorId = `perf-mixed-text-${position}`;
-    const anchored = withTextAnchor(block.content, anchorId);
-    if (anchored.quote.length === 0) continue;
-    block.content = anchored.content;
-    document.anchors[anchorId] = {
-      id: anchorId,
-      blockId,
-      kind: 'text',
-      selector: { kind: 'text', quote: anchored.quote, occurrenceHint: 1 },
-      quote: anchored.quote,
-      occurrenceHint: 1,
-    };
-    const target = crypto.randomUUID();
-    document.blocks[target] = {
-      id: target,
-      content: contentOf(paragraph(`Callout on “${anchored.quote}” from block ${position}.`)),
-    };
-    const record = branch(blockId, target, 'm');
-    record.source.anchorId = anchorId;
-    document.branches[record.id] = record;
-  }
-
-  for (const [position, blockId] of ids.entries()) {
-    if (position % 23 !== 0) continue;
-    const block = document.blocks[blockId];
-    if (block === undefined) continue;
-    const children = block.content.children ?? [];
-    const formula = children.find((node) => node.type === 'mathBlock');
-    const code = children.find((node) => node.type === 'codeBlock');
-    if (formula === undefined && code === undefined) continue;
-    if (formula !== undefined) {
-      const anchorId = `perf-mixed-formula-${position}`;
-      formula.attrs = { ...(formula.attrs ?? {}), anchorIds: [anchorId] };
-      const latex = typeof formula.attrs['latex'] === 'string' ? formula.attrs['latex'] : '';
-      document.anchors[anchorId] = {
-        id: anchorId,
-        blockId,
-        kind: 'formula',
-        selector: { kind: 'formula', form: 'whole', latex },
-        quote: latex,
-      };
-    } else if (code !== undefined) {
-      const anchorId = `perf-mixed-code-${position}`;
-      code.attrs = { ...(code.attrs ?? {}), anchorIds: [anchorId] };
-      const source = code.children?.map((node) => node.text ?? '').join('') ?? '';
-      const quote = 'sum(matrix, vector)';
-      const start = source.indexOf(quote);
-      if (start >= 0) {
-        document.anchors[anchorId] = {
-          id: anchorId,
-          blockId,
-          kind: 'code',
-          selector: {
-            kind: 'code',
-            form: 'range',
-            quote,
-            occurrenceHint: 1,
-            startOffset: start,
-            endOffset: start + quote.length,
-            lineStart: 1,
-            lineEnd: 1,
-          },
-          quote,
-          occurrenceHint: 1,
-        };
-      }
-    }
-  }
-
-  // 5) Reference edges across the forest.
-  const all = Object.keys(document.blocks);
-  for (let position = 0; position < all.length; position += 15) {
-    const source = all[position];
-    const target = all[(position * 7 + 11) % all.length];
-    if (source === undefined || target === undefined || source === target) continue;
-    const record: Branch = {
-      id: crypto.randomUUID(),
-      source: { blockId: source },
-      targetBlockId: target,
-      role: 'reference',
-      order: orderKeysAfter(null, 1)[0] ?? 'm',
-    };
-    document.branches[record.id] = record;
-  }
-
-  document.updatedAt = new Date().toISOString();
-  return document;
-}
-
-function performanceDocument(count = 300, anchored = false): Document {
-  const document = createCoreDocument({ title: `${count} blocks`, chapterTitle: 'Stress test' });
-  const chapter = document.chapters[0];
-  if (chapter === undefined) throw new Error('missing seed chapter');
-  const roots: string[] = [];
-  for (let index = 0; index < 8; index += 1) {
-    const id = crypto.randomUUID();
-    const content = contentOf(
-      heading(2, `Topic ${index + 1}`),
-      paragraph(`Top-level block ${index + 1}. The quick brown fox jumps over the lazy dog.`),
-    );
-    document.blocks[id] = { id, content };
-    chapter.topLevelBlockIds.push(id);
-    roots.push(id);
-  }
-  const queue = [...roots];
-  let total = roots.length;
-  let cursor = 0;
-  while (total < count && queue.length > 0) {
-    const parent = queue[cursor % queue.length];
-    cursor += 1;
-    if (parent === undefined) break;
-    const batch = total < count * 0.8 ? 3 : 1;
-    const keys = orderKeysAfter(null, batch);
-    for (let index = 0; index < batch && total < count; index += 1) {
-      const id = crypto.randomUUID();
-      const depthLabel = `${total + 1}`;
-      document.blocks[id] = {
-        id,
-        content: contentOf(paragraph(`Block ${depthLabel}: a short line of study text with an equation-like token x${depthLabel}.`)),
-      };
-      const record = branch(parent, id, keys[index] ?? 'm');
-      document.branches[record.id] = record;
-      queue.push(id);
-      total += 1;
-    }
-  }
-  if (anchored) withAnchoredBranches(document);
-  document.updatedAt = new Date().toISOString();
-  return document;
-}
-
-export async function seedDocument(
-  kind: 'demo' | 'performance' | 'performance-1000' | 'performance-anchors' | 'performance-mixed' | 'performance-mixed-2000',
-): Promise<{
-  snapshot: OpenDocumentSnapshot;
-  library: LibraryView;
-}> {
-  if (!seedAllowed()) throw new Error('seeding is disabled');
-  const document =
-    kind === 'demo'
-      ? demoDocument()
-      : kind === 'performance-mixed' || kind === 'performance-mixed-2000'
-        ? performanceMixedDocument(kind === 'performance-mixed-2000' ? 2000 : 1000)
-        : performanceDocument(
-            kind === 'performance-1000' ? 1000 : 300,
-            kind === 'performance-anchors',
-          );
-  const packagePath = await writeSeedDocument(document.title, document);
-  const opened = await openStore(packagePath);
-  if ('error' in opened) throw new Error(opened.error);
-  if ('recovery' in opened) throw new Error(opened.recovery.reason);
-  return { snapshot: opened.snapshot, library: await scanLibraryAfterChange() };
 }
