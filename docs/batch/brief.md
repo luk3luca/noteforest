@@ -223,3 +223,31 @@ sender/guard wrapper, without changing a channel, payload or response.
 - `node --test tests/recovery/m2f-recovery.test.mjs tests/recovery/m2f-backup-restore.test.mjs`
   passes.
 - `index.ts` loses at least ~500 LOC and `registerIpc` is a short delegation function.
+
+## R-08a — Decompose `renderer/src/actions.ts`
+
+**Goal:** `actions.ts` becomes a public barrel over `actions/{tabs,vault,view,menus}.ts`; every
+current export keeps its name and behavior.
+
+**In scope:**
+- `tabs`: open/close/activate tabs, open document/Markdown/library paths, create/rename/save/close,
+  draft materialization and recent-tab helpers.
+- `vault`: library roots, vault folder/file operations, trash/remove/missing-document flows and
+  their confirmation dialogs.
+- `view`: layout, interaction mode, zoom, page navigation, find and focus/reveal helpers.
+- `menus`: block/chapter/context menu entry points and health/details dialog opening.
+- `actions.ts` re-exports all current symbols; internal imports point at the new modules. Preserve
+  command IDs, dialogs and return values. No behavior changes.
+
+**Out of scope:** `SettingsDialog`, `Sidebar`, `Dialogs.tsx` (R-08b), state/runtime, page/print.
+
+**Read:** `apps/desktop/src/renderer/src/actions.ts`, `commands/`,
+`apps/desktop/src/renderer/src/state/{shell,runtime}.ts`, `tests/ui/command-surface.test.mjs`,
+`tests/ui/library-surface.test.mjs`, `tests/ui/ui-batch-a.test.mjs`.
+
+**Acceptance:**
+- `npm run typecheck`, `npm run check:boundaries`, `npm run build` pass.
+- `npx vitest run apps/desktop/test` passes.
+- `node --test tests/ui/command-surface.test.mjs`, `tests/ui/library-surface.test.mjs` and
+  `tests/ui/ui-batch-a.test.mjs` pass.
+- `actions.ts` loses at least ~1,500 LOC and remains a re-export barrel.
