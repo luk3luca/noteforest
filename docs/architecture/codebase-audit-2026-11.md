@@ -332,6 +332,7 @@ However, the audit uncovered **real, reproducible defects** concentrated in six 
 
 - [ ] **`R-02` Split `apps/desktop/src/main/index.ts` `registerIpc()` (~700 LOC) with uniform sender/argument validation**
   - Extract `ipc/{library,document,markdown,settings}.ts` behind a single `handleFromMainWindow()` wrapper enforcing `event.sender.id === mainWindow.webContents.id` and runtime argument guards.
+  - **Result:** `index.ts` 1,242 → 423 LOC; six IPC modules (`library`, `document`, `markdown`, `settings`, `shell`, `handle`) register all 49 channels; the two renderer→main `on` listeners and export-service install stay in the entry point. The wrapper's sender check is now explicit (the old inline handlers had no check); all real invocations come from the main-window preload and unit/e2e/recovery pass.
 
 - [x] **`R-03` Split `apps/desktop/src/renderer/src/styles.css` by surface**
   - Extract `page-paper.css` (so `print/entry.tsx` stops loading ~8,000 lines of shell/editor/settings CSS) and per-surface partials (`tokens`, `shell`, `sidebar`, `editor`, `dialogs`, `settings`, `markdown`).
