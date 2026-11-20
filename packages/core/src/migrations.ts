@@ -15,6 +15,7 @@ import type { CoreError, ValidationIssue } from './errors.js';
 import { coreError } from './errors.js';
 import type { Document, JsonObject } from './types.js';
 import { CURRENT_SCHEMA_VERSION } from './types.js';
+import { isRecord } from './guards.js';
 
 /**
  * One ordered schema step.
@@ -99,10 +100,6 @@ export type MigrationResult =
   | MigrationNewer
   | MigrationInvalid
   | MigrationInvalidRegistry;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function isVersion(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1;

@@ -10,6 +10,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { writeFileAtomic } from './atomic.js';
 import { defaultAppSupportDir, recentManifestPath } from './paths.js';
+import { isRecord } from '../guards.js';
 
 export const RECENT_MANIFEST_VERSION = 1;
 export const DEFAULT_RECENT_LIMIT = 50;
@@ -33,10 +34,6 @@ export interface RecentReadResult {
 
 function emptyManifest(): RecentDocumentsManifest {
   return { version: RECENT_MANIFEST_VERSION, items: [] };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function parseManifest(text: string): RecentDocumentsManifest {

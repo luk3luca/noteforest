@@ -248,6 +248,24 @@ export function primaryDirectChildren(document: Document, parentBlockId: string)
   return directChildBranches(document, parentBlockId);
 }
 
+function neighborOrders<T extends { order: string }>(
+  list: readonly T[],
+  index: number,
+): { low: string | null; high: string | null } {
+  return {
+    low: index > 0 ? (list[index - 1]?.order ?? null) : null,
+    high: index < list.length ? (list[index]?.order ?? null) : null,
+  };
+}
+
+function validOrderInterval(low: string | null, high: string | null): boolean {
+  return (
+    (low === null || isValidOrderKey(low)) &&
+    (high === null || isValidOrderKey(high)) &&
+    (low === null || high === null || low < high)
+  );
+}
+
 /** Order key for insertion at `index` among a parent's direct primary children. */
 function orderKeyForIndex(
   document: Document,
@@ -257,26 +275,18 @@ function orderKeyForIndex(
 ): string {
   let children = primaryDirectChildren(document, parentBlockId);
   assertIndex(index, children.length, 'child index');
-  const previous = index > 0 ? children[index - 1]?.order : undefined;
-  const next = index < children.length ? children[index]?.order : undefined;
-  const intervalValid =
-    (previous === undefined || isValidOrderKey(previous)) &&
-    (next === undefined || isValidOrderKey(next)) &&
-    (previous === undefined || next === undefined || previous < next);
-  if (!intervalValid) {
+  const initial = neighborOrders(children, index);
+  if (!validOrderInterval(initial.low, initial.high)) {
     renormalizeChildOrders(document, parentBlockId, changes);
     children = primaryDirectChildren(document, parentBlockId);
   }
-  const low = index > 0 ? children[index - 1]?.order ?? null : null;
-  const high = index < children.length ? children[index]?.order ?? null : null;
+  const { low, high } = neighborOrders(children, index);
   try {
     return orderBetween(low, high);
   } catch {
     renormalizeChildOrders(document, parentBlockId, changes);
-    const refreshed = primaryDirectChildren(document, parentBlockId);
-    const refreshedLow = index > 0 ? refreshed[index - 1]?.order ?? null : null;
-    const refreshedHigh = index < refreshed.length ? refreshed[index]?.order ?? null : null;
-    return orderBetween(refreshedLow, refreshedHigh);
+    const refreshed = neighborOrders(primaryDirectChildren(document, parentBlockId), index);
+    return orderBetween(refreshed.low, refreshed.high);
   }
 }
 
@@ -362,8 +372,7 @@ export function orderKeyForPortIndex(
     renormalizePortOrders(document, port, role, changes);
     branches = portBranches(document, port, role);
   }
-  const low = index > 0 ? branches[index - 1]?.order ?? null : null;
-  const high = index < branches.length ? branches[index]?.order ?? null : null;
+  const { low, high } = neighborOrders(branches, index);
   return orderBetween(low, high);
 }
 
@@ -382,8 +391,7 @@ export function orderKeysForPortIndex(
     renormalizePortOrders(document, port, role, changes);
     branches = portBranches(document, port, role);
   }
-  const low = index > 0 ? branches[index - 1]?.order ?? null : null;
-  const high = index < branches.length ? branches[index]?.order ?? null : null;
+  const { low, high } = neighborOrders(branches, index);
   return orderKeysBetween(low, high, count);
 }
 
@@ -396,22 +404,14 @@ export function orderKeyForPortIndexInList(
   changes: ChangeSet,
 ): string {
   assertIndex(index, siblings.length, 'branch index');
-  const low = index > 0 ? siblings[index - 1]?.order ?? null : null;
-  const high = index < siblings.length ? siblings[index]?.order ?? null : null;
-  if (
-    (low === null || isValidOrderKey(low)) &&
-    (high === null || isValidOrderKey(high)) &&
-    (low === null || high === null || low < high)
-  ) {
-    return orderBetween(low, high);
-  }
+  const { low, high } = neighborOrders(siblings, index);
+  if (validOrderInterval(low, high)) return orderBetween(low, high);
   renormalizePortOrders(document, port, role, changes);
   const refreshed = portBranches(document, port, role).filter((branch) =>
     siblings.some((sibling) => sibling.id === branch.id),
   );
-  const refreshedLow = index > 0 ? refreshed[index - 1]?.order ?? null : null;
-  const refreshedHigh = index < refreshed.length ? refreshed[index]?.order ?? null : null;
-  return orderBetween(refreshedLow, refreshedHigh);
+  const refreshedOrders = neighborOrders(refreshed, index);
+  return orderBetween(refreshedOrders.low, refreshedOrders.high);
 }
 
 /** Append branches at the end of a (port, role) list, preserving their order. */

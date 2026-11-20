@@ -19,8 +19,10 @@ import {
   inspectAnchorBinding,
   nodePathKey,
 } from './anchors.js';
-import { compareBranches, findTopLevelPlacement, primaryParentBranch } from './structure.js';
-import type { Branch, BranchSource, ContentNode, Document } from './types.js';
+import { findTopLevelPlacement, primaryParentBranch } from './structure.js';
+import { portBranches } from './commands/shared.js';
+import type { ContentNode, Document } from './types.js';
+import { isRecord } from './guards.js';
 
 export interface BlockSplitPoint {
   /** Path relative to the block content root (`doc`). */
@@ -71,10 +73,6 @@ const ATOMIC_NODE_TYPES = new Set([
 ]);
 
 const TABLE_NODE_TYPES = new Set(['table', 'tableRow', 'tableCell', 'tableHeader']);
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function isPath(value: unknown): value is number[] {
   return (
@@ -353,19 +351,6 @@ export function planBlockSplit(
   };
 }
 
-function samePort(left: BranchSource, right: { blockId: string; anchorId?: string }): boolean {
-  return left.blockId === right.blockId && left.anchorId === right.anchorId;
-}
-
-function portBranches(
-  document: Document,
-  port: { blockId: string; anchorId?: string },
-): Branch[] {
-  return Object.values(document.branches)
-    .filter((branch) => branch.role === 'primary' && samePort(branch.source, port))
-    .sort(compareBranches);
-}
-
 function previousTopLevelBlock(
   document: Document,
   blockId: string,
@@ -406,7 +391,7 @@ export function planBlockMerge(
     };
     let targetId: string;
     if (intoBlockId === undefined) {
-      const siblings = portBranches(document, port);
+      const siblings = portBranches(document, port, 'primary');
       const index = siblings.findIndex((branch) => branch.id === incoming.id);
       if (index <= 0) {
         return { ok: false, reason: 'this is the first child of its parent port' };

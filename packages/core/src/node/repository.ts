@@ -38,6 +38,7 @@ import type { CoreError, ValidationIssue } from '../errors.js';
 import { coreError } from '../errors.js';
 import { parseDocumentJson } from '../serialize.js';
 import type { Document } from '../types.js';
+import { isRecord } from '../guards.js';
 import {
   scanVaultTree,
   summarizePackageRow,
@@ -163,10 +164,6 @@ export interface NodeDocumentRepositoryOptions {
   appSupportDir?: () => string;
   /** Base options merged into every open/create (tests, CLI). */
   defaultStoreOptions?: DocumentStoreOptions;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function rawSchemaVersion(rawText: string): number | null {

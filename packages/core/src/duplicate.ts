@@ -25,6 +25,7 @@ import {
 import type { IdFactory } from './ids.js';
 import { defaultIdFactory } from './ids.js';
 import { subtreeBlockIds } from './structure.js';
+import { isRecord } from './guards.js';
 import type {
   Anchor,
   Branch,
@@ -69,10 +70,6 @@ export interface DuplicateSubtreePlan {
 export type DuplicateSubtreeResult =
   | { ok: true; plan: DuplicateSubtreePlan }
   | { ok: false; reason: string };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function collectDocumentIds(document: Document): Set<string> {
   const ids = new Set<string>([document.id]);
