@@ -94,7 +94,10 @@ function blockText(node: ContentNode, out: string[]): void {
       for (const child of node.children ?? []) blockText(child, out);
       break;
     case 'codeBlock': {
-      const text = typeof node.attrs?.['text'] === 'string' ? node.attrs['text'] : '';
+      const text =
+        typeof node.attrs?.['text'] === 'string' && node.attrs['text'].length > 0
+          ? node.attrs['text']
+          : inlineText(node);
       out.push(text);
       break;
     }
@@ -144,7 +147,10 @@ function nodePlainText(node: ContentNode): string {
 function titleText(node: ContentNode): string {
   switch (node.type) {
     case 'codeBlock': {
-      const text = typeof node.attrs?.['text'] === 'string' ? node.attrs['text'] : '';
+      const text =
+        typeof node.attrs?.['text'] === 'string' && node.attrs['text'].length > 0
+          ? node.attrs['text']
+          : inlineText(node);
       return text.split('\n')[0] ?? '';
     }
     case 'mathBlock':
