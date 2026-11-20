@@ -149,7 +149,7 @@ function rebaseDepth(node: ProseNode, delta: number): ProseNode {
   if (!changed && !hasDepth) return node;
   return node.type.create(
     hasDepth ? { ...node.attrs, depth: depth + delta } : node.attrs,
-    changed ? children : undefined,
+    changed ? children : node.content,
     node.marks,
   );
 }

@@ -556,15 +556,19 @@ describe('H-23 structural undo', () => {
     const child = wrapper.child(0);
     expect(child.attrs['depth']).toBe(6);
     expect(child.firstChild?.attrs['depth']).toBe(6);
+    expect(child.firstChild?.textContent).toBe('body');
     const grandchild = child.child(1).child(0);
     expect(grandchild.attrs['depth']).toBe(7);
     expect(grandchild.firstChild?.attrs['depth']).toBe(7);
+    expect(grandchild.firstChild?.textContent).toBe('body');
 
     // Promoting to the top level clears every recorded depth.
     const promoted = withBlockLevel(moved, true, 0);
     expect(promoted.attrs['depth']).toBe(0);
     expect(promoted.child(1).child(0).attrs['depth']).toBe(1);
+    expect(promoted.child(1).child(0).firstChild?.textContent).toBe('body');
     expect(promoted.child(1).child(0).child(1).child(0).attrs['depth']).toBe(2);
+    expect(promoted.child(1).child(0).child(1).child(0).firstChild?.textContent).toBe('body');
   });
 
   it('clears the old parent child count when its last child branch is removed', async () => {
