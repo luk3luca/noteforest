@@ -126,7 +126,24 @@ function longestWordWidth(text: string, charWidth = BODY_CHAR): number {
     .trim()
     .split(' ')
     .filter(Boolean);
-  return Math.max(1, ...words.map((word) => word.length * charWidth));
+  // A loop instead of `Math.max(1, ...words)`: a long paragraph must not risk
+  // the argument-count limit of a spread call.
+  let longest = 1;
+  for (const word of words) {
+    if (word.length * charWidth > longest) longest = word.length * charWidth;
+  }
+  return longest;
+}
+
+/** Widest table row, at least one column. A loop keeps huge tables off the
+ * spread argument limit. */
+function widestTableRow(rows: readonly ContentNode[]): number {
+  let columns = 1;
+  for (const row of rows) {
+    const count = row.children?.length ?? 0;
+    if (count > columns) columns = count;
+  }
+  return columns;
 }
 
 function inlineNodeWidth(node: ContentNode, charWidth = BODY_CHAR): number {
@@ -208,7 +225,10 @@ function blockIntrinsicWidths(node: ContentNode, hasAsset: (id: string) => boole
     case 'codeBlock': {
       const text = typeof node.attrs?.['text'] === 'string' ? node.attrs['text'] : '';
       const lines = text.split('\n');
-      const longest = Math.max(1, ...lines.map((line) => line.length));
+      let longest = 1;
+      for (const line of lines) {
+        if (line.length > longest) longest = line.length;
+      }
       return { natural: longest * CODE_CHAR, min: longest * CODE_CHAR };
     }
     case 'mathBlock': {
@@ -225,7 +245,7 @@ function blockIntrinsicWidths(node: ContentNode, hasAsset: (id: string) => boole
     }
     case 'table': {
       const rows = node.children ?? [];
-      const columns = Math.max(1, ...rows.map((row) => row.children?.length ?? 0));
+      const columns = widestTableRow(rows);
       let natural = 0;
       let min = 0;
       for (let column = 0; column < columns; column += 1) {
@@ -339,10 +359,13 @@ function listSegments(
     const marker = ordered ? `${number}.` : '•';
     const indent = depth * 18 + 18;
     const directTexts: string[] = [];
-    const nested: ContentNode[] = [];
-    for (const child of item.children ?? []) {
-      if (child.type === 'bulletList' || child.type === 'orderedList') nested.push(child);
-      else directTexts.push(inlineText(child));
+    const nested: Array<{ index: number; node: ContentNode }> = [];
+    for (const [childIndex, child] of (item.children ?? []).entries()) {
+      if (child.type === 'bulletList' || child.type === 'orderedList') {
+        nested.push({ index: childIndex, node: child });
+      } else {
+        directTexts.push(inlineText(child));
+      }
     }
     const text = directTexts.join(' ').trim();
     const available = Math.max(1, contentWidth - indent);
@@ -354,8 +377,10 @@ function listSegments(
       text,
       indent,
     });
-    for (const [nestedIndex, child] of nested.entries()) {
-      listSegments(child, [...path, itemIndex, nestedIndex], depth + 1, contentWidth, out);
+    for (const child of nested) {
+      // The node path must use the nested list's real index inside the item,
+      // not its index among the filtered list children.
+      listSegments(child.node, [...path, itemIndex, child.index], depth + 1, contentWidth, out);
     }
   }
 }
@@ -379,7 +404,7 @@ function tableSegments(
   columnsOut: Record<string, number[]>,
 ): void {
   const rows = table.children ?? [];
-  const columns = Math.max(1, ...rows.map((row) => row.children?.length ?? 0));
+  const columns = widestTableRow(rows);
   const tableKey = path.join('.');
   const columnWidth = contentWidth / columns;
   columnsOut[tableKey] = Array.from({ length: columns }, () => columnWidth);

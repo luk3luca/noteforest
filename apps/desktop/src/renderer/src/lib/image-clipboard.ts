@@ -97,54 +97,73 @@ export function scheduleImageClipboardRepair(
 ): void {
   if (repairing.has(editor)) return;
   repairing.add(editor);
-  void (async () => {
-    try {
-      for (let pass = 0; pass < 3; pass += 1) {
-        const ids = pendingIds(editor.state.doc);
-        if (ids.length === 0) return;
-        const resolved = new Map<string, string>();
-        for (const id of ids) {
-          if (runtime.document.assets[id] !== undefined) {
-            resolved.set(id, id);
-            continue;
-          }
-          if (!runtime.editable) continue;
-          const source = sourcePackageForAsset(id);
-          if (source === null || source === runtime.packagePath) continue;
-          const copied = await window.noteforest.copyImageAsset(
-            source,
-            runtime.packagePath,
-            id,
-          );
-          if (!copied.ok) continue;
-          const recorded = await runtime.recordAsset(copied.asset);
-          if (!recorded.ok) continue;
-          resolved.set(id, copied.asset.id);
-        }
-
-        const tr = editor.state.tr;
-        editor.state.doc.descendants((node, pos) => {
-          const pending = pendingAssetIdOf(node);
-          if (pending.length === 0) return;
-          const assetId = resolved.get(pending);
-          const attrs: Record<string, unknown> = {
-            ...node.attrs,
-            clipboardAssetId: null,
-          };
-          if (assetId === undefined) {
-            // No bytes and no source: keep a labeled placeholder, never the id.
-            attrs['assetId'] = null;
-            attrs['unavailable'] = 'cross-document-copy';
-          } else {
-            attrs['assetId'] = assetId;
-            attrs['unavailable'] = null;
-          }
-          tr.setNodeMarkup(pos, undefined, attrs);
-        });
-        if (tr.docChanged) editor.view.dispatch(tr);
-      }
-    } finally {
+  void runImageClipboardRepair(runtime, editor)
+    .catch((error: unknown) => {
+      console.warn('[noteforest] image clipboard repair failed', error);
+    })
+    .finally(() => {
       repairing.delete(editor);
+    });
+}
+
+/** The async repair body; exported so a test can await it deterministically. */
+export async function runImageClipboardRepair(
+  runtime: DocumentRuntime,
+  editor: Editor,
+): Promise<void> {
+  for (let pass = 0; pass < 3; pass += 1) {
+    // The editor can unmount while an import is in flight (tab close,
+    // Page layout switch); never touch a destroyed view.
+    if (editor.isDestroyed) return;
+    const ids = pendingIds(editor.state.doc);
+    if (ids.length === 0) return;
+    const resolved = new Map<string, string>();
+    for (const id of ids) {
+      if (runtime.document.assets[id] !== undefined) {
+        resolved.set(id, id);
+        continue;
+      }
+      if (!runtime.editable) continue;
+      const source = sourcePackageForAsset(id);
+      if (source === null || source === runtime.packagePath) continue;
+      // A draft has no package path to copy into yet: materialize first or
+      // the main process has no destination for the verified bytes.
+      const materialized = await runtime.ensureMaterialized();
+      if (!materialized.ok) continue;
+      const copied = await window.noteforest.copyImageAsset(
+        source,
+        runtime.packagePath,
+        id,
+      );
+      if (!copied.ok) continue;
+      const recorded = await runtime.recordAsset(copied.asset);
+      if (!recorded.ok) continue;
+      resolved.set(id, copied.asset.id);
     }
-  })();
+
+    if (editor.isDestroyed) return;
+    const tr = editor.state.tr;
+    editor.state.doc.descendants((node, pos) => {
+      const pending = pendingAssetIdOf(node);
+      if (pending.length === 0) return;
+      const assetId = resolved.get(pending);
+      const attrs: Record<string, unknown> = {
+        ...node.attrs,
+        clipboardAssetId: null,
+      };
+      if (assetId === undefined) {
+        // No bytes and no source: keep a labeled placeholder, never the id.
+        attrs['assetId'] = null;
+        attrs['unavailable'] = 'cross-document-copy';
+      } else {
+        attrs['assetId'] = assetId;
+        attrs['unavailable'] = null;
+      }
+      tr.setNodeMarkup(pos, undefined, attrs);
+    });
+    // The repair is part of the paste, not a user edit: it must never add its
+    // own undo entry on top of the paste that created the placeholder.
+    tr.setMeta('addToHistory', false);
+    if (tr.docChanged && !editor.isDestroyed) editor.view.dispatch(tr);
+  }
 }

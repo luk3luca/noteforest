@@ -65,6 +65,19 @@ export function pageBlockEditingEnabledFor(
 }
 
 /**
+ * True when chapter structure may be authored in the continuous editor
+ * (rename, "+ Add top-level block"). A chapter groups top-level blocks, so this
+ * is structural authoring: Read mode and a read-only document both disable it,
+ * matching "+ Add chapter" on the canvas and every block-level add control.
+ */
+export function chapterAuthoringEnabled(
+  runtime: EditabilityRuntime | null,
+  readOnly: boolean,
+): boolean {
+  return !readOnly && runtime !== null && runtime.editable;
+}
+
+/**
  * True when the **per-document page settings** may be authored: either layout
  * in Edit, on a writable document (`docs/design/manual-breaks.md` §4).
  *

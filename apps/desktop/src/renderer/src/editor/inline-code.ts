@@ -15,7 +15,7 @@
 import { Extension } from '@tiptap/core';
 import { Plugin, PluginKey, type EditorState } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
-import { codeMarkRangeIn } from '../lib/inline-code';
+import { backtickKeyIntent, codeMarkRangeIn } from '../lib/inline-code';
 
 function isFormElement(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -69,19 +69,21 @@ export const InlineCodeBacktick = Extension.create({
           handleKeyDown: (view, event) => {
             if (!view.editable) return false;
             if (isFormElement(event.target)) return false;
-            // `⇧`` is the literal character on a US layout (the shifted key is
-            // `~`); the physical code keeps the shortcut layout-independent.
-            if (event.code === 'Backquote' && event.shiftKey) {
+            const intent = backtickKeyIntent(
+              event,
+              view.state.selection.$from.parent.type.name,
+            );
+            // The OS/browser owns modifier chords (`⇧⌘~` window cycling) and a
+            // code block types every backtick/tilde literally.
+            if (intent === 'native') return false;
+            if (intent === 'literal') {
               event.preventDefault();
               view.dispatch(view.state.tr.insertText('`').scrollIntoView());
               return true;
             }
-            if (event.key !== '`' || event.metaKey || event.ctrlKey || event.altKey) return false;
             const { state } = view;
             const code = state.schema.marks['code'];
             if (code === undefined) return false;
-            // Inside a code block the character is literal text.
-            if (state.selection.$from.parent.type.name === 'codeBlock') return false;
 
             const { from, to, empty, $from } = state.selection;
             const paragraphText = $from.parent.textContent;

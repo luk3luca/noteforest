@@ -58,11 +58,20 @@ export function formulaKindTransaction(
   const $pos = state.doc.resolve(pos);
 
   if (target === 'blockMath') {
-    // Inline → block: the formula only becomes a block inside a block body. A
-    // table cell keeps its inline-only paragraph, so it stays untouched.
+    // Inline → block: the formula only becomes a block where the paragraph's
+    // container accepts a block node. A table cell keeps its inline-only
+    // paragraph, while a block body and a flat `doc` (Page Edit, Markdown
+    // guest) both accept it.
     const paragraph = $pos.parent;
     if (paragraph.type.name !== 'paragraph' || $pos.depth < 1) return null;
-    if ($pos.node($pos.depth - 1).type.name !== 'blockBody') return null;
+    const block = type.create(attrs);
+    if (
+      !$pos
+        .node(-1)
+        .canReplaceWith($pos.index(-1), $pos.indexAfter(-1), block.type)
+    ) {
+      return null;
+    }
     const paragraphStart = $pos.before();
     const paragraphEnd = paragraphStart + paragraph.nodeSize;
     const before = paragraph.content.cut(0, $pos.parentOffset);
@@ -71,7 +80,6 @@ export function formulaKindTransaction(
       before.size > 0 ? paragraphType.create(null, before) : null;
     const afterParagraph: PMNode | null =
       after.size > 0 ? paragraphType.create(null, after) : null;
-    const block = type.create(attrs);
     const replacement = [
       ...(beforeParagraph === null ? [] : [beforeParagraph]),
       block,

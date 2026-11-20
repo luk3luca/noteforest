@@ -355,6 +355,13 @@ function EditorSurface({
             rememberCopiedImages(editor, runtime.packagePath);
             return false;
           },
+          // A cut is a copy followed by a delete: remember the source package
+          // before ProseMirror removes the selection, or a cross-document cut
+          // would paste an image placeholder with no bytes to import.
+          cut: () => {
+            rememberCopiedImages(editor, runtime.packagePath);
+            return false;
+          },
         },
         handleDrop: (view, event, _slice, moved) => {
           if (!view.editable) return false;

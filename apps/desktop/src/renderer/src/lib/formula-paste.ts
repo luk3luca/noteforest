@@ -32,7 +32,16 @@ export function formulaPasteTransaction(state: EditorState, text: string): Trans
   if (!state.selection.empty) return null;
   if ($from.parent.type.name !== 'paragraph') return null;
   const node = type.create({ latex: parsed.latex });
-  if ($from.parent.textContent.length === 0) {
+  // A paragraph holding only an atom (`$x$$y$`, inline math, an image) is not
+  // empty: deleting it would silently drop that content.
+  if ($from.parent.content.size === 0) {
+    if ($from.depth < 1) return null;
+    // A block formula is only legal where the container accepts a block node:
+    // a table cell is inline-only and must keep its paragraph.
+    const container = $from.node(-1);
+    if (!container.canReplaceWith($from.index(-1), $from.indexAfter(-1), type)) {
+      return null;
+    }
     const start = $from.before();
     const tr = state.tr.replaceWith(start, $from.after(), node);
     tr.setSelection(NodeSelection.create(tr.doc, start));

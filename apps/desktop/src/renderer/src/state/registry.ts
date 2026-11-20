@@ -114,25 +114,115 @@ export function useRegistry(): number {
   return useSyncExternalStore(subscribe, registryVersion, () => 0);
 }
 
+/** The runtime surface the subscription helper needs; `DocumentRuntime` fits. */
+export interface SubscribableRuntime {
+  subscribe(listener: () => void): () => void;
+}
+
+/**
+ * Keep exactly one live subscription per current runtime.
+ *
+ * A node view can mount before its runtime is registered, and a draft moves to
+ * a package path later; subscribing once at mount misses both. This helper
+ * re-syncs against the live runtime list on every registry bump and unbinds a
+ * replaced runtime by identity, not by path.
+ */
+export class RuntimeSubscriptionSet {
+  private readonly listener: () => void;
+
+  private readonly subscriptions = new Map<SubscribableRuntime, () => void>();
+
+  constructor(listener: () => void) {
+    this.listener = listener;
+  }
+
+  sync(runtimes: readonly SubscribableRuntime[]): void {
+    const wanted = new Set(runtimes);
+    for (const [runtime, unsubscribe] of this.subscriptions) {
+      if (wanted.has(runtime)) continue;
+      unsubscribe();
+      this.subscriptions.delete(runtime);
+    }
+    for (const runtime of runtimes) {
+      if (this.subscriptions.has(runtime)) continue;
+      this.subscriptions.set(runtime, runtime.subscribe(this.listener));
+    }
+  }
+
+  /** Active subscription count, for the unit test and diagnostics. */
+  get size(): number {
+    return this.subscriptions.size;
+  }
+
+  dispose(): void {
+    for (const unsubscribe of this.subscriptions.values()) unsubscribe();
+    this.subscriptions.clear();
+  }
+}
+
+/**
+ * Snapshot tag for `useRuntime`.
+ *
+ * A missing runtime returns a negative registry generation, so "no runtime yet"
+ * can never equal a real `seq` (a fresh runtime starts at 0). A runtime's
+ * identity is folded into the value: reopening a note at the same package path
+ * creates a new runtime whose `seq` may match the old one, and the snapshot
+ * still has to change.
+ */
+const runtimeIdentities = new WeakMap<SubscribableRuntime, number>();
+let runtimeIdentitySeq = 0;
+
+function runtimeIdentity(runtime: SubscribableRuntime): number {
+  const known = runtimeIdentities.get(runtime);
+  if (known !== undefined) return known;
+  runtimeIdentitySeq += 1;
+  runtimeIdentities.set(runtime, runtimeIdentitySeq);
+  return runtimeIdentitySeq;
+}
+
+/** The tagged snapshot value; exported so the collision rule is unit-tested. */
+export function runtimeSnapshotTagFor(
+  runtime: (SubscribableRuntime & { seq: number }) | null,
+  registryGeneration: number,
+): number {
+  if (runtime === null) return -registryGeneration - 1;
+  return runtimeIdentity(runtime) * 1_000_000 + runtime.seq;
+}
+
+export function runtimeSnapshotTag(
+  packagePath: string | null | undefined,
+): number {
+  return runtimeSnapshotTagFor(getRuntime(packagePath), registrySeq);
+}
+
 export function useRuntime(packagePath: string | null | undefined): {
   runtime: DocumentRuntime | null;
   seq: number;
 } {
   const subscribe = useCallback(
     (listener: () => void) => {
-      const unsubscribeRegistry = subscribeRegistry(listener);
-      const runtime = getRuntime(packagePath);
-      const unsubscribeRuntime = runtime?.subscribe(listener) ?? (() => undefined);
+      const subscriptions = new RuntimeSubscriptionSet(listener);
+      const sync = (): void => {
+        const runtime = getRuntime(packagePath);
+        subscriptions.sync(runtime === null ? [] : [runtime]);
+      };
+      // The registry can gain the runtime later (mount order) or swap the
+      // instance at the same path (close + reopen); rebind on every bump.
+      const unsubscribeRegistry = subscribeRegistry(() => {
+        sync();
+        listener();
+      });
+      sync();
       return () => {
         unsubscribeRegistry();
-        unsubscribeRuntime();
+        subscriptions.dispose();
       };
     },
     [packagePath],
   );
   const seq = useSyncExternalStore(
     subscribe,
-    () => getRuntime(packagePath)?.seq ?? registrySeq,
+    () => runtimeSnapshotTag(packagePath),
     () => 0,
   );
   return { runtime: getRuntime(packagePath), seq };
@@ -140,11 +230,16 @@ export function useRuntime(packagePath: string | null | undefined): {
 
 export function useAllDirty(): boolean {
   const subscribe = useCallback((listener: () => void) => {
-    const unsubscribeRegistry = subscribeRegistry(listener);
-    const unsubscribes = allRuntimes().map((runtime) => runtime.subscribe(listener));
+    const subscriptions = new RuntimeSubscriptionSet(listener);
+    const sync = (): void => subscriptions.sync(allRuntimes());
+    const unsubscribeRegistry = subscribeRegistry(() => {
+      sync();
+      listener();
+    });
+    sync();
     return () => {
       unsubscribeRegistry();
-      for (const unsubscribe of unsubscribes) unsubscribe();
+      subscriptions.dispose();
     };
   }, []);
   useSyncExternalStore(

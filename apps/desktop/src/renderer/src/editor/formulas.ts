@@ -139,6 +139,16 @@ export const BlockFormulaNode = BlockMath.extend({
         if ($from.parent.type.name !== 'paragraph') return false;
         if (!isBlockMathEnterTrigger($from.parent.textContent)) return false;
         if ($from.parentOffset !== $from.parent.content.size) return false;
+        // A table cell is inline-only: keep the paragraph and let the normal
+        // key handling run instead of building an illegal block formula.
+        if ($from.depth < 1) return false;
+        if (
+          !$from
+            .node(-1)
+            .canReplaceWith($from.index(-1), $from.indexAfter(-1), this.type)
+        ) {
+          return false;
+        }
         const node = this.type.create({ latex: '' });
         const from = $from.before();
         const tr = this.editor.state.tr.replaceWith(from, $from.after(), node);

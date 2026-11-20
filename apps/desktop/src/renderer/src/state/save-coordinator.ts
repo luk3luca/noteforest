@@ -163,9 +163,19 @@ export class SaveCoordinator {
    * Content was committed to the core store. The document is dirty, and an
    * existing failure stays authoritative; a content commit never downgrades it
    * to a plain Unsaved state.
+   *
+   * A commit also happens inside `saveNowLocked`'s own write sequence (the
+   * `commit` port runs after `beginWrite`). Resetting the phase to `unsaved`
+   * there would briefly claim the document is not being written while the
+   * write is still in flight, so a saving phase is preserved and only its
+   * dirty flag is raised.
    */
   markContentCommitted(): void {
     const failure = this.saveFailure;
+    if (this.phase.status === 'saving') {
+      this.setPhase({ status: 'saving', dirty: true, failure });
+      return;
+    }
     if (failure === null) {
       this.setPhase({ status: 'unsaved', dirty: true });
     } else {

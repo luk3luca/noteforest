@@ -18,7 +18,7 @@ import {
   TableHeader,
   TableRow,
 } from '@tiptap/extension-table';
-import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
+import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { parseGfmTable } from '../lib/gfm-table';
 import {
@@ -38,7 +38,7 @@ export const TableExtensions = [
   InlineTableHeader,
 ];
 
-function insideTable(state: Editor['state']): boolean {
+function insideTable(state: EditorState): boolean {
   const { $from } = state.selection;
   for (let depth = $from.depth; depth > 0; depth -= 1) {
     if ($from.node(depth).type.name === 'table') return true;
@@ -46,30 +46,63 @@ function insideTable(state: Editor['state']): boolean {
   return false;
 }
 
-function insertPastedTable(view: EditorView, text: string): boolean {
+/**
+ * The one transaction that turns pasted GFM text into a table, or null when
+ * the text is not a table or the caret's container cannot hold one. Pure so the
+ * paste plan is unit-tested without a view.
+ *
+ * Two shape rules matter:
+ * - an empty paragraph is recognized by `content.size === 0`, so a paragraph
+ *   holding only an `inlineMath` atom is not silently deleted;
+ * - replacing the last paragraph of a container inserts a trailing paragraph,
+ *   so the caret never resolves past the container and `⌘V` in Page Edit or a
+ *   Markdown guest file cannot throw on a last-block selection.
+ */
+export function tablePasteTransaction(state: EditorState, text: string): Transaction | null {
   const data = parseGfmTable(text);
-  if (data === null) return false;
-  if (view.state.selection.$from.parent.type.name === 'codeBlock') return false;
-  if (insideTable(view.state)) return false;
-  const table = tableNodeFromGfm(view.state.schema, data);
-  if (table === null) return false;
-  const { state } = view;
+  if (data === null) return null;
   const { $from } = state.selection;
+  if ($from.parent.type.name === 'codeBlock') return null;
+  if (insideTable(state)) return null;
+  const table = tableNodeFromGfm(state.schema, data);
+  if (table === null) return null;
   const tr = state.tr;
-  let after: number;
-  if ($from.parent.type.name === 'paragraph' && $from.parent.textContent.length === 0) {
+  const paragraph = state.schema.nodes['paragraph'];
+  if ($from.parent.type.name === 'paragraph' && $from.parent.content.size === 0) {
+    if ($from.depth < 1) return null;
+    const container = $from.node(-1);
+    if (!container.canReplaceWith($from.index(-1), $from.indexAfter(-1), table.type)) {
+      return null;
+    }
     const start = $from.before();
     tr.replaceWith(start, $from.after(), table);
-    after = start + table.nodeSize;
-  } else {
-    const at = $from.after();
-    tr.insert(at, table);
-    const paragraph = state.schema.nodes['paragraph'];
-    const filler = paragraph?.createAndFill();
-    if (filler !== null && filler !== undefined) tr.insert(at + table.nodeSize, filler);
-    after = at + table.nodeSize;
+    const after = start + table.nodeSize;
+    if ($from.index(-1) === container.childCount - 1) {
+      const filler = paragraph?.createAndFill();
+      if (filler !== null && filler !== undefined) tr.insert(after, filler);
+    }
+    tr.setSelection(
+      TextSelection.near(tr.doc.resolve(Math.min(after, tr.doc.content.size)), 1),
+    );
+    return tr;
   }
-  tr.setSelection(TextSelection.near(tr.doc.resolve(after + 1)));
+  if ($from.depth < 1) return null;
+  const container = $from.node(-1);
+  const index = $from.index(-1);
+  if (!container.canReplaceWith(index + 1, index + 1, table.type)) return null;
+  const at = $from.after();
+  tr.insert(at, table);
+  const filler = paragraph?.createAndFill();
+  if (filler !== null && filler !== undefined) tr.insert(at + table.nodeSize, filler);
+  tr.setSelection(
+    TextSelection.near(tr.doc.resolve(Math.min(at + table.nodeSize, tr.doc.content.size)), 1),
+  );
+  return tr;
+}
+
+function insertPastedTable(view: EditorView, text: string): boolean {
+  const tr = tablePasteTransaction(view.state, text);
+  if (tr === null) return false;
   view.dispatch(tr.scrollIntoView());
   return true;
 }
@@ -138,8 +171,11 @@ export const TableEditing = Extension.create({
             if (!view.editable) return false;
             const text = event.clipboardData?.getData('text/plain') ?? '';
             if (text.trim().length === 0) return false;
+            // Only consume the paste when it actually becomes a table; plain
+            // text and an unconvertible container keep the native paste path.
+            if (!insertPastedTable(view, text)) return false;
             event.preventDefault();
-            return insertPastedTable(view, text);
+            return true;
           },
         },
       }),

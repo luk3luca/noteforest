@@ -43,6 +43,8 @@ import {
 } from '../../lib/code-anchor-geometry';
 import { anchorFormulaRender } from '../anchor-formula';
 import { openTextOnlyContextMenu, rememberTextControlSelection } from '../../lib/editor-context-menu';
+import { chapterAuthoringEnabled } from '../../lib/editability';
+import { wholeAnchorHighlighted } from '../../lib/anchor-highlight';
 
 function stringAttr(value: unknown, fallback = ''): string {
   return typeof value === 'string' ? value : fallback;
@@ -64,6 +66,11 @@ export function ChapterView({ node, editor }: NodeViewProps): JSX.Element {
   const bindings = getEditorBindings(editor);
   const ui = useEditorUi(editor);
   const readOnly = ui.interactionMode === 'read';
+  // A writable document in Edit mode is the only state where chapter structure
+  // may change; the runtime status can flip while the view is mounted (lock
+  // lost, takeover), so subscribe to it instead of reading it once.
+  useRuntimeVersion(bindings?.runtime ?? null);
+  const canAuthor = chapterAuthoringEnabled(bindings?.runtime ?? null, readOnly);
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(title);
   const committing = useRef(false);
@@ -151,7 +158,10 @@ export function ChapterView({ node, editor }: NodeViewProps): JSX.Element {
   };
 
   const addTopLevel = (): void => {
-    if (bindings === null) return;
+    // Read the live runtime status at click time: the rendered button is
+    // already gated, but a lock can be lost between the last render and the
+    // click.
+    if (readOnly || bindings === null || !bindings.runtime.editable) return;
     bindings.report(
       bindings.runtime.addTopLevel(chapterId).then((outcome) => {
         if (outcome.ok && outcome.blockId !== undefined) {
@@ -213,18 +223,20 @@ export function ChapterView({ node, editor }: NodeViewProps): JSX.Element {
           <span className="nf-chapter-empty-copy">No top-level blocks yet.</span>
         </div>
       ) : null}
-      <div className="nf-chapter-footer" contentEditable={false}>
-        <button
-          type="button"
-          className="nf-chapter-add"
-          data-chapter-add={chapterId}
-          title="Add a top-level block to this chapter"
-          onClick={addTopLevel}
-        >
-          <Plus size={12} strokeWidth={1.5} aria-hidden="true" />
-          Add top-level block
-        </button>
-      </div>
+      {canAuthor ? (
+        <div className="nf-chapter-footer" contentEditable={false}>
+          <button
+            type="button"
+            className="nf-chapter-add"
+            data-chapter-add={chapterId}
+            title="Add a top-level block to this chapter"
+            onClick={addTopLevel}
+          >
+            <Plus size={12} strokeWidth={1.5} aria-hidden="true" />
+            Add top-level block
+          </button>
+        </div>
+      ) : null}
     </NodeViewWrapper>
   );
 }
@@ -602,6 +614,15 @@ export function BlockBodyView({ node, editor }: NodeViewProps): JSX.Element {
   const markerLayerRef = useRef<HTMLDivElement | null>(null);
   const termLayerRef = useRef<HTMLDivElement | null>(null);
   const codeLayerRef = useRef<HTMLDivElement | null>(null);
+  // Tear down a drag whose pointerup never arrived (unmount, window blur).
+  const dragCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(
+    () => () => {
+      dragCleanupRef.current?.();
+    },
+    [],
+  );
 
   const anchorMarkers = useMemo<AnchorMarkerInfo[]>(() => {
     if (bindings === null) return [];
@@ -1057,10 +1078,11 @@ export function BlockBodyView({ node, editor }: NodeViewProps): JSX.Element {
         term.removeAttribute('data-anchor-selected');
       }
     }
+    // A selected formula term owns the highlight: the formula as a whole must
+    // not be suppressed by a term id that the same formula node also carries.
     for (const mark of card.querySelectorAll<HTMLElement>('[data-anchor-ids]')) {
       const ids = (mark.dataset['anchorIds'] ?? '').split(',');
-      const coveredByTerm = [...termIds].some((id) => ids.includes(id));
-      if (selected !== null && ids.includes(selected) && !coveredByTerm) {
+      if (wholeAnchorHighlighted(selected, ids, termIds)) {
         mark.setAttribute('data-anchor-selected', 'true');
       } else {
         mark.removeAttribute('data-anchor-selected');
@@ -1072,6 +1094,9 @@ export function BlockBodyView({ node, editor }: NodeViewProps): JSX.Element {
     if (event.button !== 0 || bindings === null) return;
     event.preventDefault();
     event.stopPropagation();
+    // A drag that ended without pointerup (window blur, capture cancel) must
+    // not leave its document listeners behind.
+    dragCleanupRef.current?.();
     const source = blockId;
     // Clicking the gutter is the explicit block-selection entry (UX §4.5):
     // set a real branchBlock node selection so a caret is not active and the
@@ -1086,7 +1111,22 @@ export function BlockBodyView({ node, editor }: NodeViewProps): JSX.Element {
         element.removeAttribute('data-drop');
       }
     };
+    let finished = false;
+    const teardown = (): void => {
+      if (finished) return;
+      finished = true;
+      document.removeEventListener('pointermove', onPointerMove);
+      document.removeEventListener('pointerup', onPointerUp);
+      document.removeEventListener('pointercancel', onPointerCancel);
+      window.removeEventListener('blur', onWindowBlur);
+      document.body.classList.remove('nf-dragging-block');
+      clearHint();
+      setDragBlockId(null);
+      bindings.setDragSource(null);
+      dragCleanupRef.current = null;
+    };
     const onPointerMove = (moveEvent: globalThis.PointerEvent): void => {
+      if (finished) return;
       clearHint();
       const element = document.elementFromPoint(moveEvent.clientX, moveEvent.clientY);
       const card = element instanceof HTMLElement ? element.closest<HTMLElement>('[data-block-card]') : null;
@@ -1097,22 +1137,26 @@ export function BlockBodyView({ node, editor }: NodeViewProps): JSX.Element {
       card.setAttribute('data-drop', moveEvent.clientY >= rect.top + rect.height / 2 ? 'after' : 'before');
     };
     const onPointerUp = (upEvent: globalThis.PointerEvent): void => {
-      document.removeEventListener('pointermove', onPointerMove);
-      document.removeEventListener('pointerup', onPointerUp);
-      document.body.classList.remove('nf-dragging-block');
+      if (finished) return;
       const element = document.elementFromPoint(upEvent.clientX, upEvent.clientY);
       const card = element instanceof HTMLElement ? element.closest<HTMLElement>('[data-block-card]') : null;
-      clearHint();
-      setDragBlockId(null);
-      bindings.setDragSource(null);
-      if (card === null) return;
-      const target = card.dataset['blockCard'];
-      if (target === undefined || target === source || !bindings.canReorder(source, target)) return;
-      const rect = card.getBoundingClientRect();
+      const target = card?.dataset['blockCard'];
+      const rect = card?.getBoundingClientRect();
+      // Tear down before the drop so a reorder that rebuilds the editor cannot
+      // race a second pointer event against stale listeners.
+      teardown();
+      if (card === null || target === undefined || rect === undefined) return;
+      if (target === source || !bindings.canReorder(source, target)) return;
       bindings.dropOnBlock(source, target, upEvent.clientY >= rect.top + rect.height / 2);
     };
+    const onPointerCancel = (): void => teardown();
+    // A window blur cancels the pointer sequence without a pointerup.
+    const onWindowBlur = (): void => teardown();
+    dragCleanupRef.current = teardown;
     document.addEventListener('pointermove', onPointerMove);
     document.addEventListener('pointerup', onPointerUp);
+    document.addEventListener('pointercancel', onPointerCancel);
+    window.addEventListener('blur', onWindowBlur);
   };
 
   const onContextMenu = (event: MouseEvent<HTMLDivElement>): void => {
@@ -1314,7 +1358,7 @@ export function BlockBodyView({ node, editor }: NodeViewProps): JSX.Element {
             type="button"
             className="nf-callout-quote"
             data-anchor-quote={anchorQuoteText}
-            data-anchor-state={anchorStateAttr}
+            data-anchor-state={effectiveAnchorState}
             data-anchor-kind={anchorKind || undefined}
             data-anchor-selected={branchSelected ? 'true' : 'false'}
             data-anchor-formula={

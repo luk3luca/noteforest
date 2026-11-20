@@ -57,7 +57,9 @@ export function setColumnAlign(editor: Editor, align: TableAlign): boolean {
   const { state } = editor;
   const tr = state.tr;
   table.node.forEach((row, rowOffset) => {
-    const cell = row.child(table.cellIndex);
+    // `child()` throws when a ragged row is shorter than the caret's column;
+    // a missing cell simply has no alignment to set.
+    const cell = row.maybeChild(table.cellIndex);
     if (cell === null) return;
     let cellPos = table.pos + 1 + rowOffset + 1;
     for (let index = 0; index < table.cellIndex; index += 1) {
@@ -133,17 +135,18 @@ interface RunOptions {
 }
 
 /**
- * The contiguous paragraph run directly inside a block body. Returns null when
- * the caret is not on a paragraph that belongs to a `blockBody`, which also
- * excludes code blocks, tables, lists and blockquotes.
+ * The contiguous paragraph run directly inside a block body or a flat `doc`
+ * (Page Edit and Markdown guest files mount block content at the top level).
+ * Returns null for any other container, which also excludes code blocks,
+ * tables, lists and blockquotes.
  */
 function paragraphsAround(editor: Editor, pos: number, options: RunOptions): ParagraphRun | null {
   const $pos = editor.state.doc.resolve(pos);
   const paragraph = $pos.parent;
   if (paragraph.type.name !== 'paragraph') return null;
-  if ($pos.depth < 2) return null;
+  if ($pos.depth < 1) return null;
   const container = $pos.node($pos.depth - 1);
-  if (container.type.name !== 'blockBody') return null;
+  if (container.type.name !== 'blockBody' && container.type.name !== 'doc') return null;
   const index = $pos.index($pos.depth - 1);
   const paragraphStart = $pos.before();
   let first = index;
@@ -211,10 +214,12 @@ export function convertTableOnBlankParagraph(editor: Editor): boolean {
   const { $from } = editor.state.selection;
   if (!editor.state.selection.empty) return false;
   if ($from.parent.type.name !== 'paragraph') return false;
-  if ($from.parent.textContent.length !== 0) return false;
-  if ($from.depth < 2) return false;
+  // A paragraph holding only an atom (`inlineMath`, an image) is not blank:
+  // converting it would delete that content.
+  if ($from.parent.content.size !== 0) return false;
+  if ($from.depth < 1) return false;
   const container = $from.node($from.depth - 1);
-  if (container.type.name !== 'blockBody') return false;
+  if (container.type.name !== 'blockBody' && container.type.name !== 'doc') return false;
   const index = $from.index($from.depth - 1);
   if (index === 0) return false;
   const previous = container.child(index - 1);
@@ -239,6 +244,6 @@ export function convertTableAtSelection(editor: Editor): boolean {
   if (around !== null && parseGfmTable(around.lines.join('\n')) !== null) {
     return insertTableFromRun(editor, around, true);
   }
-  if ($from.parent.textContent.length === 0) return convertTableOnBlankParagraph(editor);
+  if ($from.parent.content.size === 0) return convertTableOnBlankParagraph(editor);
   return false;
 }

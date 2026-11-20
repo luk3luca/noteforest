@@ -48,6 +48,7 @@ import {
   compareAnchorResolutions,
   inspectAnchorBinding,
   resolveAnchor,
+  sortedBranches,
   type BlockAnchorIndex,
   type AnchorOccurrence,
 } from '@noteforest/core';
@@ -572,9 +573,11 @@ function primaryChildrenIndex(
       const order = compareAnchorResolutions(resolutionOf(left), resolutionOf(right));
       return order !== 0 ? order : left < right ? -1 : left > right ? 1 : 0;
     })) {
-      ordered.push(...(byAnchor.get(anchorId) ?? []));
+      // Branches inside one anchor port keep the canonical (order, id) order,
+      // not the document's branch-object insertion order.
+      ordered.push(...sortedBranches(byAnchor.get(anchorId) ?? []));
     }
-    ordered.push(...direct);
+    ordered.push(...sortedBranches(direct));
     children.set(
       parentId,
       ordered.map((branch) => branch.targetBlockId),

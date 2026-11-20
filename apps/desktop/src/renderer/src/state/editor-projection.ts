@@ -23,7 +23,7 @@ import type {
   Document,
 } from '@noteforest/core';
 import type { Node as ProseNode } from '@tiptap/pm/model';
-import { closeHistory, redoDepth, undoDepth } from '@tiptap/pm/history';
+import { closeHistory, redoDepth, undo, undoDepth } from '@tiptap/pm/history';
 import { EditorState, NodeSelection, TextSelection, type Transaction } from '@tiptap/pm/state';
 import { buildEditorDocument, extractBlockContents, withBody, type PMNode } from '../lib/adapter';
 import { recordPerf } from '../lib/perf';
@@ -32,6 +32,7 @@ import {
   captureTextHistory,
   createBlockPositionMapper,
   mapHistorySteps,
+  runHistoryCommand,
 } from './text-history';
 
 /** Host state the projection reads; all of it is owned by `DocumentRuntime`. */
@@ -260,9 +261,12 @@ export function clearTextHistory(
  *
  * The rebuild starts at the oldest text doc and replays every text event through
  * `blockBody` offsets. Each event is closed into its own history entry,
- * preserving one-undo-per-event semantics. If a step cannot be mapped (only
- * possible for a wrapper-level edit), fall back to the rebuilt projection with
- * an empty text stack instead of corrupting the document.
+ * preserving one-undo-per-event semantics. Events captured ahead of the current
+ * document (the redo tail) are replayed too and then undone again: the document
+ * lands on the same state it had before the rebuild and both the undo and the
+ * redo stack survive. If a step cannot be mapped (only possible for a
+ * wrapper-level edit), fall back to the rebuilt projection with an empty text
+ * stack instead of corrupting the document.
  */
 export function replayTextHistory(
   surface: EditorSurface,
@@ -294,6 +298,17 @@ export function replayTextHistory(
         transaction.setMeta('addToHistory', true);
         transaction.setMeta('preventUpdate', true);
         closeHistory(transaction);
+        surface.dispatch(transaction);
+      }
+      // The captured stack continues past the document the user is looking at.
+      // Rewind the replay so the redo entries stay redoable instead of becoming
+      // part of the current document and failing the projection check below.
+      for (let index = 0; index < replay.redoCount; index += 1) {
+        const transaction = runHistoryCommand(undo, surface.state());
+        if (transaction === null) {
+          throw new Error('Text history redo replay could not be rewound.');
+        }
+        transaction.setMeta('preventUpdate', true);
         surface.dispatch(transaction);
       }
       // StarterKit's TrailingNode appends a top-level paragraph after every
@@ -406,8 +421,14 @@ export class EditorProjection {
         ) {
           nodeSelected = true;
         } else {
+          // Clamp to the block's own body, never the whole branchBlock: the
+          // wrapper also contains the callout lane and the child group, so a
+          // whole-node bound would let the caret land inside a child block.
+          const body = located.node.firstChild;
+          const bodyNode = body !== null && body.type.name === 'blockBody' ? body : null;
+          const bodySize = bodyNode?.nodeSize ?? located.node.nodeSize - 2;
           const bodyStart = located.position + 2;
-          const maximum = Math.max(0, located.node.nodeSize - 4);
+          const maximum = Math.max(0, bodySize - 2);
           offset = Math.min(Math.max(selection.from - bodyStart, 0), maximum);
         }
       }
@@ -445,11 +466,19 @@ export class EditorProjection {
       editor.chain().focus().setNodeSelection(located.position).scrollIntoView().run();
       return;
     }
+    // Same rule as capture: the caret belongs to the block body, never to the
+    // callout lane or a child block that the wrapper also contains.
+    const body = located.node.firstChild;
+    const bodyNode = body !== null && body.type.name === 'blockBody' ? body : null;
+    const bodySize = bodyNode?.nodeSize ?? located.node.nodeSize - 2;
     const bodyStart = located.position + 2;
-    const bodyEnd = Math.max(bodyStart, located.position + located.node.nodeSize - 2);
+    const bodyEnd = bodyStart + Math.max(0, bodySize - 2);
     const position = Math.min(Math.max(bodyStart + context.offset, bodyStart), bodyEnd);
+    // At the body's closing boundary a forward bias would walk into the child
+    // group; bias backwards so the caret stays in the block itself.
+    const bias = position >= bodyEnd ? -1 : 1;
     try {
-      const selection = TextSelection.near(editor.state.doc.resolve(position), 1);
+      const selection = TextSelection.near(editor.state.doc.resolve(position), bias);
       editor.chain().focus().setTextSelection(selection.from).scrollIntoView().run();
     } catch {
       this.focusBlock(blockId);

@@ -75,7 +75,6 @@ import {
 import {
   ancestorPath,
   blockTitle,
-  chapterIdOf,
   directChildIds,
   incomingBranch,
   parentIdOf,
@@ -128,19 +127,53 @@ function hasCalloutLane(node: ProseNode): boolean {
   return node.childCount > 1 && node.child(1)?.type.name === 'calloutLane';
 }
 
-function withBlockLevel(node: ProseNode, topLevel: boolean, depth: number): ProseNode {
-  const body = node.firstChild;
-  if (body === null) {
-    return node.type.create({ ...node.attrs, topLevel, depth }, node.content, node.marks);
-  }
-  const newBody = body.type.create(
-    { ...body.attrs, topLevel, depth },
-    body.content,
-    body.marks,
+/**
+ * Shift every `depth` attribute in a subtree by `delta`.
+ *
+ * A branchBlock's wrapper nodes, block bodies and descendants all carry a
+ * `depth` attribute that the canvas reads for indentation. A fast structural
+ * move that changes a node's depth must shift the whole subtree, or the moved
+ * children render at their old indentation until the next full rebuild.
+ */
+function rebaseDepth(node: ProseNode, delta: number): ProseNode {
+  if (delta === 0) return node;
+  const children: ProseNode[] = [];
+  let changed = false;
+  node.forEach((child) => {
+    const next = rebaseDepth(child, delta);
+    if (next !== child) changed = true;
+    children.push(next);
+  });
+  const depth = node.attrs['depth'];
+  const hasDepth = typeof depth === 'number';
+  if (!changed && !hasDepth) return node;
+  return node.type.create(
+    hasDepth ? { ...node.attrs, depth: depth + delta } : node.attrs,
+    changed ? children : undefined,
+    node.marks,
   );
+}
+
+/** Re-level one moved branchBlock; exported so the depth rebase is unit-tested. */
+export function withBlockLevel(node: ProseNode, topLevel: boolean, depth: number): ProseNode {
+  const previous = typeof node.attrs['depth'] === 'number' ? node.attrs['depth'] : depth;
+  const delta = depth - previous;
+  const children: ProseNode[] = [];
+  node.forEach((child, _offset, index) => {
+    const shifted = delta === 0 ? child : rebaseDepth(child, delta);
+    children.push(
+      index === 0
+        ? shifted.type.create(
+            { ...shifted.attrs, topLevel, depth },
+            shifted.content,
+            shifted.marks,
+          )
+        : shifted,
+    );
+  });
   return node.type.create(
     { ...node.attrs, topLevel, depth },
-    node.content.replaceChild(0, newBody),
+    children.length === 0 ? node.content : children,
     node.marks,
   );
 }
@@ -840,30 +873,39 @@ export class DocumentRuntime {
     command: DocumentCommand,
     options: { focusBlockId?: string | null; rebuild?: boolean } = {},
   ): Promise<ApplyOutcome> {
-    return this.session.queue.run(async () => {
-      const result = await this.runCommandInternal(command);
-      if (!result.ok || result.document === undefined) {
-        return {
-          ok: false,
-          message: result.message ?? 'That command isn’t available right now.',
-          ...(result.details === undefined ? {} : { details: result.details }),
-        };
-      }
-      await this.acceptStructural(
-        result.document,
-        result.inverse,
-        options.focusBlockId ?? this.selectedBlockId,
-        options.rebuild === false ? { rebuild: false } : {},
-      );
-      this.reconcileEditor(options.focusBlockId ?? this.selectedBlockId);
-      const blockId = result.created?.blockIds[0];
-      const chapterId = result.created?.chapterIds[0];
+    return this.session.queue.run(() => this.applyStructuralLocked(command, options));
+  }
+
+  /**
+   * The `applyStructural` body for callers that already hold the queue and have
+   * committed the editor buffer themselves (the queue is not reentrant).
+   */
+  private async applyStructuralLocked(
+    command: DocumentCommand,
+    options: { focusBlockId?: string | null; rebuild?: boolean } = {},
+  ): Promise<ApplyOutcome> {
+    const result = await this.runCommandInternal(command);
+    if (!result.ok || result.document === undefined) {
       return {
-        ok: true,
-        ...(blockId === undefined ? {} : { blockId }),
-        ...(chapterId === undefined ? {} : { chapterId }),
+        ok: false,
+        message: result.message ?? 'That command isn’t available right now.',
+        ...(result.details === undefined ? {} : { details: result.details }),
       };
-    });
+    }
+    await this.acceptStructural(
+      result.document,
+      result.inverse,
+      options.focusBlockId ?? this.selectedBlockId,
+      options.rebuild === false ? { rebuild: false } : {},
+    );
+    this.reconcileEditor(options.focusBlockId ?? this.selectedBlockId);
+    const blockId = result.created?.blockIds[0];
+    const chapterId = result.created?.chapterIds[0];
+    return {
+      ok: true,
+      ...(blockId === undefined ? {} : { blockId }),
+      ...(chapterId === undefined ? {} : { chapterId }),
+    };
   }
 
   /**
@@ -1000,13 +1042,25 @@ export class DocumentRuntime {
     path: readonly number[],
     alt: string,
   ): Promise<ApplyOutcome> {
-    const block = this.document.blocks[blockId];
-    if (block === undefined) return { ok: false, message: 'This block no longer exists.' };
-    const content = contentWithImageAlt(block.content, path, alt.trim());
-    return this.applyStructural(
-      { type: 'block.editContent', blockId, content },
-      { focusBlockId: blockId },
-    );
+    if (!this.editable) {
+      return { ok: false, message: 'This note is open read-only.' };
+    }
+    return this.session.queue.run(async () => {
+      // The read happens after the pending typing is committed: deriving the
+      // new content from a pre-commit canonical block would clobber the text
+      // typed inside the 220 ms debounce window.
+      const committed = await this.commitContentInternal();
+      if (!committed) {
+        return { ok: false, message: this.saveError ?? 'The pending edit wasn’t saved.' };
+      }
+      const block = this.document.blocks[blockId];
+      if (block === undefined) return { ok: false, message: 'This block no longer exists.' };
+      const content = contentWithImageAlt(block.content, path, alt.trim());
+      return this.applyStructuralLocked(
+        { type: 'block.editContent', blockId, content },
+        { focusBlockId: blockId },
+      );
+    });
   }
 
   /**
@@ -1544,29 +1598,39 @@ export class DocumentRuntime {
    * one undo entry.
    */
   async stripOrphanAnchor(blockId: string, anchorId: string): Promise<ApplyOutcome> {
-    if (this.document.anchors[anchorId] !== undefined) {
-      return {
-        ok: false,
-        message: 'This anchor already exists. Repair or delete it instead.',
-      };
+    if (!this.editable) {
+      return { ok: false, message: 'This note is open read-only.' };
     }
-    const block = this.document.blocks[blockId];
-    if (block === undefined) {
-      return { ok: false, message: 'This block no longer exists.' };
-    }
-    const content = removeAnchorBinding(block.content, anchorId);
-    if (JSON.stringify(content) === JSON.stringify(block.content)) {
-      return {
-        ok: false,
-        message: 'This anchor isn’t bound in the block any more.',
-      };
-    }
-    // `applyStructural` owns the serial queue; this method must not wrap it in
-    // another queue task (the queue is not reentrant).
-    return this.applyStructural(
-      { type: 'block.editContent', blockId, content },
-      { focusBlockId: blockId },
-    );
+    return this.session.queue.run(async () => {
+      // Commit the editor buffer first: the anchor check and the content read
+      // must see the same canonical revision the command will apply to.
+      const committed = await this.commitContentInternal();
+      if (!committed) {
+        return { ok: false, message: this.saveError ?? 'The pending edit wasn’t saved.' };
+      }
+      if (this.document.anchors[anchorId] !== undefined) {
+        return {
+          ok: false,
+          message: 'This anchor already exists. Repair or delete it instead.',
+        };
+      }
+      const block = this.document.blocks[blockId];
+      if (block === undefined) {
+        return { ok: false, message: 'This block no longer exists.' };
+      }
+      const content = removeAnchorBinding(block.content, anchorId);
+      if (JSON.stringify(content) === JSON.stringify(block.content)) {
+        return {
+          ok: false,
+          message: 'This anchor isn’t bound in the block any more.',
+        };
+      }
+      // The queue is already held: no nested `applyStructural` (not reentrant).
+      return this.applyStructuralLocked(
+        { type: 'block.editContent', blockId, content },
+        { focusBlockId: blockId },
+      );
+    });
   }
 
   /**
@@ -2314,6 +2378,12 @@ export class DocumentRuntime {
               oldParent.position + 1 + body.nodeSize,
               oldParent.position + 1 + body.nodeSize + wrapper.nodeSize,
             );
+            // The wrapper is gone: the body's cached child count must not keep
+            // the removed child's port visible.
+            transaction.setNodeMarkup(oldParent.position + 1, undefined, {
+              ...body.attrs,
+              childCount: 0,
+            });
           } else {
             transaction.setNodeMarkup(oldParent.position + 1, undefined, {
               ...body.attrs,
@@ -2481,15 +2551,9 @@ export class DocumentRuntime {
         this.focusBlock(fallback);
       }
       this.reconcileEditor(fallback);
-      const chapterId = chapterIdOf(this.document, blockId);
-      const chapter = chapterId === null ? undefined : this.document.chapters.find((item) => item.id === chapterId);
-      if (chapter !== undefined && chapter.topLevelBlockIds.length === 0) {
-        const chapterIdForBlock = chapter.id;
-        await this.createBlockNow({
-          type: 'block.create',
-          placement: { kind: 'top-level', chapterId: chapterIdForBlock },
-        });
-      }
+      // The deleted block no longer exists, so `chapterIdOf` cannot resolve its
+      // chapter here. Empty chapters are valid and render their own add row;
+      // there is no post-delete repair to run.
       return { ok: true };
     });
   }
@@ -2563,6 +2627,12 @@ export class DocumentRuntime {
               oldParent.position + 1 + body.nodeSize,
               oldParent.position + 1 + body.nodeSize + wrapper.nodeSize,
             );
+            // The wrapper is gone: the body's cached child count must not keep
+            // the removed child's port visible.
+            transaction.setNodeMarkup(oldParent.position + 1, undefined, {
+              ...body.attrs,
+              childCount: 0,
+            });
           } else {
             transaction.setNodeMarkup(oldParent.position + 1, undefined, {
               ...body.attrs,
@@ -2645,11 +2715,23 @@ export class DocumentRuntime {
   }
 
   async undoStructural(): Promise<ApplyOutcome> {
+    if (!this.editable) {
+      return { ok: false, message: 'This note is open read-only.' };
+    }
     return this.session.queue.run(async () => {
+      if (!this.editable) {
+        return { ok: false, message: 'This note is open read-only.' };
+      }
+      // Commit the typed buffer before the stack is touched: a failed commit
+      // must not consume the only undo entry, and the inverse has to apply to
+      // the revision the user is looking at.
+      const committed = await this.commitContentInternal();
+      if (!committed) {
+        return { ok: false, message: this.saveError ?? 'The pending edit wasn’t saved.' };
+      }
       const focus = this.projection.captureFocusContext();
       const inverse = this.session.popUndo();
       if (inverse === undefined) return { ok: false, message: 'Nothing to undo.' };
-      await this.commitContentInternal();
       const result = await this.session.apply(inverse);
       if (!result.ok || result.document === undefined) {
         // A rejected inverse is not retryable at the top of the stack: leaving
@@ -2659,7 +2741,9 @@ export class DocumentRuntime {
         this.notify();
         return failedOutcome(result, 'Undo failed.');
       }
+      this.mergeAvailability(result.assetAvailability, result.document);
       this.session.acceptUndo(result.document, result.inverse);
+      this.validateSelectedAnchor();
       this.pruneManualBreaks();
       const target = this.projection.resolveFocusContext(focus);
       this.rebuildEditor(target, { restore: focus, resetHistory: true });
@@ -2671,11 +2755,20 @@ export class DocumentRuntime {
   }
 
   async redoStructural(): Promise<ApplyOutcome> {
+    if (!this.editable) {
+      return { ok: false, message: 'This note is open read-only.' };
+    }
     return this.session.queue.run(async () => {
+      if (!this.editable) {
+        return { ok: false, message: 'This note is open read-only.' };
+      }
+      const committed = await this.commitContentInternal();
+      if (!committed) {
+        return { ok: false, message: this.saveError ?? 'The pending edit wasn’t saved.' };
+      }
       const focus = this.projection.captureFocusContext();
       const command = this.session.popRedo();
       if (command === undefined) return { ok: false, message: 'Nothing to redo.' };
-      await this.commitContentInternal();
       const result = await this.session.apply(command);
       if (!result.ok || result.document === undefined) {
         // Same rule as undo: a failed redo is dropped, reported, and never
@@ -2683,7 +2776,9 @@ export class DocumentRuntime {
         this.notify();
         return failedOutcome(result, 'Redo failed.');
       }
+      this.mergeAvailability(result.assetAvailability, result.document);
       this.session.acceptRedo(result.document, result.inverse);
+      this.validateSelectedAnchor();
       this.pruneManualBreaks();
       const target = this.projection.resolveFocusContext(focus);
       this.rebuildEditor(target, { restore: focus, resetHistory: true });

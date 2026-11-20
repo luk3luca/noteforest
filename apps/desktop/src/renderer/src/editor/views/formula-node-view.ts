@@ -505,12 +505,21 @@ export class FormulaNodeView {
     // node view reopens the source editor at the marked position.
     const converted = convertFormulaKind(this.editor, pos, target, latex);
     if (!converted.ok) {
-      // Inline→block is rejected inside a table cell (inline-only). Never leave
-      // the action as a silent no-op. The reason goes through the shared toast
-      // helper rather than editor bindings: the Page Edit overlay mounts this
-      // node view without registering bindings (R3).
+      // The only legitimate inline-only container is a table cell; a flat
+      // `doc` (Page Edit, Markdown guest) now accepts a block formula, so any
+      // other rejection must not claim a table reason.
+      const $pos = this.editor.state.doc.resolve(pos);
+      let insideTable = false;
+      for (let depth = $pos.depth; depth > 0; depth -= 1) {
+        if ($pos.node(depth).type.name === 'table') {
+          insideTable = true;
+          break;
+        }
+      }
+      // The Page Edit overlay mounts this node view without registering
+      // bindings (R3), so the reason goes through the shared toast helper.
       toast.info(
-        target === 'blockMath'
+        insideTable
           ? 'A formula inside a table cell stays inline. Move it out of the table for a block formula.'
           : 'This formula could not be converted.',
       );

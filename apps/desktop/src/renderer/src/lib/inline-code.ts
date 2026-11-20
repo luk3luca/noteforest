@@ -18,6 +18,47 @@ export interface InlineCodeRange {
 }
 
 /**
+ * What a backtick key press should do:
+ *
+ * - `native`: leave the event alone (modifier chord, code block, other key);
+ * - `literal`: insert one literal backtick (`⇧`` on a US layout handles `~`'s
+ *   physical key without letting the shifted character reach the document);
+ * - `toggle`: toggle/wrap the stored `code` mark.
+ */
+export type BacktickIntent = 'native' | 'literal' | 'toggle';
+
+/** The keyboard fields the backtick rule reads; a DOM KeyboardEvent fits. */
+export interface BacktickKeyEvent {
+  key: string;
+  code: string;
+  shiftKey: boolean;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  altKey: boolean;
+}
+
+/**
+ * Classify one key press for the inline-code backtick extension.
+ *
+ * Guard order matters (H-20): a modifier chord is never ours (`⇧⌘~` is the
+ * macOS window-cycling shortcut on a US layout), and inside a code block every
+ * backtick/tilde is literal text, so neither may fall into the Shift+Backquote
+ * branch below them.
+ */
+export function backtickKeyIntent(
+  event: BacktickKeyEvent,
+  parentTypeName: string,
+): BacktickIntent {
+  if (event.metaKey || event.ctrlKey || event.altKey) return 'native';
+  if (parentTypeName === 'codeBlock') return 'native';
+  // `⇧`` is the literal character on a US layout (the shifted key is `~`); the
+  // physical code keeps the shortcut layout-independent.
+  if (event.code === 'Backquote' && event.shiftKey) return 'literal';
+  if (event.key !== '`') return 'native';
+  return 'toggle';
+}
+
+/**
  * The contiguous `code`-marked range that contains `caret`, inside one
  * textblock. `contentStart` is the position of the block's first character
  * (`$from.start()`).

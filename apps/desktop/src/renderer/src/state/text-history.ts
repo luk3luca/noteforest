@@ -31,10 +31,17 @@ export interface TextHistoryEvent {
 export interface CapturedTextHistory {
   /** Oldest document reachable through the text undo stack. */
   baseline: ProseNode;
-  /** Text events in chronological order. */
+  /**
+   * Text events in chronological order: the undo entries behind the current
+   * state first, then the redo entries ahead of it.
+   */
   events: readonly TextHistoryEvent[];
-  /** Current document (the top of the text history). */
+  /** Current document at the captured history position. */
   final: ProseNode;
+  /** Events behind `final`: the undo depth at capture time. */
+  undoCount: number;
+  /** Events ahead of `final`: the redo depth at capture time. */
+  redoCount: number;
 }
 
 type HistoryCommand = (
@@ -42,7 +49,11 @@ type HistoryCommand = (
   dispatch?: (transaction: Transaction) => void,
 ) => boolean;
 
-function runHistoryCommand(command: HistoryCommand, state: EditorState): Transaction | null {
+/**
+ * Run one history command against a copy of the state and return the
+ * transaction it would dispatch, or null when the stack is exhausted.
+ */
+export function runHistoryCommand(command: HistoryCommand, state: EditorState): Transaction | null {
   let captured: Transaction | null = null;
   const handled = command(state, (transaction) => {
     if (captured === null) captured = transaction;
@@ -53,10 +64,13 @@ function runHistoryCommand(command: HistoryCommand, state: EditorState): Transac
 /**
  * Read the text history without touching the live editor state.
  *
- * Undo first collects every event down to the oldest text state; redo then
- * walks back up and returns the forward transactions in chronological order.
- * Both passes run against local copies of the EditorState, so the editor
- * document, selection and history plugin stay exactly as they were.
+ * Undo first collects every event down to the oldest text state, then redo
+ * walks forward through the whole stack. The stack is split at the current
+ * position: the first `undoCount` events are the undo entries, the remaining
+ * `redoCount` events are the redo entries. Replaying all of them and then
+ * undoing `redoCount` entries rebuilds the current document with both stacks
+ * intact. Both passes run against local copies of the EditorState, so the
+ * editor document, selection and history plugin stay exactly as they were.
  */
 export function captureTextHistory(state: EditorState): CapturedTextHistory {
   let probe = state;
@@ -72,6 +86,8 @@ export function captureTextHistory(state: EditorState): CapturedTextHistory {
   }
   const baseline = probe.doc;
   const events: TextHistoryEvent[] = [];
+  let final = baseline;
+  let position = 0;
   while (true) {
     const transaction = runHistoryCommand(redo, probe);
     if (transaction === null) break;
@@ -79,8 +95,19 @@ export function captureTextHistory(state: EditorState): CapturedTextHistory {
     const next = probe.apply(transaction);
     events.push({ before, after: next.doc, steps: [...transaction.steps] });
     probe = next;
+    position += 1;
+    if (position === undos) final = probe.doc;
+    if (position > 10_000) {
+      throw new Error('Text history is longer than the safety bound.');
+    }
   }
-  return { baseline, events, final: probe.doc };
+  return {
+    baseline,
+    events,
+    final,
+    undoCount: undos,
+    redoCount: Math.max(0, events.length - undos),
+  };
 }
 
 interface BodyRange {
