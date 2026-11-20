@@ -76,9 +76,10 @@ import {
 } from './segments';
 import {
   emptyPageChrome,
-  projectPageContent,
   type ProjectedPageChrome,
 } from './projection';
+import { DefectBadge, PageFragmentBox } from './PageFragment';
+import { usePageProjection } from './usePageProjection';
 import { registerPrintPageModel, unregisterPrintPageModel } from './print-model-registry';
 import { usePageModel } from './usePageModel';
 import {
@@ -105,18 +106,6 @@ const STAGE_PADDING_TOP = GEOMETRY.pageStagePaddingTop;
 
 function titleOf(runtime: DocumentRuntime, blockId: string): string {
   return blockTitle(runtime.document.blocks[blockId]);
-}
-
-function DefectBadge({ defects, label = 'Layout defect' }: {
-  defects: readonly LayoutDefect[];
-  label?: string;
-}): JSX.Element {
-  const title = defects.map((defect) => defect.message).join('\n');
-  return (
-    <span className="nf-page-badge nf-page-defect-badge" title={title} data-page-defect="true">
-      {label}
-    </span>
-  );
 }
 
 /**
@@ -184,27 +173,10 @@ function PageFragmentView({
   const block: PageContentBlock | undefined = runtime.document.blocks[fragment.blockId];
   const start = Math.min(fragment.startSegment, segments.length);
   const end = Math.min(fragment.endSegment, segments.length);
-  if (block === undefined) {
-    return (
-      <div
-        className="nf-page-fragment nf-page-fragment-missing"
-        style={{
-          left: fragment.page.x,
-          top: fragment.page.y,
-          width: fragment.page.width,
-          height: fragment.page.height,
-        }}
-        data-fragment-block={fragment.blockId}
-      >
-        Missing block content
-      </div>
-    );
-  }
-  const html = `${fragment.isFirst ? labelHtml(block) : ''}${contentWrapperHtml(
-    segments,
-    start,
-    end,
-  )}`;
+  const html =
+    block === undefined
+      ? ''
+      : `${fragment.isFirst ? labelHtml(block) : ''}${contentWrapperHtml(segments, start, end)}`;
   const title = titleOf(runtime, fragment.blockId);
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
     // A focused control inside the card (the anchor dot) owns its own keys;
@@ -219,26 +191,13 @@ function PageFragmentView({
     else onOpen(fragment.blockId);
   };
   return (
-    <div
-      className="nf-page-fragment"
-      style={{
-        left: fragment.page.x,
-        top: fragment.page.y,
-        width: fragment.page.width,
-        height: fragment.page.height,
-      }}
-      data-fragment-block={fragment.blockId}
-      data-fragment-role={fragment.role}
-      data-fragment-depth={fragment.depth}
-      data-fragment-page={page.pageNumber}
-      data-fragment-start={fragment.startSegment}
-      data-fragment-end={fragment.endSegment}
-      data-fragment-first={fragment.isFirst ? '1' : '0'}
-      data-fragment-last={fragment.isLast ? '1' : '0'}
-      data-selected={selected ? 'true' : 'false'}
-      data-find-current={findCurrent ? 'true' : undefined}
-      data-fragment-defect={blocking.length > 0 ? 'true' : undefined}
-      data-fragment-anchor-warning={anchorWarnings.length > 0 ? 'true' : undefined}
+    <PageFragmentBox
+      fragment={fragment}
+      pageNumber={page.pageNumber}
+      blocking={blocking}
+      missing={block === undefined}
+      html={html}
+      anchorWarning={anchorWarnings.length > 0}
       role="group"
       tabIndex={0}
       aria-label={`${title}, page ${page.pageNumber}. ${
@@ -247,6 +206,8 @@ function PageFragmentView({
           : 'Press Enter to open in the continuous editor.'
       }`}
       aria-keyshortcuts="Enter"
+      data-selected={selected ? 'true' : 'false'}
+      data-find-current={findCurrent ? 'true' : undefined}
       onClick={(event) => {
         // Read-only preview: never navigate a content link from the page.
         if ((event.target as HTMLElement).closest('a') !== null) event.preventDefault();
@@ -264,14 +225,8 @@ function PageFragmentView({
       }}
       onKeyDown={onKeyDown}
     >
-      <div
-        className="nf-page-card nf-page-fragment-card"
-        data-fragment-card="true"
-        dangerouslySetInnerHTML={{ __html: html }}
-      />
-      {blocking.length > 0 ? <DefectBadge defects={blocking} label="Block defect" /> : null}
       {anchorWarnings.length > 0 ? <AnchorWarningDot warnings={anchorWarnings} /> : null}
-    </div>
+    </PageFragmentBox>
   );
 }
 
@@ -392,30 +347,10 @@ export function PageView({
   // Page geometry is a personal lens: the sheet, content box, chrome, overlay,
   // and paginator all receive this one resolved setup (A4/A5/Letter).
   const geometry = useMemo(() => corePageGeometry(settings), [settings]);
-  const displayAssets = useMemo(() => {
-    const next: Record<string, string> = { ...model.assetUrls };
-    for (const assetId of model.failedAssetIds) delete next[assetId];
-    return next;
-  }, [model.assetUrls, model.failedAssetIds]);
   // One content projection for Page Read/Edit: static segments, page-scoped
   // defects, anchor warnings, and the shared chrome records. The print
   // compositor consumes the same projection from its own PrintModel.
-  const projection = useMemo(() => {
-    if (model.document === null || model.layout === null) {
-      return { pages: [], blockingDefects: [] };
-    }
-    return projectPageContent({
-      document: model.document,
-      contentBlocks: runtime.document.blocks,
-      blocks: model.layout.blockById,
-      pages: model.pages,
-      defects: model.defects,
-      anchors: model.layout.anchors,
-      settings,
-      geometry,
-      assets: displayAssets,
-    });
-  }, [model.document, model.layout, model.pages, model.defects, settings, geometry, displayAssets, runtime.document]);
+  const projection = usePageProjection(model, runtime, settings, geometry);
   const projectedPage = projection.pages[pageNumber - 1] ?? null;
   // The shared page-edge mapper, not a Page-local router. Every mounted page
   // gets its own slice; group trunks also expose pass-through segments for

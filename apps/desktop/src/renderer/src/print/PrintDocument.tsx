@@ -14,10 +14,11 @@
 
 import { useMemo, type CSSProperties } from 'react';
 import type { PrintModel, PrintPage } from '@noteforest/pdf';
-import type { LayoutDefect, PageFragment } from '@noteforest/layout';
+import type { PageFragment } from '@noteforest/layout';
 import { codeFontStack, contentBlockTitle } from '@noteforest/layout';
 import { PageEdges } from '../page/PageEdges';
 import { PageChromeView } from '../page/PageChromeView';
+import { DefectBadge, PageFragmentBox } from '../page/PageFragment';
 import { projectPageContent, type ProjectedPage } from '../page/projection';
 import {
   contentWrapperHtml,
@@ -29,21 +30,6 @@ export interface PrintDocumentProps {
   model: PrintModel;
   /** Renderer-safe display URLs; failed assets must already be removed. */
   assets?: Readonly<Record<string, string>>;
-}
-
-function DefectBadge({
-  defects,
-  label = 'Layout defect',
-}: {
-  defects: readonly LayoutDefect[];
-  label?: string;
-}): JSX.Element {
-  const title = defects.map((defect) => defect.message).join('\n');
-  return (
-    <span className="nf-page-badge nf-page-defect-badge" title={title} data-page-defect="true">
-      {label}
-    </span>
-  );
 }
 
 interface PrintFragmentProps {
@@ -58,60 +44,30 @@ function PrintFragment({ model, page, projected, fragment }: PrintFragmentProps)
   const segments = projected?.segmentsByBlock[fragment.blockId] ?? [];
   const start = Math.min(fragment.startSegment, segments.length);
   const end = Math.min(fragment.endSegment, segments.length);
-  if (block === undefined) {
-    return (
-      <div
-        className="nf-page-fragment nf-print-fragment nf-page-fragment-missing"
-        style={{
-          left: fragment.page.x,
-          top: fragment.page.y,
-          width: fragment.page.width,
-          height: fragment.page.height,
-        }}
-        data-fragment-block={fragment.blockId}
-        data-print-fragment="true"
-      >
-        Missing block content
-      </div>
-    );
-  }
-  const html = `${fragment.isFirst ? labelHtml(block) : ''}${contentWrapperHtml(
-    segments,
-    start,
-    end,
-  )}`;
+  const html =
+    block === undefined
+      ? ''
+      : `${fragment.isFirst ? labelHtml(block) : ''}${contentWrapperHtml(
+          segments,
+          start,
+          end,
+        )}`;
   const blocking = model.blockingDefects.filter((defect) => defect.blockId === fragment.blockId);
   // Paper carries nothing about anchors (B1): no dot, no flag, no marker text.
-  // Every other page↔print parity record comes from the same projection.
+  // Every other page↔print parity record comes from the same projection and the
+  // same PageFragmentBox as Page Read.
   return (
-    <div
-      className="nf-page-fragment nf-print-fragment"
-      style={{
-        left: fragment.page.x,
-        top: fragment.page.y,
-        width: fragment.page.width,
-        height: fragment.page.height,
-      }}
-      data-fragment-block={fragment.blockId}
-      data-fragment-role={fragment.role}
-      data-fragment-depth={fragment.depth}
-      data-fragment-page={page.pageNumber}
-      data-fragment-start={fragment.startSegment}
-      data-fragment-end={fragment.endSegment}
-      data-fragment-first={fragment.isFirst ? '1' : '0'}
-      data-fragment-last={fragment.isLast ? '1' : '0'}
-      data-fragment-defect={blocking.length > 0 ? 'true' : undefined}
-      data-print-fragment="true"
+    <PageFragmentBox
+      fragment={fragment}
+      pageNumber={page.pageNumber}
+      blocking={blocking}
+      missing={block === undefined}
+      html={html}
+      className="nf-print-fragment"
+      attributes={{ 'data-print-fragment': 'true' }}
       role="group"
       aria-label={`${contentBlockTitle(block)}, page ${page.pageNumber}`}
-    >
-      <div
-        className="nf-page-card nf-page-fragment-card"
-        data-fragment-card="true"
-        dangerouslySetInnerHTML={{ __html: html }}
-      />
-      {blocking.length > 0 ? <DefectBadge defects={blocking} label="Block defect" /> : null}
-    </div>
+    />
   );
 }
 
