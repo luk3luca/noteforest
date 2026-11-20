@@ -60,19 +60,19 @@ However, the audit uncovered **real, reproducible defects** concentrated in six 
 - **Evidence:** `orderBetween('a', 'a1')` returns `'a0i'` (line 59: `'0' + midpoint('', null)`), which passes `isValidOrderKey('a0i')`. On the very next insert between `'a'` and `'a0i'`, `midpoint('', '0i')` computes `lowDigit = 0`, `highDigit = 0`, hits `lowDigit >= highDigit` (line 49), and throws `invalid order key interval:  .. 0i` — caught by `executeCommand` as `internal-invariant` because `portOrdersAreSane` returned `true`. Inserting 7 times in the same gap (`'ai'` → `'a9'` → `'a4'` → `'a2'` → `'a1'` → `'a0i'` → crash) permanently breaks that gap. Six prepends at index 0 also produce `'0i'`, which fails `isValidOrderKey`'s `startsWith('0')` check.
 - **Fix:** In `midpoint`, when `low.length === 0` and `highDigit === 0`, recurse as `'0' + midpoint('', high.slice(1))`. Update `isValidOrderKey` to forbid only trailing `'0'` (`!key.endsWith('0')`). Add regression tests for 50+ repeated prepends and 50+ mid-gap insertions.
 
-### - [ ] `C-04` Paginator emits blank pages (`fragments: []`) and breaks manual hints after inter-block gaps
+### - [x] `C-04` Paginator emits blank pages (`fragments: []`) and breaks manual hints after inter-block gaps
 - **Area:** Layout / Paginator
 - **Location:** `packages/layout/src/paginator.ts:187-382, 451-470`
 - **Evidence:** After a page ends at `pageEnd = block1.y + block1.height`, line 380 sets `yStart = pageEnd` without advancing past the inter-block `chapterGap`/`siblingGap`. When the next atomic block (`block2`) starts at `yStart + gap` and exceeds `contentHeight - gap`, `validInRange` contains `[block2.y]` and emits an **entirely empty page (`fragments: []`)**. Even when `block2` fits, it shifts down by `gap` px on the new page; if `block2` carries a manual break hint, `contentBetween(yStart, nextHint, blocks)` returns `false`, emitting duplicate bogus `impossible-hint` warnings and dropping subsequent manual hints on that page (`validHints.find` short-circuits).
 - **Fix:** At the top of the page loop (when no block spans `yStart`), advance `yStart` to `min(block.y)` of remaining blocks when `minBlockY > yStart + EPSILON`. Iterate past empty manual hints rather than stopping at the first `.find()` match.
 
-### - [ ] `C-05` `isValidBreakAt` falsely rejects valid breaks within `0.25 px` and runs in $O(P \cdot (P + B))$ per chapter
+### - [x] `C-05` `isValidBreakAt` falsely rejects valid breaks within `0.25 px` and runs in $O(P \cdot (P + B))$ per chapter
 - **Area:** Layout / Paginator (Correctness + Perf)
 - **Location:** `packages/layout/src/paginator.ts:38-70, 201-215`
 - **Evidence:** `candidatePoints` keys points at `0.001 px`, while `isValidBreakAt` calls `points.find(c => Math.abs(c.y - y) < EPSILON)` (`0.25 px`). If Block B's outer edge at `100.000` sits `< 0.25 px` before Block A's internal break at `100.125`, `points.find` returns `100.000` (whose `internal` map lacks A) and wrongly rejects the break — causing spurious early breaks or blocking `no-safe-break` export failures. Performance-wise, `points.filter` invokes `isValidBreakAt` (`O(P + B)`) on every page (~40M inner iterations at 1,000 blocks, run twice on PDF export via `buildPrintModel`).
 - **Fix:** Merge/query `internal` break candidates across all points within `EPSILON` (or check each spanning block's sorted `breakCandidates` directly), precompute valid break points once per chapter with an $O((B + P)\log P)$ sweep-line, and advance a monotonic index across pages.
 
-### - [ ] `C-06` PDF print window measures with JetBrains Mono when user chose `System Mono`
+### - [x] `C-06` PDF print window measures with JetBrains Mono when user chose `System Mono`
 - **Area:** Renderer / Print Parity
 - **Location:** `apps/desktop/src/renderer/src/print/entry.tsx:435-471`; `page/measurement.ts:184-198`; `print/PrintDocument.tsx:203-212`; `styles.css:38`
 - **Evidence:** `print/entry.tsx` calls `createDomPageMeasurement(...)` and `computePageModel(..., snapshot.codeFont)` while `:root` still has `styles.css`'s hardcoded `--mono-font: "JetBrains Mono", ...`. `PrintDocument.tsx:210` only sets `--mono-font: codeFontStack(model.codeFont)` at render time — *after* pagination. Code blocks are measured in JetBrains Mono and printed in System Mono, breaking Page↔PDF parity and risking code overflow/clipping.
@@ -177,22 +177,22 @@ However, the audit uncovered **real, reproducible defects** concentrated in six 
 
 ### Layout, Routing & PDF Verification
 
-- [ ] **`H-16` Stacked anchored callouts are never clamped to `rightLimit`**
+- [x] **`H-16` Stacked anchored callouts are never clamped to `rightLimit`**
   - **Location:** `packages/layout/src/layout.ts:585, 931-965, 1630-1640, 1660`
   - **Details:** In stacked mode (`children.length === 0` or Mode A/B2 fallback), `calloutX = attachment?.calloutX ?? warningPoint.x` has no upper bound against `rightLimit`. Right-side anchors crush callouts below `minContentWidth` and emit blocking `content-too-wide`/`layout-overflow` defects that block PDF export.
   - **Fix:** Clamp `calloutX` to `[laneX, Math.max(laneX, context.rightLimit - requiredCalloutWidth)]`, default missing attachment to `x + calloutCardIndent`, and use clamped `width` for `warningPoint.x`.
 
-- [ ] **`H-17` Wrapped `groupWidth` ignores `minContentWidth`/`inlineFormulaWidth` and `effectiveIndent` inverts `min`/`max`**
+- [x] **`H-17` Wrapped `groupWidth` ignores `minContentWidth`/`inlineFormulaWidth` and `effectiveIndent` inverts `min`/`max`**
   - **Location:** `packages/layout/src/layout.ts:388-403, 775-810`
   - **Details:** `groupWidth` caps at `maxContentWidth + chrome` even when a child contains a wider table/code/inline-formula (`minContentWidth > maxContentWidth`), preventing `wrapOriginX` from shifting left into unused width and causing spurious blocking `content-too-wide` defects. Also `effectiveIndent` at `:788-791` inverts `min`/`max` relative to `wrapOriginX` at `:395-398`.
   - **Fix:** Compute `groupWidth` with `resolveBlockBox`'s width rule and share one `effectiveWrapIndent()` helper.
 
-- [ ] **`H-18` `routePageEdge` skips obstacle check on `[exit, searchStart]`, allows diagonal snaps/dropped tips, breaks fallback stubs, and runs $O(K^3)$**
+- [x] **`H-18` `routePageEdge` skips obstacle check on `[exit, searchStart]`, allows diagonal snaps/dropped tips, breaks fallback stubs, and runs $O(K^3)$**
   - **Location:** `packages/layout/src/page-routing.ts:212, 415-694, 756-806`; `packages/layout/src/edge-path.ts:32-56`
   - **Details:** `searchStart` (`laneMin + 4 * laneIndex` or `pageClearance + 1`) is forced valid without checking `segmentFree(exit, searchStart, finalObstacles)`, routing through neighbor cards at `laneIndex >= 4` or `gap === 0` with `blocked: false`. `0.1 px` grid snap vs `0.01 px` orthogonality produces diagonal ends; `simplifyPath` can drop the final arrowhead point; `fallbackRoute` drops anchor stubs and emits mismatched `direction: 'down'` on horizontal ends; grid rebuilds in $O(W \cdot H \cdot K)$ per edge.
   - **Fix:** Validate `[exit, searchStart]` against obstacles, preserve exact endpoints in `simplifyPath`, pass `from` to `fallbackRoute` and derive arrowhead direction from the final segment, and add a 2-turn fast path + cached per-page obstacle grid.
 
-- [ ] **`H-19` `verifyPdf.ts` verification blind spots**
+- [x] **`H-19` `verifyPdf.ts` verification blind spots**
   - **Location:** `packages/pdf/src/verifyPdf.ts:47-154`
   - **Details:** `textContains` falls back to a global non-contiguous subsequence across the whole PDF; `normalizeText` splits `3.14`/`p.2`; whitespace-only strings increment `textItemCount`; clip-only `OPS.constructPath` inflates `pathCount`; `missingGlyphCount` checks only `\uFFFD` (missing `\u0000`); `data` is passed to pdfjs without `.slice()`.
   - **Fix:** Require contiguous/bounded-gap matching in `textContains`, `str.trim().length > 0` for `textItemCount`, painted path ops (`stroke`/`fill`/`eoFill`/`fillStroke`) for `pathCount`, `\u0000` detection for missing glyphs, and `data.slice()`.
@@ -281,7 +281,7 @@ However, the audit uncovered **real, reproducible defects** concentrated in six 
 - [x] **`M-01` Unserialized `shell-session.json` writes & unqueued legacy settings migration:** `writeSession()` has no write queue (6 main-process RMW paths race with `session:save`, which can clobber `activeLibrary`); `followMovedPaths` unconditionally rewrites session even when no expanded path changed; `migrateLegacySessionOverrides` reads outside `enqueue()`. (`main/library.ts:287-291, 3324-3347`, `main/document-settings.ts:451-472`)
 - [x] **`M-02` Corrupt config files spawn `.corrupt-<timestamp>` copies on every read & leak `libraryRuntimeWarnings`:** Reading a corrupt `libraries.json`, `settings.json`, or `document-settings.json` re-copies it on every scan/read and appends unboundedly to module-global `libraryRuntimeWarnings`. Preserve once per `(path, mtimeMs, size)` and rebuild warnings per read. (`main/library-roots.ts:107-159`, `main/document-settings.ts:117-189`, `main/library.ts:212-417`)
 - [x] **`M-03` Window lifecycle & menu glitches:** `attemptClose()` leaves `quitting = true` on early return/error (causing `⌘W` on a later macOS window to quit the app); `menu-template.ts:78` exposes `reload`/`forceReload`/`toggleDevTools` in production bypassing `requestRendererFlush`; `window:set-state` omits `setRepresentedFilename('')` when `representedPath === null`. (`main/index.ts:252-340, 915-923`, `main/menu-template.ts:78`)
-- [ ] **`M-04` `validateProducedPdf` fails valid image-only notes; `PrintWindowSession.load()` misses crash race:** `export-preflight.ts:337-343` hard-fails `text.trim().length === 0` even when pages have valid image ink (`hasInk`); `export-window.ts:181-198` only races `crash` against `executeJavaScript`, not `load()` (30 s hang on load crash).
+- [x] **`M-04` `validateProducedPdf` fails valid image-only notes; `PrintWindowSession.load()` misses crash race:** `export-preflight.ts:337-343` hard-fails `text.trim().length === 0` even when pages have valid image ink (`hasInk`); `export-window.ts:181-198` only races `crash` against `executeJavaScript`, not `load()` (30 s hang on load crash).
 - [x] **`M-05` `removeRecentLibraryRoot` uses lexical path comparison instead of `canonicalLibraryPath`:** Fails on symlinked paths (`/var` vs `/private/var`), immediately re-activating the library just removed. (`main/library.ts:612-634`)
 
 ### Core & Node Persistence
@@ -298,11 +298,11 @@ However, the audit uncovered **real, reproducible defects** concentrated in six 
   - `node/assets.ts:394-403`: `lstat`→`readFile` TOCTOU (use `O_RDONLY | O_NOFOLLOW` on POSIX).
 
 ### Layout & PDF
-- [ ] **`M-11` Shared below-trunk `trunkInset` depends on arbitrary `branch.id` alphabetical order:** Compute `group.trunkInset` deterministically after collecting entries (`calloutTrunkInset` iff `group.isCallout`, else `Math.min`). (`packages/layout/src/page-edges.ts:573-600`)
-- [ ] **`M-12` Continued unlabeled blocks leak raw `blockId` into `continuedFrom` header; `contentBlockTitle` drops formulas/code/images:** Use `contentBlockTitle` consistently in `paginator.ts:441-442` and `page-chrome.ts:129`, backed by `inlineText`/`blockPlainText`. (`packages/layout/src/document.ts:138-166`)
-- [ ] **`M-13` `normalizePageSettingsOverride` corrupts valid portrait margins; `effectivePageTheme` skips invariants at `density === 1`; key-order sensitive fingerprints:** Clamp override fields independently of landscape defaults, always enforce invariants/`density: 1` in `effectivePageTheme`, canonicalize keys in `pageSettingsFingerprint`/`sameJson`, and reject one-sided missing revisions in `assertDocumentIdentity`. (`layout/src/page-settings.ts:456-613, 948-1009`, `pdf/src/printModel.ts:197-199, 294-303`)
-- [ ] **`M-14` Multi-chapter duplicate `manualBreakWarnings`, dead `fragmentPages` allocation, $O(N^2)$ cycle check in `validateDocument`, linear defect dedupe:** Validate unknown hints once before chapter loop, use `primaryParentMap`, memoize verified nodes in `validateDocument`, use `Set` for defect dedupe. (`layout/src/paginator.ts:112-158, 386-432`, `document.ts:223-240`, `layout.ts:213-221`)
-- [ ] **`M-15` Page chrome bands & stacked cross-page edge labels overlap at small margins:** Enforce minimum vertical separation/collapse in `pageChromeLayout` and nudge colliding `pageEdgeLabelLayout` entries. (`packages/layout/src/page-chrome.ts:49-61, 226-261`)
+- [x] **`M-11` Shared below-trunk `trunkInset` depends on arbitrary `branch.id` alphabetical order:** Compute `group.trunkInset` deterministically after collecting entries (`calloutTrunkInset` iff `group.isCallout`, else `Math.min`). (`packages/layout/src/page-edges.ts:573-600`)
+- [x] **`M-12` Continued unlabeled blocks leak raw `blockId` into `continuedFrom` header; `contentBlockTitle` drops formulas/code/images:** Use `contentBlockTitle` consistently in `paginator.ts:441-442` and `page-chrome.ts:129`, backed by `inlineText`/`blockPlainText`. (`packages/layout/src/document.ts:138-166`)
+- [x] **`M-13` `normalizePageSettingsOverride` corrupts valid portrait margins; `effectivePageTheme` skips invariants at `density === 1`; key-order sensitive fingerprints:** Clamp override fields independently of landscape defaults, always enforce invariants/`density: 1` in `effectivePageTheme`, canonicalize keys in `pageSettingsFingerprint`/`sameJson`, and reject one-sided missing revisions in `assertDocumentIdentity`. (`layout/src/page-settings.ts:456-613, 948-1009`, `pdf/src/printModel.ts:197-199, 294-303`)
+- [x] **`M-14` Multi-chapter duplicate `manualBreakWarnings`, dead `fragmentPages` allocation, $O(N^2)$ cycle check in `validateDocument`, linear defect dedupe:** Validate unknown hints once before chapter loop, use `primaryParentMap`, memoize verified nodes in `validateDocument`, use `Set` for defect dedupe. (`layout/src/paginator.ts:112-158, 386-432`, `document.ts:223-240`, `layout.ts:213-221`)
+- [x] **`M-15` Page chrome bands & stacked cross-page edge labels overlap at small margins:** Enforce minimum vertical separation/collapse in `pageChromeLayout` and nudge colliding `pageEdgeLabelLayout` entries. (`packages/layout/src/page-chrome.ts:49-61, 226-261`)
 
 ### Renderer State, Editor & UI
 - [ ] **`M-16` `SaveCoordinator.markContentCommitted()` clobbers `'saving'` phase mid-write:** Preserve `status: 'saving'` when already saving (updating only `dirty: true`). (`state/save-coordinator.ts:167-174, 216-222, 324-327`)
