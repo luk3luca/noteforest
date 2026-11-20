@@ -25,8 +25,9 @@ import { buildPageEdgeModel, pageCssVariables } from '@noteforest/layout';
 import type { DocumentRuntime } from '../state/runtime';
 import { corePageGeometry } from '../page/adapter';
 import { PageChromeView } from '../page/PageChromeView';
+import { PageFragmentBox } from '../page/PageFragment';
 import { PageSurface } from '../page/PageView';
-import { emptyPageChrome, projectPageContent } from '../page/projection';
+import { emptyPageChrome } from '../page/projection';
 import {
   contentWrapperHtml,
   labelHtml,
@@ -34,6 +35,7 @@ import {
   type PageRenderSegment,
 } from '../page/segments';
 import { usePageModel } from '../page/usePageModel';
+import { usePageProjection } from '../page/usePageProjection';
 import { formatMm, MARGIN_KEYS } from './page-setup';
 import { useMeasuredElement, type MeasuredSize } from './useMeasuredSize';
 
@@ -273,49 +275,21 @@ function PreviewFragment({
   block: PageContentBlock | undefined;
   segments: readonly PageRenderSegment[];
 }): JSX.Element {
-  if (block === undefined) {
-    return (
-      <div
-        className="nf-page-fragment nf-page-fragment-missing"
-        style={{
-          left: fragment.page.x,
-          top: fragment.page.y,
-          width: fragment.page.width,
-          height: fragment.page.height,
-        }}
-        data-page-preview-fragment={fragment.blockId}
-      >
-        Missing block content
-      </div>
-    );
-  }
   const start = Math.min(fragment.startSegment, segments.length);
   const end = Math.min(fragment.endSegment, segments.length);
-  const html = `${fragment.isFirst ? labelHtml(block) : ''}${contentWrapperHtml(
-    segments,
-    start,
-    end,
-  )}`;
+  const html =
+    block === undefined
+      ? ''
+      : `${fragment.isFirst ? labelHtml(block) : ''}${contentWrapperHtml(segments, start, end)}`;
   return (
-    <div
-      className="nf-page-fragment"
-      style={{
-        left: fragment.page.x,
-        top: fragment.page.y,
-        width: fragment.page.width,
-        height: fragment.page.height,
-      }}
-      data-page-preview-fragment={fragment.blockId}
-      data-fragment-block={fragment.blockId}
-      data-fragment-page={page.pageNumber}
-      data-fragment-first={fragment.isFirst ? '1' : '0'}
-    >
-      <div
-        className="nf-page-card nf-page-fragment-card"
-        data-fragment-card="true"
-        dangerouslySetInnerHTML={{ __html: html }}
-      />
-    </div>
+    <PageFragmentBox
+      fragment={fragment}
+      pageNumber={page.pageNumber}
+      blocking={[]}
+      missing={block === undefined}
+      html={html}
+      attributes={{ 'data-page-preview-fragment': fragment.blockId }}
+    />
   );
 }
 
@@ -332,27 +306,7 @@ function DocumentPreview({
 }): JSX.Element {
   const model = usePageModel(runtime, true, settings);
   const geometry = useMemo(() => corePageGeometry(settings), [settings]);
-  const displayAssets = useMemo(() => {
-    const next: Record<string, string> = { ...model.assetUrls };
-    for (const assetId of model.failedAssetIds) delete next[assetId];
-    return next;
-  }, [model.assetUrls, model.failedAssetIds]);
-  const projection = useMemo(() => {
-    if (model.document === null || model.layout === null) {
-      return { pages: [], blockingDefects: [] };
-    }
-    return projectPageContent({
-      document: model.document,
-      contentBlocks: runtime.document.blocks,
-      blocks: model.layout.blockById,
-      pages: model.pages,
-      defects: model.defects,
-      anchors: model.layout.anchors,
-      settings,
-      geometry,
-      assets: displayAssets,
-    });
-  }, [model.document, model.layout, model.pages, model.defects, settings, geometry, displayAssets, runtime.document]);
+  const projection = usePageProjection(model, runtime, settings, geometry);
   const edgeModel = useMemo<PageEdgeModel>(() => {
     if (model.layout === null) return { edges: [], trunks: [] };
     return buildPageEdgeModel(model.layout, model.pages);
