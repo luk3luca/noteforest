@@ -292,14 +292,22 @@ export function planDuplicateSubtree(
       }
     }
 
-    const newBranchId = allocateId(newId, taken);
+    let newBranchId: string | null;
+    try {
+      newBranchId = allocateId(newId, taken);
+    } catch (error) {
+      return {
+        ok: false,
+        reason: error instanceof Error ? error.message : 'could not generate duplicate IDs',
+      };
+    }
     if (newBranchId === null) {
       return { ok: false, reason: 'could not generate a unique branch ID' };
     }
     const copy = structuredClone(branch);
     copy.id = newBranchId;
     copy.source = {
-      ...branch.source,
+      ...structuredClone(branch.source),
       blockId: blockIdMap[branch.source.blockId] ?? branch.source.blockId,
       ...(branch.source.anchorId === undefined
         ? {}

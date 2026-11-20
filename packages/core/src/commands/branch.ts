@@ -541,10 +541,11 @@ export function applyBranchMoveHere(
     rootChapter.topLevelBlockIds.splice(rootIndex, 1);
     changes.chapter(rootChapter.id);
   }
-  // Append after removing the old primary so the promoted branch lands at
-  // the end of the source port's primary list, never reusing a stale key.
+  // Compute the order key before changing role so appendOrderKeyAtPort does
+  // not collide with the branch itself on the destination port.
+  const nextOrder = appendOrderKeyAtPort(document, portOf(branch.source), 'primary', changes);
   branch.role = 'primary';
-  branch.order = appendOrderKeyAtPort(document, portOf(branch.source), 'primary', changes);
+  branch.order = nextOrder;
   document.branches[branch.id] = branch;
   changes.branch(branch.id);
   changes.block(branch.targetBlockId);
@@ -589,13 +590,14 @@ export function applyBranchDemote(
   const chapter = chapterOrFail(document, placement.chapterId);
   const targetChapterBefore = chapterIdForBlock(document, branch.targetBlockId);
 
-  branch.role = 'reference';
-  branch.order = appendOrderKeyAtPort(
+  const nextOrder = appendOrderKeyAtPort(
     document,
     portOf(branch.source),
     'reference',
     changes,
   );
+  branch.role = 'reference';
+  branch.order = nextOrder;
   document.branches[branch.id] = branch;
   changes.branch(branch.id);
 

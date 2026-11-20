@@ -184,6 +184,36 @@ describe('fractional order keys', () => {
     expect(() => orderBetween('z', 'a')).toThrow();
     expect(() => orderBetween('m', 'm')).toThrow();
   });
+
+  it('supports 60+ repeated prepends without crashing or producing invalid keys (C-03)', () => {
+    let first = orderBetween(null, null);
+    const keys = [first];
+    for (let index = 0; index < 60; index += 1) {
+      const next = orderBetween(null, first);
+      expect(isValidOrderKey(next)).toBe(true);
+      expect(next < first).toBe(true);
+      keys.unshift(next);
+      first = next;
+    }
+    expect([...keys].sort()).toEqual(keys);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it('supports 60+ repeated mid-gap insertions without crashing (C-03)', () => {
+    const low = 'a';
+    let high = 'a1';
+    const keys = [high];
+    for (let index = 0; index < 60; index += 1) {
+      const next = orderBetween(low, high);
+      expect(isValidOrderKey(next)).toBe(true);
+      expect(next > low).toBe(true);
+      expect(next < high).toBe(true);
+      keys.unshift(next);
+      high = next;
+    }
+    expect([...keys].sort()).toEqual(keys);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
 });
 
 describe('validation invariants', () => {

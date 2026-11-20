@@ -187,15 +187,29 @@ function folderMtimeIso(stats: { mtime: Date } | null): string {
   return (stats?.mtime ?? new Date(0)).toISOString();
 }
 
-async function noteRow(packagePath: string): Promise<VaultDocumentRow | null> {
+export async function summarizePackageRow(packagePath: string): Promise<VaultDocumentRow> {
+  const folderStats = await fs.stat(packagePath).catch(() => null);
+  const updatedAt = folderMtimeIso(folderStats);
   let text: string;
   try {
     text = await fs.readFile(documentJsonPath(packagePath), 'utf8');
   } catch (error) {
-    return null;
+    const missing = (error as NodeJS.ErrnoException).code === 'ENOENT';
+    return {
+      path: packagePath,
+      title: packageTitle(packagePath, null),
+      kind: 'note',
+      status: missing ? 'missing' : 'unreadable',
+      reason: missing
+        ? 'document.json is missing from this folder'
+        : `could not read document.json: ${messageOf(error)}`,
+      documentId: null,
+      revision: null,
+      updatedAt,
+      blockCount: 0,
+      chapterCount: 0,
+    };
   }
-  const folderStats = await fs.stat(packagePath).catch(() => null);
-  const updatedAt = folderMtimeIso(folderStats);
   const parsed = parseDocumentJson(text);
   if (!parsed.ok) {
     return {
@@ -298,13 +312,14 @@ async function scanFolder(
   dir: string,
   depth: number,
   state: ScanState,
-): Promise<VaultNode[]> {
+): Promise<{ nodes: VaultNode[]; warning?: string }> {
   let entries: Dirent[];
   try {
     entries = await fs.readdir(dir, { withFileTypes: true });
   } catch (error) {
-    state.warnings.push(`Could not read the folder ${dir}: ${messageOf(error)}`);
-    return [];
+    const warning = `Could not read the folder ${dir}: ${messageOf(error)}`;
+    state.warnings.push(warning);
+    return { nodes: [], warning };
   }
 
   const nodes: VaultNode[] = [];
@@ -325,8 +340,8 @@ async function scanFolder(
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       if (isVaultAssetDirName(entry.name) || isVaultBackupName(entry.name)) continue;
-      const row = (await hasDocumentJson(full)) ? await noteRow(full) : null;
-      if (row !== null) {
+      if (await hasDocumentJson(full)) {
+        const row = await summarizePackageRow(full);
         nodes.push({
           kind: 'note',
           path: full,
@@ -364,19 +379,14 @@ async function scanFolder(
         });
         continue;
       }
-      const warningBefore = state.warnings.length;
-      const children = await scanFolder(full, depth + 1, state);
-      const warning =
-        state.warnings.length > warningBefore
-          ? state.warnings.slice(warningBefore).join(' ')
-          : undefined;
+      const scanned = await scanFolder(full, depth + 1, state);
       nodes.push({
         kind: 'folder',
         path: full,
         name: entry.name,
         relativePath: relativeOf(state.root, full),
-        children,
-        ...(warning === undefined ? {} : { warning }),
+        children: scanned.nodes,
+        ...(scanned.warning === undefined ? {} : { warning: scanned.warning }),
       });
       continue;
     }
@@ -395,7 +405,7 @@ async function scanFolder(
   }
 
   nodes.sort(compareVaultNodes);
-  return nodes;
+  return { nodes };
 }
 
 /**
@@ -424,7 +434,7 @@ export async function scanVaultTree(
     state.warnings.push(`Library not found: ${root}`);
     return { libraryPath: root, nodes: [], documents: [], warnings: state.warnings };
   }
-  const nodes = await scanFolder(root, 0, state);
+  const { nodes } = await scanFolder(root, 0, state);
   // Flatten after ordering so `documents` is exactly the tree order.
   const documents: VaultDocumentRow[] = [];
   const collect = (items: VaultNode[]): void => {

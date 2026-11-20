@@ -3,7 +3,7 @@
  *
  * Branch `order` strings sort lexicographically and are unique within a source
  * port and role (docs/spec.md §4.5). Insertion between two neighbours never
- * renumbers the siblings. Keys generated here never start or end with `0`,
+ * renumbers the siblings. Keys generated here never end with `0`,
  * which keeps `orderBetween` total for all keys this module produces.
  */
 
@@ -16,7 +16,7 @@ function digitValue(character: string): number {
 /** True when a key is one this module could have produced. */
 export function isValidOrderKey(key: string): boolean {
   if (key.length === 0) return false;
-  if (key.startsWith('0') || key.endsWith('0')) return false;
+  if (key.endsWith('0')) return false;
   for (const character of key) {
     if (digitValue(character) < 0) return false;
   }
@@ -46,6 +46,12 @@ function midpoint(low: string, high: string | null): string {
 
   const lowDigit = low.length > 0 ? digitValue(low[0] ?? '') : 0;
   const highDigit = high !== null ? digitValue(high[0] ?? '') : DIGITS.length;
+  if (low.length === 0 && high !== null && highDigit === 0) {
+    if (high.length <= 1) {
+      throw new Error(`invalid order key interval: ${low} .. ${String(high)}`);
+    }
+    return '0' + midpoint('', high.slice(1));
+  }
   if (lowDigit < 0 || highDigit < 0 || lowDigit >= highDigit) {
     throw new Error(`invalid order key interval: ${low} .. ${String(high)}`);
   }

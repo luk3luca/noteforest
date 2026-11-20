@@ -17,16 +17,19 @@ import {
   findQuoteOccurrences,
   formulaLatex,
   getNodeAtPath,
+  imageAssetId,
+  imageCrop,
   inspectAnchorBinding,
   isKnownAnchorKind,
   mergeAnchorBinding,
   nodePathKey,
   readContentAnchorBinding,
+  rectsEqual,
   removeAnchorBinding,
   textAnchorSelectorForBinding,
   validateAnchorSelector,
 } from '../anchors.js';
-import type { AnchorBinding } from '../anchors.js';
+import type { AnchorBinding, AnchorRect } from '../anchors.js';
 import type { CoreContext } from '../ids.js';
 import { compareBranches, findTopLevelPlacement, topLevelAncestorId } from '../structure.js';
 import type {
@@ -264,6 +267,47 @@ function assertCodeSelection(
   }
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+const FULL_IMAGE_RECT: AnchorRect = { x: 0, y: 0, width: 1, height: 1 };
+
+/**
+ * An image selector and its atomic binding must describe the same image node,
+ * assetId, and crop, and carry valid normalized coordinates.
+ */
+function assertImageSelection(
+  content: ContentNode,
+  binding: AnchorBinding,
+  selector: JsonObject,
+): void {
+  if (selector['kind'] !== 'image') return;
+  if (binding.kind !== 'image') {
+    reject('invalid-content', 'an image selector requires an image binding');
+  }
+  const node = getNodeAtPath(content, binding.nodePath);
+  if (node === null) return;
+  if (node.type !== 'image') {
+    reject('invalid-content', `an image anchor cannot bind a "${node.type}" node`);
+  }
+  const selectorIssues = validateAnchorSelector(selector, 'image').issues;
+  if (selectorIssues.length > 0) {
+    reject('invalid-content', selectorIssues[0]?.message ?? 'invalid image selector');
+  }
+  const actualAssetId = imageAssetId(node);
+  if (actualAssetId === null || actualAssetId !== selector['assetId']) {
+    reject('invalid-content', 'image selector.assetId must match the bound image node');
+  }
+  const selectorCrop = isPlainRecord(selector['crop'])
+    ? (selector['crop'] as unknown as AnchorRect)
+    : FULL_IMAGE_RECT;
+  const actualCrop = imageCrop(node) ?? FULL_IMAGE_RECT;
+  if (!rectsEqual(selectorCrop, actualCrop)) {
+    reject('invalid-content', 'image selector.crop must match the bound image node');
+  }
+}
+
 function buildAnchorRecord(
   id: string,
   blockId: string,
@@ -433,6 +477,7 @@ export function ensureSelectionAnchor(
   const mirrors = anchorMirrorFields(kind, selector, {});
   assertFormulaTermSelection(block.content, binding, selector);
   assertCodeSelection(block.content, binding, selector);
+  assertImageSelection(block.content, binding, selector);
   const anchorId = requestedAnchorId ?? freshId(document, context);
   assertId(anchorId, 'anchorId');
   if (allIds(document).has(anchorId)) {
@@ -488,7 +533,7 @@ function outgoingAnchorBranches(document: Document, anchorId: string): Branch[] 
  * revision and a later content commit cannot invalidate the anchor's undo
  * snapshot.
  */
-function mergeAdjacentTextChildren(node: ContentNode): void {
+export function mergeAdjacentTextChildren(node: ContentNode): void {
   const children = node.children;
   if (!Array.isArray(children)) return;
   const merged: ContentNode[] = [];
@@ -678,6 +723,7 @@ export function applyAnchorCreate(
   });
   assertFormulaTermSelection(block.content, command.binding, selector);
   assertCodeSelection(block.content, command.binding, selector);
+  assertImageSelection(block.content, command.binding, selector);
   const anchorId = command.anchorId ?? freshId(document, context);
   assertId(anchorId, 'anchorId');
   if (allIds(document).has(anchorId)) {
@@ -750,7 +796,9 @@ export function applyAnchorRepair(
       ? {}
       : { occurrenceHint: command.occurrenceHint }),
   });
+  assertFormulaTermSelection(block.content, command.binding, selector);
   assertCodeSelection(block.content, command.binding, selector);
+  assertImageSelection(block.content, command.binding, selector);
   const cleared = removeAnchorBinding(block.content, anchor.id);
   const content = applyAnchorBinding(
     block.id,
@@ -759,6 +807,7 @@ export function applyAnchorRepair(
     anchor.kind,
     command.binding,
   );
+  mergeAdjacentTextChildren(content);
   const duplicate = findAnchorWithSameSelection(
     document,
     content,
@@ -772,7 +821,7 @@ export function applyAnchorRepair(
     reject('anchor-exists', `the selection is already bound to anchor "${duplicate.id}"`);
   }
   anchor.selector = structuredClone(selector);
-  for (const key of ['quote', 'prefix', 'suffix', 'occurrenceHint'] as const) {
+  for (const key of ['quote', 'prefix', 'suffix', 'occurrenceHint', 'repairFlags'] as const) {
     delete anchor[key];
   }
   if (mirrors.quote !== undefined) anchor.quote = mirrors.quote;

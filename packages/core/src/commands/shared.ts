@@ -323,8 +323,11 @@ function renormalizePortOrders(
   port: BranchPort,
   role: BranchRole,
   changes: ChangeSet,
+  excludeIds?: ReadonlySet<string>,
 ): void {
-  const branches = portBranches(document, port, role);
+  const branches = portBranches(document, port, role).filter(
+    (branch) => excludeIds === undefined || !excludeIds.has(branch.id),
+  );
   let previous: string | null = null;
   for (const branch of branches) {
     const key = orderBetween(previous, null);
@@ -408,10 +411,15 @@ export function appendBranchesToPort(
   changes: ChangeSet,
 ): void {
   if (branches.length === 0) return;
-  let existing = portBranches(document, port, role);
+  const movingIds = new Set(branches.map((branch) => branch.id));
+  let existing = portBranches(document, port, role).filter(
+    (branch) => !movingIds.has(branch.id),
+  );
   if (!portOrdersAreSane(existing)) {
-    renormalizePortOrders(document, port, role, changes);
-    existing = portBranches(document, port, role);
+    renormalizePortOrders(document, port, role, changes, movingIds);
+    existing = portBranches(document, port, role).filter(
+      (branch) => !movingIds.has(branch.id),
+    );
   }
   const last = existing.length > 0 ? existing[existing.length - 1]?.order ?? null : null;
   const keys = orderKeysAfter(last, branches.length);

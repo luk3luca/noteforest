@@ -15,7 +15,7 @@
  */
 
 import { createHash, randomBytes } from 'node:crypto';
-import { promises as fs } from 'node:fs';
+import { constants as fsConstants, promises as fs } from 'node:fs';
 import path from 'node:path';
 import type {
   AssetAvailability,
@@ -390,9 +390,39 @@ export class NodeAssetStore implements AssetStore {
     let bytes: Uint8Array;
     try {
       // A symlink is never a package asset: resolving it could escape the
-      // package even when the lexical path is inside assets/.
-      const stat = await fs.lstat(filePath);
-      if (stat.isSymbolicLink() || !stat.isFile()) {
+      // package even when the lexical path is inside assets/. Use O_NOFOLLOW
+      // on POSIX to avoid an lstat -> readFile TOCTOU race.
+      if (process.platform !== 'win32' && fsConstants.O_NOFOLLOW !== undefined) {
+        const handle = await fs.open(filePath, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
+        try {
+          const stat = await handle.stat();
+          if (!stat.isFile()) {
+            return {
+              ok: false,
+              id,
+              reason: 'unreadable',
+              message: `asset ${id} is not a regular file`,
+            };
+          }
+          bytes = await handle.readFile();
+        } finally {
+          await handle.close().catch(() => undefined);
+        }
+      } else {
+        const stat = await fs.lstat(filePath);
+        if (stat.isSymbolicLink() || !stat.isFile()) {
+          return {
+            ok: false,
+            id,
+            reason: 'unreadable',
+            message: `asset ${id} is not a regular file`,
+          };
+        }
+        bytes = await fs.readFile(filePath);
+      }
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'ELOOP') {
         return {
           ok: false,
           id,
@@ -400,9 +430,6 @@ export class NodeAssetStore implements AssetStore {
           message: `asset ${id} is not a regular file`,
         };
       }
-      bytes = await fs.readFile(filePath);
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
       if (code === 'ENOENT' || code === 'ENOTDIR') {
         return { ok: false, id, reason: 'missing', message: `asset ${id} is missing` };
       }

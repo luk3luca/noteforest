@@ -1092,6 +1092,9 @@ export function plainTextProjection(content: ContentNode): PlainTextProjection {
         addBarrier(builder, 'block-atomic', path);
       }
       appendProjectionText(builder, imageAltText(node), 'image', path, node.type);
+      if (blockLevel) {
+        addBarrier(builder, 'block-atomic', path);
+      }
       return;
     }
     if (node.type === 'hardBreak') {
@@ -1123,6 +1126,9 @@ export function plainTextProjection(content: ContentNode): PlainTextProjection {
     }
     for (const [index, child] of childEntries(node)) {
       walk(child, [...path, index], node.type);
+    }
+    if (TABLE_CELL_TYPES.has(node.type)) {
+      addBarrier(builder, 'table-cell', path);
     }
   };
 
@@ -1931,8 +1937,12 @@ function contextMatches(
   candidate: { prefix?: string; suffix?: string },
   selector: { prefix?: string; suffix?: string },
 ): boolean {
-  if (selector.prefix === undefined || selector.suffix === undefined) return false;
-  return candidate.prefix === selector.prefix && candidate.suffix === selector.suffix;
+  const hasPrefix = selector.prefix !== undefined;
+  const hasSuffix = selector.suffix !== undefined;
+  if (!hasPrefix && !hasSuffix) return false;
+  if (hasPrefix && candidate.prefix !== selector.prefix) return false;
+  if (hasSuffix && candidate.suffix !== selector.suffix) return false;
+  return true;
 }
 
 function textContext(
@@ -2379,20 +2389,19 @@ function resolveTextFallback(
   const occurrences = findProjectionQuoteCandidates(index.projection, quote).filter(
     (candidate) => !candidate.crossesBarrier,
   );
-  const candidates: AnchorCandidate[] = occurrences.map((occurrence) => ({
-    range: {
-      kind: 'text',
-      projectionStart: occurrence.start,
-      projectionEnd: occurrence.end,
-      ranges: textRangesForProjectionRange(index.projection, occurrence.start, occurrence.end),
-    },
-    score: 0,
-    context: { prefix: occurrence.prefix, suffix: occurrence.suffix },
-    occurrence:
-      occurrences.findIndex(
-        (candidate) => candidate.start === occurrence.start && candidate.end === occurrence.end,
-      ) + 1,
-  }));
+  const candidates: AnchorCandidate[] = occurrences
+    .map((occurrence, occurrenceIndex) => ({
+      range: {
+        kind: 'text' as const,
+        projectionStart: occurrence.start,
+        projectionEnd: occurrence.end,
+        ranges: textRangesForProjectionRange(index.projection, occurrence.start, occurrence.end),
+      },
+      score: 0,
+      context: { prefix: occurrence.prefix, suffix: occurrence.suffix },
+      occurrence: occurrenceIndex + 1,
+    }))
+    .filter((candidate) => candidate.range.ranges.length > 0);
   for (const candidate of candidates) {
     candidate.score = scoreCandidate(
       candidate,

@@ -707,14 +707,6 @@ export function validateDocument(value: unknown): ValidationReport {
         [blockId],
       );
     }
-    if (isTopLevel && hasParent) {
-      collector.error(
-        'top-level-block-has-parent',
-        `top-level block "${blockId}" also has a primary parent`,
-        'chapters',
-        [blockId],
-      );
-    }
   }
 
   for (const entry of topLevelEntries) {

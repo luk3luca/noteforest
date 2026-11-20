@@ -12,7 +12,13 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { writeFileAtomic } from './atomic.js';
-import { defaultAppSupportDir, locksDir, sha256Hex } from './paths.js';
+import {
+  canonicalPackagePath,
+  canonicalPackagePathSync,
+  defaultAppSupportDir,
+  locksDir,
+  sha256Hex,
+} from './paths.js';
 
 export const LOCK_FILE_VERSION = 1;
 export const DEFAULT_LOCK_STALE_AFTER_MS = 5 * 60 * 1000;
@@ -70,7 +76,7 @@ export interface AcquireLockOptions {
 
 export function lockPathForPackage(packagePath: string, appSupportDir?: string): string {
   const directory = locksDir(appSupportDir ?? defaultAppSupportDir());
-  return path.join(directory, `${sha256Hex(path.resolve(packagePath))}.lock`);
+  return path.join(directory, `${sha256Hex(canonicalPackagePathSync(packagePath))}.lock`);
 }
 
 export function isProcessAlive(pid: number): boolean {
@@ -137,32 +143,49 @@ async function readLockFile(lockPath: string): Promise<ReadLockResult> {
   }
 }
 
-function createHandle(lockPath: string, record: LockRecord): LockHandle {
+function createHandle(
+  lockPath: string,
+  record: LockRecord,
+  now?: () => number,
+): LockHandle {
+  let queue: Promise<void> = Promise.resolve();
+  const enqueue = <T>(fn: () => Promise<T>): Promise<T> => {
+    const run = queue.then(fn, fn);
+    queue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  };
   return {
     path: lockPath,
     record,
-    async refresh(): Promise<LockRecord> {
-      const current = await readLockFile(lockPath);
-      if (current.record === null || current.record.token !== record.token) {
-        throw new Error('lock lost: lock file no longer belongs to this session');
-      }
-      const updated: LockRecord = {
-        ...record,
-        heartbeatAt: new Date().toISOString(),
-      };
-      await writeFileAtomic(lockPath, `${JSON.stringify(updated, null, 2)}\n`);
-      record.heartbeatAt = updated.heartbeatAt;
-      return record;
+    refresh(): Promise<LockRecord> {
+      return enqueue(async () => {
+        const current = await readLockFile(lockPath);
+        if (current.record === null || current.record.token !== record.token) {
+          throw new Error('lock lost: lock file no longer belongs to this session');
+        }
+        const updated: LockRecord = {
+          ...record,
+          heartbeatAt: new Date(now?.() ?? Date.now()).toISOString(),
+        };
+        await writeFileAtomic(lockPath, `${JSON.stringify(updated, null, 2)}\n`);
+        record.heartbeatAt = updated.heartbeatAt;
+        return record;
+      });
     },
-    async release(): Promise<boolean> {
-      const current = await readLockFile(lockPath);
-      if (current.record === null || current.record.token !== record.token) return false;
-      try {
-        await fs.unlink(lockPath);
-        return true;
-      } catch (error) {
-        return (error as NodeJS.ErrnoException).code === 'ENOENT';
-      }
+    release(): Promise<boolean> {
+      return enqueue(async () => {
+        const current = await readLockFile(lockPath);
+        if (current.record === null || current.record.token !== record.token) return false;
+        try {
+          await fs.unlink(lockPath);
+          return true;
+        } catch (error) {
+          return (error as NodeJS.ErrnoException).code === 'ENOENT';
+        }
+      });
     },
     async isHeld(): Promise<boolean> {
       const current = await readLockFile(lockPath);
@@ -181,7 +204,7 @@ export async function acquireDocumentLock(
   packagePath: string,
   options: AcquireLockOptions = {},
 ): Promise<AcquireLockResult> {
-  const absolutePackage = path.resolve(packagePath);
+  const absolutePackage = await canonicalPackagePath(packagePath);
   const lockPath = options.lockDir
     ? path.join(options.lockDir, `${sha256Hex(absolutePackage)}.lock`)
     : lockPathForPackage(absolutePackage, options.appSupportDir);
@@ -240,7 +263,7 @@ export async function acquireDocumentLock(
       await handle.sync();
       await handle.close();
       handle = null;
-      return { ok: true, handle: createHandle(lockPath, record) };
+      return { ok: true, handle: createHandle(lockPath, record, options.now) };
     } catch (error) {
       if (handle !== null) await handle.close().catch(() => undefined);
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
@@ -264,9 +287,10 @@ export async function readDocumentLock(
   packagePath: string,
   options: Pick<AcquireLockOptions, 'appSupportDir' | 'lockDir'> = {},
 ): Promise<LockRecord | null> {
+  const absolutePackage = await canonicalPackagePath(packagePath);
   const lockPath = options.lockDir
-    ? path.join(options.lockDir, `${sha256Hex(path.resolve(packagePath))}.lock`)
-    : lockPathForPackage(packagePath, options.appSupportDir);
+    ? path.join(options.lockDir, `${sha256Hex(absolutePackage)}.lock`)
+    : lockPathForPackage(absolutePackage, options.appSupportDir);
   const result = await readLockFile(lockPath);
   return result.record;
 }
@@ -276,7 +300,7 @@ export async function breakStaleLock(
   packagePath: string,
   options: AcquireLockOptions = {},
 ): Promise<{ ok: boolean; reason?: 'locked' | 'missing' | 'io-error'; message?: string }> {
-  const absolutePackage = path.resolve(packagePath);
+  const absolutePackage = await canonicalPackagePath(packagePath);
   const lockPath = options.lockDir
     ? path.join(options.lockDir, `${sha256Hex(absolutePackage)}.lock`)
     : lockPathForPackage(absolutePackage, options.appSupportDir);

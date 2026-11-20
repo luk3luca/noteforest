@@ -14,15 +14,17 @@ import { BackupManager } from './backups.js';
 import type { AtomicWriteHooks } from './atomic.js';
 import { writeFileAtomic } from './atomic.js';
 import {
+  assetsDirPath,
   backupsDirForPackage,
+  canonicalPackagePath,
+  copyPackageAssets,
   defaultAppSupportDir,
   documentJsonPath,
-  assetsDirPath,
 } from './paths.js';
 import type { CoreError } from '../errors.js';
 import { coreError, errorMessage } from '../errors.js';
 import { referencedAssetIds } from '../assets.js';
-import { parseDocumentJson } from '../serialize.js';
+import { parseDocumentJson, stringifyDocument } from '../serialize.js';
 import type { Document } from '../types.js';
 
 export type RecoveryCandidateKind = 'temp' | 'canonical' | BackupKind;
@@ -82,7 +84,7 @@ export async function inspectRecoveryCandidates(
   packagePath: string,
   options: RecoveryOptions = {},
 ): Promise<RecoveryCandidate[]> {
-  const resolved = path.resolve(packagePath);
+  const resolved = await canonicalPackagePath(packagePath);
   const appSupportDir = options.appSupportDir ?? defaultAppSupportDir();
   const backupsDir =
     options.backupsDir ?? backupsDirForPackage(appSupportDir, resolved);
@@ -195,27 +197,20 @@ export async function backupAssetReferences(
   packagePath: string,
   options: RecoveryOptions = {},
 ): Promise<{ assetIds: string[]; backupPaths: string[] }> {
-  const resolved = path.resolve(packagePath);
+  const resolved = await canonicalPackagePath(packagePath);
   const appSupportDir = options.appSupportDir ?? defaultAppSupportDir();
   const backupsDir =
     options.backupsDir ?? backupsDirForPackage(appSupportDir, resolved);
   const manager = new BackupManager(backupsDir);
   const ids = new Set<string>();
   const backupPaths: string[] = [];
-  let backups;
-  try {
-    backups = await manager.list();
-  } catch {
-    return { assetIds: [], backupPaths: [] };
-  }
-  const maxBackups = Math.max(0, options.maxBackups ?? 50);
-  for (const backup of backups.slice(0, maxBackups)) {
-    let text: string;
-    try {
-      text = await fs.readFile(backup.path, 'utf8');
-    } catch {
-      continue;
-    }
+  const backups = await manager.list();
+  const selected =
+    options.maxBackups === undefined
+      ? backups
+      : backups.slice(0, Math.max(0, options.maxBackups));
+  for (const backup of selected) {
+    const text = await fs.readFile(backup.path, 'utf8');
     const parsed = parseDocumentJson(text);
     if (!parsed.ok) continue;
     backupPaths.push(backup.path);
@@ -303,35 +298,8 @@ export async function restoreCandidateToPackage(
   if (!parsed.ok) {
     return { ok: false, error: parsed.error };
   }
-  const target = path.resolve(targetPackagePath);
+  const target = await canonicalPackagePath(targetPackagePath);
   const targetDocument = documentJsonPath(target);
-  try {
-    await fs.mkdir(assetsDirPath(target), { recursive: true });
-  } catch (error) {
-    return { ok: false, error: coreError('io-error', `could not create recovery package: ${errorMessage(error)}`) };
-  }
-
-  if (
-    options.assetsSourcePackagePath !== undefined &&
-    path.resolve(options.assetsSourcePackagePath) !== target
-  ) {
-    const sourceAssets = assetsDirPath(options.assetsSourcePackagePath);
-    try {
-      await fs.access(sourceAssets);
-      await fs.cp(sourceAssets, assetsDirPath(target), {
-        recursive: true,
-        force: false,
-        errorOnExist: false,
-      });
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-        return {
-          ok: false,
-          error: coreError('io-error', `could not copy assets into the recovery package: ${errorMessage(error)}`),
-        };
-      }
-    }
-  }
   if (options.overwrite !== true) {
     try {
       await fs.access(targetDocument);
@@ -354,7 +322,27 @@ export async function restoreCandidateToPackage(
     }
   }
   try {
-    await writeFileAtomic(targetDocument, text, {
+    await fs.mkdir(assetsDirPath(target), { recursive: true });
+  } catch (error) {
+    return { ok: false, error: coreError('io-error', `could not create recovery package: ${errorMessage(error)}`) };
+  }
+
+  if (
+    options.assetsSourcePackagePath !== undefined &&
+    (await canonicalPackagePath(options.assetsSourcePackagePath)) !== target
+  ) {
+    const sourceAssets = assetsDirPath(options.assetsSourcePackagePath);
+    try {
+      await copyPackageAssets(sourceAssets, assetsDirPath(target));
+    } catch (error) {
+      return {
+        ok: false,
+        error: coreError('io-error', `could not copy assets into the recovery package: ${errorMessage(error)}`),
+      };
+    }
+  }
+  try {
+    await writeFileAtomic(targetDocument, stringifyDocument(parsed.document), {
       ...(options.hooks === undefined ? {} : { hooks: options.hooks }),
     });
     return {

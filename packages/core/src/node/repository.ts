@@ -15,7 +15,12 @@
 import { promises as fs, type Dirent } from 'node:fs';
 import path from 'node:path';
 import type { BackupKind, BackupRecord } from './backups.js';
-import { defaultAppSupportDir, documentJsonPath, packageTitle } from './paths.js';
+import {
+  canonicalPackagePath,
+  canonicalPackagePathSync,
+  defaultAppSupportDir,
+  documentJsonPath,
+} from './paths.js';
 import type { RecoveryCandidate, RecoveryOptions } from './recovery.js';
 import { inspectRecoveryCandidates } from './recovery.js';
 import type {
@@ -33,8 +38,12 @@ import type { CoreError, ValidationIssue } from '../errors.js';
 import { coreError } from '../errors.js';
 import { parseDocumentJson } from '../serialize.js';
 import type { Document } from '../types.js';
-import { documentStats } from '../types.js';
-import { scanVaultTree, type VaultScan, type VaultScanOptions } from './vault.js';
+import {
+  scanVaultTree,
+  summarizePackageRow,
+  type VaultScan,
+  type VaultScanOptions,
+} from './vault.js';
 
 export type DocumentPackageStatus = 'ok' | 'missing' | 'unreadable' | 'newer-schema';
 
@@ -187,6 +196,8 @@ function openResultFromStore(store: DocumentStore): OpenDocumentResult {
 export class NodeDocumentRepository implements DocumentRepository {
   private readonly stores = new Map<string, DocumentStore>();
 
+  private readonly pendingOpens = new Map<string, Promise<OpenDocumentResult>>();
+
   private readonly resolveAppSupportDir: () => string;
 
   private readonly defaults: DocumentStoreOptions;
@@ -203,7 +214,7 @@ export class NodeDocumentRepository implements DocumentRepository {
   }
 
   get(packagePath: string): DocumentStore | null {
-    const resolved = path.resolve(packagePath);
+    const resolved = canonicalPackagePathSync(packagePath);
     const store = this.stores.get(resolved);
     if (store === undefined) return null;
     if (store.closed) {
@@ -234,18 +245,31 @@ export class NodeDocumentRepository implements DocumentRepository {
     packagePath: string,
     options: RepositoryOpenOptions = {},
   ): Promise<OpenDocumentResult> {
-    const resolved = path.resolve(packagePath);
+    const resolved = await canonicalPackagePath(packagePath);
     const existing = this.get(resolved);
     if (existing !== null) return openResultFromStore(existing);
 
-    const result = await openDocumentPackage(resolved, this.storeOptions(options));
-    if (result.document === null) {
-      // Recovery-only stores have no document, no lock, and no writable path.
-      await result.store.close().catch(() => undefined);
+    const pending = this.pendingOpens.get(resolved);
+    if (pending !== undefined) return pending;
+
+    const openPromise = (async (): Promise<OpenDocumentResult> => {
+      const result = await openDocumentPackage(resolved, this.storeOptions(options));
+      if (result.document === null) {
+        // Recovery-only stores have no document, no lock, and no writable path.
+        await result.store.close().catch(() => undefined);
+        return result;
+      }
+      this.stores.set(resolved, result.store);
       return result;
+    })();
+    this.pendingOpens.set(resolved, openPromise);
+    try {
+      return await openPromise;
+    } finally {
+      if (this.pendingOpens.get(resolved) === openPromise) {
+        this.pendingOpens.delete(resolved);
+      }
     }
-    this.stores.set(resolved, result.store);
-    return result;
   }
 
   async validate(packagePath: string): Promise<RepositoryValidationResult> {
@@ -306,14 +330,14 @@ export class NodeDocumentRepository implements DocumentRepository {
       this.storeOptions(options),
     );
     if (result.ok) {
-      this.stores.set(path.resolve(result.packagePath), result.store);
+      this.stores.set(canonicalPackagePathSync(result.packagePath), result.store);
     }
     return result;
   }
 
   /** Register a store whose lock and document were created by the caller. */
   adopt(store: DocumentStore): void {
-    const resolved = path.resolve(store.packagePath);
+    const resolved = canonicalPackagePathSync(store.packagePath);
     const existing = this.stores.get(resolved);
     if (existing !== undefined && existing !== store) {
       void existing.close().catch(() => undefined);
@@ -345,7 +369,7 @@ export class NodeDocumentRepository implements DocumentRepository {
     packagePath: string,
     options: RepositoryBackupListOptions = {},
   ): Promise<RecoveryCandidate[]> {
-    const resolved = path.resolve(packagePath);
+    const resolved = await canonicalPackagePath(packagePath);
     const recoveryOptions: RecoveryOptions = {
       appSupportDir:
         options.appSupportDir ?? this.defaults.appSupportDir ?? this.resolveAppSupportDir(),
@@ -373,64 +397,17 @@ export class NodeDocumentRepository implements DocumentRepository {
     for (const entry of entries) {
       if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
       const packagePath = path.join(directory, entry.name);
-      const jsonPath = documentJsonPath(packagePath);
-      let updatedAt = new Date().toISOString();
-      try {
-        updatedAt = (await fs.stat(packagePath)).mtime.toISOString();
-      } catch {
-        // The folder vanished between readdir and stat; still report it.
-      }
-
-      let text: string;
-      try {
-        text = await fs.readFile(jsonPath, 'utf8');
-      } catch (error) {
-        const missing = (error as NodeJS.ErrnoException).code === 'ENOENT';
-        documents.push({
-          packagePath,
-          title: packageTitle(packagePath, null),
-          status: missing ? 'missing' : 'unreadable',
-          reason: missing
-            ? 'document.json is missing from this folder'
-            : `could not read document.json: ${
-                error instanceof Error ? error.message : String(error)
-              }`,
-          documentId: null,
-          revision: null,
-          updatedAt,
-          blockCount: 0,
-          chapterCount: 0,
-        });
-        continue;
-      }
-
-      const parsed = parseDocumentJson(text);
-      if (!parsed.ok) {
-        const newer = parsed.error.code === 'newer-schema';
-        documents.push({
-          packagePath,
-          title: packageTitle(packagePath, text),
-          status: newer ? 'newer-schema' : 'unreadable',
-          reason: parsed.error.message,
-          documentId: null,
-          revision: null,
-          updatedAt,
-          blockCount: 0,
-          chapterCount: 0,
-        });
-        continue;
-      }
-
-      const stats = documentStats(parsed.document);
+      const row = await summarizePackageRow(packagePath);
       documents.push({
-        packagePath,
-        title: parsed.document.title,
-        status: 'ok',
-        documentId: parsed.document.id,
-        revision: parsed.document.revision,
-        updatedAt: parsed.document.updatedAt,
-        blockCount: stats.blocks,
-        chapterCount: stats.chapters,
+        packagePath: row.path,
+        title: row.title,
+        status: row.status,
+        ...(row.reason === undefined ? {} : { reason: row.reason }),
+        documentId: row.documentId,
+        revision: row.revision,
+        updatedAt: row.updatedAt,
+        blockCount: row.blockCount,
+        chapterCount: row.chapterCount,
       });
     }
 
@@ -443,7 +420,7 @@ export class NodeDocumentRepository implements DocumentRepository {
   }
 
   async close(packagePath: string, options: RepositoryCloseOptions = {}): Promise<void> {
-    const resolved = path.resolve(packagePath);
+    const resolved = await canonicalPackagePath(packagePath);
     const store = this.stores.get(resolved);
     if (store === undefined) return;
     try {

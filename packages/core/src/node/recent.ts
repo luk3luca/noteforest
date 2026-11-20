@@ -109,6 +109,40 @@ export interface RecordRecentOptions {
   now?: () => string;
 }
 
+const manifestQueues = new Map<string, Promise<void>>();
+
+function enqueueManifestUpdate<T>(manifestPath: string, fn: () => Promise<T>): Promise<T> {
+  const key = path.resolve(manifestPath);
+  const previous = manifestQueues.get(key) ?? Promise.resolve();
+  const run = previous.then(fn, fn);
+  const tail = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  manifestQueues.set(key, tail);
+  void tail.finally(() => {
+    if (manifestQueues.get(key) === tail) {
+      manifestQueues.delete(key);
+    }
+  });
+  return run;
+}
+
+async function readManifestForUpdate(manifestPath: string): Promise<RecentDocumentsManifest> {
+  let text: string;
+  try {
+    text = await fs.readFile(manifestPath, 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return emptyManifest();
+    throw error;
+  }
+  try {
+    return parseManifest(text);
+  } catch {
+    return emptyManifest();
+  }
+}
+
 export async function recordRecentDocument(
   entry: {
     documentId: string;
@@ -118,35 +152,41 @@ export async function recordRecentDocument(
   options: RecordRecentOptions = {},
 ): Promise<RecentDocumentsManifest> {
   const appSupportDir = options.appSupportDir ?? defaultAppSupportDir();
-  const limit = Math.max(1, options.limit ?? DEFAULT_RECENT_LIMIT);
-  const now = options.now?.() ?? new Date().toISOString();
-  const resolvedPath = path.resolve(entry.path);
-  const { manifest } = await readRecentDocuments(appSupportDir);
-  const items = manifest.items.filter((item) => path.resolve(item.path) !== resolvedPath);
-  items.unshift({
-    documentId: entry.documentId,
-    title: entry.title,
-    path: resolvedPath,
-    lastOpenedAt: now,
+  const manifestPath = recentManifestPath(appSupportDir);
+  return enqueueManifestUpdate(manifestPath, async () => {
+    const limit = Math.max(1, options.limit ?? DEFAULT_RECENT_LIMIT);
+    const now = options.now?.() ?? new Date().toISOString();
+    const resolvedPath = path.resolve(entry.path);
+    const manifest = await readManifestForUpdate(manifestPath);
+    const items = manifest.items.filter((item) => path.resolve(item.path) !== resolvedPath);
+    items.unshift({
+      documentId: entry.documentId,
+      title: entry.title,
+      path: resolvedPath,
+      lastOpenedAt: now,
+    });
+    const next: RecentDocumentsManifest = {
+      version: RECENT_MANIFEST_VERSION,
+      items: items.slice(0, limit),
+    };
+    await writeManifest(appSupportDir, next);
+    return next;
   });
-  const next: RecentDocumentsManifest = {
-    version: RECENT_MANIFEST_VERSION,
-    items: items.slice(0, limit),
-  };
-  await writeManifest(appSupportDir, next);
-  return next;
 }
 
 export async function removeRecentDocument(
   packagePath: string,
   appSupportDir: string = defaultAppSupportDir(),
 ): Promise<RecentDocumentsManifest> {
-  const resolvedPath = path.resolve(packagePath);
-  const { manifest } = await readRecentDocuments(appSupportDir);
-  const next: RecentDocumentsManifest = {
-    version: RECENT_MANIFEST_VERSION,
-    items: manifest.items.filter((item) => path.resolve(item.path) !== resolvedPath),
-  };
-  await writeManifest(appSupportDir, next);
-  return next;
+  const manifestPath = recentManifestPath(appSupportDir);
+  return enqueueManifestUpdate(manifestPath, async () => {
+    const resolvedPath = path.resolve(packagePath);
+    const manifest = await readManifestForUpdate(manifestPath);
+    const next: RecentDocumentsManifest = {
+      version: RECENT_MANIFEST_VERSION,
+      items: manifest.items.filter((item) => path.resolve(item.path) !== resolvedPath),
+    };
+    await writeManifest(appSupportDir, next);
+    return next;
+  });
 }

@@ -11,7 +11,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { AtomicWriteHooks } from './atomic.js';
 import { writeFileAtomic } from './atomic.js';
-import { assetsDirPath, documentJsonPath } from './paths.js';
+import { assetsDirPath, copyPackageAssets, documentJsonPath } from './paths.js';
 import type { CoreError } from '../errors.js';
 import { coreError, errorMessage } from '../errors.js';
 import { stringifyDocument } from '../serialize.js';
@@ -100,20 +100,7 @@ export async function writeDocumentPackageCopy(
   let assetsCopied = false;
   try {
     await fs.mkdir(assetsDirPath(target), { recursive: true });
-    const sourceAssets = assetsDirPath(source);
-    try {
-      await fs.access(sourceAssets);
-      await fs.cp(sourceAssets, assetsDirPath(target), {
-        recursive: true,
-        force: false,
-        errorOnExist: false,
-      });
-      assetsCopied = true;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-        throw error;
-      }
-    }
+    assetsCopied = await copyPackageAssets(assetsDirPath(source), assetsDirPath(target));
     await writeFileAtomic(targetDocument, stringifyDocument(input.document), {
       ...(input.hooks === undefined ? {} : { hooks: input.hooks }),
     });

@@ -33,6 +33,8 @@ import {
 import {
   assetsDirPath,
   backupsDirForPackage,
+  canonicalPackagePath,
+  canonicalPackagePathSync,
   createUniquePackageDir,
   defaultAppSupportDir,
   documentJsonPath,
@@ -90,6 +92,8 @@ export interface OpenDocumentResult {
   warnings: ValidationIssue[];
   packagePath: string;
   store: DocumentStore;
+  migratedFrom?: number;
+  migrationsApplied?: string[];
 }
 
 export interface SaveOptions {
@@ -205,6 +209,10 @@ export class DocumentStore {
 
   private saveQueue: Promise<void> = Promise.resolve();
 
+  private lockQueue: Promise<void> = Promise.resolve();
+
+  private readonly lockDir: string | undefined;
+
   private readonly context: CoreContext;
 
   private readonly atomicWriteHooks: AtomicWriteHooks | undefined;
@@ -231,9 +239,10 @@ export class DocumentStore {
     lockHandle: LockHandle | null;
     options: DocumentStoreOptions;
   }) {
-    this.packagePath = path.resolve(config.packagePath);
+    this.packagePath = canonicalPackagePathSync(config.packagePath);
     this.documentPath = documentJsonPath(this.packagePath);
     this.assetsPath = assetsDirPath(this.packagePath);
+    this.lockDir = config.options.lockDir;
     this.assets = new NodeAssetStore({
       packagePath: this.packagePath,
       assetRecord: (id) => this.documentValue?.assets[id],
@@ -369,7 +378,8 @@ export class DocumentStore {
       return failure(coreError('lock-lost', 'document lock was lost; saving is blocked'));
     }
 
-    const document = structuredClone(this.documentValue);
+    const startDoc = this.documentValue;
+    const document = structuredClone(startDoc);
 
     // External modification check by content hash (spec §10.10).
     let currentBytes: Buffer | null = null;
@@ -462,6 +472,12 @@ export class DocumentStore {
       }
     }
 
+    if (this.lockHandle !== null && !(await this.lockHandle.isHeld())) {
+      this.lockLostFlag = true;
+      this.stopHeartbeat();
+      return failure(coreError('lock-lost', 'document lock was lost; saving is blocked'));
+    }
+
     try {
       await writeFileAtomic(this.documentPath, payload, {
         ...(this.atomicWriteHooks === undefined ? {} : { hooks: this.atomicWriteHooks }),
@@ -478,10 +494,12 @@ export class DocumentStore {
 
     const hash = sha256Hex(payload);
     this.lastSaved = { exists: true, hash, revision: document.revision };
-    const current = this.documentValue;
-    if (current !== null && current.revision === document.revision) {
-      current.revision = document.revision;
-      current.updatedAt = document.updatedAt;
+    if (this.documentValue === startDoc) {
+      this.documentValue = {
+        ...startDoc,
+        revision: document.revision,
+        updatedAt: document.updatedAt,
+      };
       this.dirtyFlag = false;
     } else {
       // Edits landed while the save was in flight; keep them dirty.
@@ -542,27 +560,39 @@ export class DocumentStore {
     }
   }
 
+  private enqueueLockOp<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.lockQueue.then(fn, fn);
+    this.lockQueue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
   /** Refresh the lock heartbeat; sets lockLost on failure. */
   async refreshLock(): Promise<{ ok: true } | { ok: false; error: CoreError }> {
-    if (this.closedFlag) {
-      return { ok: false, error: coreError('lock-lost', 'store is closed') };
-    }
-    if (this.lockHandle === null) {
-      return { ok: false, error: coreError('lock-lost', 'no lock handle for this store') };
-    }
-    try {
-      await this.lockHandle.refresh();
-      return { ok: true };
-    } catch (error) {
-      this.lockLostFlag = true;
-      this.stopHeartbeat();
-      return { ok: false, error: coreError('lock-lost', errorMessage(error)) };
-    }
+    return this.enqueueLockOp(async () => {
+      if (this.closedFlag) {
+        return { ok: false, error: coreError('lock-lost', 'store is closed') };
+      }
+      if (this.lockHandle === null) {
+        return { ok: false, error: coreError('lock-lost', 'no lock handle for this store') };
+      }
+      try {
+        await this.lockHandle.refresh();
+        return { ok: true };
+      } catch (error) {
+        this.lockLostFlag = true;
+        this.stopHeartbeat();
+        return { ok: false, error: coreError('lock-lost', errorMessage(error)) };
+      }
+    });
   }
 
   async readLock(): Promise<Awaited<ReturnType<typeof readDocumentLock>>> {
     return readDocumentLock(this.packagePath, {
       appSupportDir: this.appSupportDir,
+      ...(this.lockDir === undefined ? {} : { lockDir: this.lockDir }),
     });
   }
 
@@ -571,11 +601,13 @@ export class DocumentStore {
     this.stopHeartbeat();
     this.closedFlag = true;
     await this.saveQueue.catch(() => undefined);
-    if (this.lockHandle === null) return { released: false };
-    const handle = this.lockHandle;
-    this.lockHandle = null;
-    const released = await handle.release();
-    return { released };
+    return this.enqueueLockOp(async () => {
+      if (this.lockHandle === null) return { released: false };
+      const handle = this.lockHandle;
+      this.lockHandle = null;
+      const released = await handle.release();
+      return { released };
+    });
   }
 
   stats(): { revision: number | null; blocks: number; chapters: number; branches: number } {
@@ -612,8 +644,8 @@ export class DocumentStore {
 // Open / create
 // ---------------------------------------------------------------------------
 
-function resolvePaths(packagePath: string, options: DocumentStoreOptions) {
-  const resolved = path.resolve(packagePath);
+async function resolvePaths(packagePath: string, options: DocumentStoreOptions) {
+  const resolved = await canonicalPackagePath(packagePath);
   const appSupportDir = options.appSupportDir ?? defaultAppSupportDir();
   return { resolved, appSupportDir };
 }
@@ -635,7 +667,7 @@ export async function openDocumentPackage(
   packagePath: string,
   options: DocumentStoreOptions = {},
 ): Promise<OpenDocumentResult> {
-  const { resolved, appSupportDir } = resolvePaths(packagePath, options);
+  const { resolved, appSupportDir } = await resolvePaths(packagePath, options);
   const documentPath = documentJsonPath(resolved);
   const wantWrite = options.mode !== 'read';
   const errors: CoreError[] = [];
@@ -685,15 +717,18 @@ export async function openDocumentPackage(
 
   let rawText: string | null = null;
   let readError: CoreError | null = null;
+  let readFailureReason: ReadOnlyReason = 'missing';
   try {
     rawText = await fs.readFile(documentPath, 'utf8');
   } catch (error) {
+    const missing = (error as NodeJS.ErrnoException).code === 'ENOENT';
+    readFailureReason = missing ? 'missing' : 'io-error';
     readError = coreError(
-      'not-found',
-      (error as NodeJS.ErrnoException).code === 'ENOENT'
+      missing ? 'not-found' : 'io-error',
+      missing
         ? 'document.json does not exist'
         : `could not read document.json: ${errorMessage(error)}`,
-      { path: documentPath },
+      { path: documentPath, ...(missing ? {} : ioFailureDetails(error)) },
     );
   }
 
@@ -705,7 +740,7 @@ export async function openDocumentPackage(
       appSupportDir,
       backupsDir,
       readOnly: true,
-      readOnlyReason: 'missing',
+      readOnlyReason: readFailureReason,
       document: null,
       errors,
       warnings,
@@ -715,7 +750,7 @@ export async function openDocumentPackage(
     });
     return {
       status: 'read-only',
-      readOnlyReason: 'missing',
+      readOnlyReason: readFailureReason,
       document: null,
       errors,
       warnings,
@@ -826,6 +861,12 @@ export async function openDocumentPackage(
     warnings,
     packagePath: resolved,
     store,
+    ...(parsed.migratedFrom === undefined
+      ? {}
+      : {
+          migratedFrom: parsed.migratedFrom,
+          migrationsApplied: parsed.migrationsApplied ?? [],
+        }),
   };
 }
 
@@ -859,12 +900,13 @@ export interface CreateDocumentPackageFailure {
  * corrupt: `breakStale` is explicit here and a live lock still fails.
  */
 async function writePackageFromDocument(
-  packageDir: string,
+  packageDirInput: string,
   document: Document,
   options: DocumentStoreOptions,
   appSupportDir: string,
   warnings: ValidationIssue[],
 ): Promise<CreateDocumentPackageResult | CreateDocumentPackageFailure> {
+  const packageDir = await canonicalPackagePath(packageDirInput);
   const backupsDir =
     options.backupsDir ?? backupsDirForPackage(appSupportDir, packageDir);
   let lockHandle: LockHandle | null = null;
@@ -930,7 +972,7 @@ export async function createDocumentPackage(
   input: CreateDocumentPackageInput = {},
   options: DocumentStoreOptions = {},
 ): Promise<CreateDocumentPackageResult | CreateDocumentPackageFailure> {
-  const { appSupportDir } = resolvePaths(libraryDir, options);
+  const { appSupportDir } = await resolvePaths(libraryDir, options);
   const context = createContext({
     ...(options.idFactory === undefined ? {} : { newId: options.idFactory }),
     ...(options.clock === undefined ? {} : { now: options.clock }),
@@ -984,7 +1026,7 @@ export async function materializeDocumentPackage(
   document: Document,
   options: DocumentStoreOptions = {},
 ): Promise<CreateDocumentPackageResult | CreateDocumentPackageFailure> {
-  const { appSupportDir } = resolvePaths(libraryDir, options);
+  const { appSupportDir } = await resolvePaths(libraryDir, options);
   const report = validateDocument(document);
   if (!report.ok) {
     return {

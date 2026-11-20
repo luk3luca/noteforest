@@ -9,6 +9,7 @@ import { removeAnchorBinding } from '../anchors.js';
 import { planBlockMerge, planBlockSplit } from '../block-ops.js';
 import { orderBetween } from '../fractional-order.js';
 import type { CoreContext } from '../ids.js';
+import { mergeAdjacentTextChildren } from './anchor.js';
 import {
   chapterIdForBlock,
   compareBranches,
@@ -568,7 +569,9 @@ export function applyBlockMove(
     );
     const to = command.to;
     let index = siblings.length;
-    if (to.kind === 'sibling') {
+    if (to.kind === 'child' && to.atIndex !== undefined) {
+      index = to.atIndex;
+    } else if (to.kind === 'sibling') {
       const siblingBlockId = to.siblingBlockId;
       const siblingIndex = siblings.findIndex(
         (branch) => branch.targetBlockId === siblingBlockId,
@@ -578,6 +581,7 @@ export function applyBlockMove(
       }
       index = siblingIndex + (to.after !== false ? 1 : 0);
     }
+    assertIndex(index, siblings.length, 'child index');
     const nextOrder = orderKeyForPortIndexInList(
       document,
       port,
@@ -640,14 +644,38 @@ export function applyBlockMove(
           (branch) => branch.targetBlockId === destinationSpec.siblingBlockId,
         );
         if (siblingIndex < 0) {
-          reject('invalid-placement', 'sibling is not a direct child of the destination parent');
+          const siblingPrimary = primaryParentBranch(document, destinationSpec.siblingBlockId);
+          if (
+            siblingPrimary !== undefined &&
+            siblingPrimary.source.blockId === destination.parentBlockId &&
+            siblingPrimary.source.anchorId !== undefined
+          ) {
+            index = siblings.length;
+          } else {
+            reject('invalid-placement', 'sibling is not a direct child of the destination parent');
+          }
+        } else {
+          index = siblingIndex + (destinationSpec.after !== false ? 1 : 0);
         }
-        index = siblingIndex + (destinationSpec.after !== false ? 1 : 0);
       } else {
         index = siblings.length;
       }
     }
     assertIndex(index, siblings.length, 'child index');
+    for (const candidate of Object.values(document.branches)) {
+      if (
+        candidate.role === 'reference' &&
+        candidate.source.blockId === destination.parentBlockId &&
+        candidate.source.anchorId === undefined &&
+        candidate.targetBlockId === command.blockId
+      ) {
+        delete document.branches[candidate.id];
+        changes.branch(candidate.id);
+        changes.warn(
+          `duplicate reference branch "${candidate.id}" was removed by moving "${command.blockId}" under "${destination.parentBlockId}"`,
+        );
+      }
+    }
     attachAsChild(
       document,
       context,
@@ -701,6 +729,8 @@ export function applyBlockSplit(
   for (const anchorId of stay) after = removeAnchorBinding(after, anchorId);
   for (const anchorId of moved) before = removeAnchorBinding(before, anchorId);
   for (const anchorId of spanning) after = removeAnchorBinding(after, anchorId);
+  mergeAdjacentTextChildren(before);
+  mergeAdjacentTextChildren(after);
 
   const timestamp = context.now();
   splitBlock.content = before;
@@ -865,12 +895,65 @@ export function applyBlockMerge(
 
 /** Utility exported for callers that want to check a move before applying it. */
 export function isLegalMove(document: Document, blockId: string, to: BlockPlacement): boolean {
+  if (document.blocks[blockId] === undefined) return false;
   const subtree = subtreeBlockIds(document, blockId);
-  if (to.kind === 'child') {
-    return to.parentBlockId !== blockId && !subtree.includes(to.parentBlockId);
+  let destination: Placement;
+  try {
+    destination = resolvePlacement(document, to);
+  } catch {
+    return false;
+  }
+  if (destination.kind === 'child') {
+    if (destination.parentBlockId === blockId || subtree.includes(destination.parentBlockId)) {
+      return false;
+    }
   }
   if (to.kind === 'sibling') {
-    return to.siblingBlockId !== blockId && !subtree.includes(to.siblingBlockId);
+    if (to.siblingBlockId === blockId || subtree.includes(to.siblingBlockId)) {
+      return false;
+    }
+  }
+  const sourceTopLevel = findTopLevelPlacement(document, blockId);
+  if (sourceTopLevel !== null) {
+    const sourceChapter = document.chapters.find((c) => c.id === sourceTopLevel.chapterId);
+    if (sourceChapter === undefined) return false;
+    const emptiesSource =
+      destination.kind === 'child' || destination.chapterId !== sourceChapter.id;
+    if (sourceChapter.topLevelBlockIds.length === 1 && emptiesSource) {
+      return false;
+    }
+  }
+  const incomingPrimary = primaryParentBranch(document, blockId);
+  if (to.kind === 'sibling' && incomingPrimary !== undefined) {
+    const targetPrimary = primaryParentBranch(document, to.siblingBlockId);
+    if (
+      targetPrimary !== undefined &&
+      targetPrimary.source.blockId === incomingPrimary.source.blockId &&
+      !samePort(targetPrimary.source, portOf(incomingPrimary.source))
+    ) {
+      return false;
+    }
+  }
+  if (
+    incomingPrimary !== undefined &&
+    incomingPrimary.source.anchorId !== undefined &&
+    destination.kind === 'child' &&
+    destination.parentBlockId === incomingPrimary.source.blockId
+  ) {
+    const port = portOf(incomingPrimary.source);
+    const siblings = portBranches(document, port, 'primary').filter(
+      (branch) => branch.id !== incomingPrimary.id,
+    );
+    if (siblings.length === 0) return false;
+    if (to.kind === 'child' && to.atIndex !== undefined) {
+      if (!Number.isInteger(to.atIndex) || to.atIndex < 0 || to.atIndex > siblings.length) {
+        return false;
+      }
+    } else if (to.kind === 'sibling') {
+      if (!siblings.some((branch) => branch.targetBlockId === to.siblingBlockId)) {
+        return false;
+      }
+    }
   }
   return true;
 }

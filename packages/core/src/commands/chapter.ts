@@ -133,13 +133,19 @@ export function applyChapterDelete(
     changes.chapter(chapter.id);
     return null;
   }
-  for (const blockId of [...chapter.topLevelBlockIds]) {
-    const subtree = collectSubtree(document, blockId);
-    removeBlocks(document, subtree, changes);
+  if (handling.kind === 'delete-blocks') {
+    for (const blockId of [...chapter.topLevelBlockIds]) {
+      const subtree = collectSubtree(document, blockId);
+      removeBlocks(document, subtree, changes);
+    }
+    document.chapters.splice(chapterIndex, 1);
+    changes.chapter(chapter.id);
+    return null;
   }
-  document.chapters.splice(chapterIndex, 1);
-  changes.chapter(chapter.id);
-  return null;
+  reject(
+    'invalid-command',
+    `unknown chapter blockHandling kind "${String((handling as { kind?: unknown }).kind)}"`,
+  );
 }
 
 export function chapterForBlock(document: Document, blockId: string): string | null {

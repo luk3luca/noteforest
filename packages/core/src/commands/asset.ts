@@ -29,11 +29,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  */
 export function isSafeAssetPath(value: string): boolean {
   if (value.length === 0 || value.startsWith('/') || value.startsWith('\\')) return false;
+  if (value.includes('\\')) return false;
   if (/^[A-Za-z]:[\\/]/.test(value)) return false;
   if (value.startsWith('http://') || value.startsWith('https://')) return false;
-  const segments = value.split(/[\\/]/);
-  if (segments.includes('..')) return false;
-  return segments[0] === 'assets' && segments.length >= 2;
+  const segments = value.split('/');
+  if (segments[0] !== 'assets' || segments.length < 2) return false;
+  return segments.every((segment) => segment.length > 0 && segment !== '.' && segment !== '..');
 }
 
 function assertOptionalString(value: unknown, what: string): void {
