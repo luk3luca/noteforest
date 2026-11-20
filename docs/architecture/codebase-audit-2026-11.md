@@ -331,7 +331,7 @@ However, the audit uncovered **real, reproducible defects** concentrated in six 
   - **Slice 1 landed:** `library.ts` 4,736 → 3,212 LOC; `session-store`, `settings-store`, `library-roots-runtime`, `seed-fixtures`, `path-utils`, `json-utils`; the remaining document/asset/vault seams stay for slice 2.
   - **Slice 2 landed:** `library.ts` 3,212 → 194 LOC (barrel + `bootstrap` + document-settings wrappers). `drafts.ts` (422), `document-ops.ts` (1,005), `asset-ops.ts` (438), `vault-ops.ts` (1,077) and the shared `library-helpers.ts` (36, owns the `repository` and the three cross-family helpers). All 54 original explicit exports remain reachable; no duplicate export names and no import cycle. Copy audit reads the aggregate sources. Typecheck, boundaries, unit, build, e2e and recovery pass.
 
-- [ ] **`R-02` Split `apps/desktop/src/main/index.ts` `registerIpc()` (~700 LOC) with uniform sender/argument validation**
+- [x] **`R-02` Split `apps/desktop/src/main/index.ts` `registerIpc()` (~700 LOC) with uniform sender/argument validation**
   - Extract `ipc/{library,document,markdown,settings}.ts` behind a single `handleFromMainWindow()` wrapper enforcing `event.sender.id === mainWindow.webContents.id` and runtime argument guards.
   - **Result:** `index.ts` 1,242 → 423 LOC; six IPC modules (`library`, `document`, `markdown`, `settings`, `shell`, `handle`) register all 49 channels; the two renderer→main `on` listeners and export-service install stay in the entry point. The wrapper's sender check is now explicit (the old inline handlers had no check); all real invocations come from the main-window preload and unit/e2e/recovery pass.
 
@@ -345,15 +345,15 @@ However, the audit uncovered **real, reproducible defects** concentrated in six 
   - Extract shared `guards.ts` (`isRecord` duplicated in 10 files), merge `orderKeyForIndex`/`orderKeyForPortIndex` and `samePort`/`portBranches`, reuse `writeFileAtomic` in `NodeAssetStore.writeAssetFile`, share `vault.ts` scanning with `repository.list`, and consider structural sharing in `executeCommand` instead of whole-document `structuredClone`.
   - **Result:** `anchors.ts` 3,172 → 149-line barrel over six modules; 99/99 exports preserved. The six other named duplicates are now closed: `guards.ts` is the single `isRecord` (8 more files migrated), `samePort`/`portBranches` are shared with `block-ops.ts`, the order-key low/high + interval helpers are shared by the three insertion helpers, `writeAssetFile` uses `writeFileAtomic`, and `repository.list` already shares `summarizePackageRow` with the vault scan. Structural sharing in `executeCommand` is deliberately **not** applied: replacing the whole-document clone changes purity/undo semantics and needs an ADR + Sentinel, not a refactor.
 
-- [ ] **`R-05` Decompose `packages/layout/src/layout.ts` (1,834 LOC) & consolidate geometry utilities**
+- [x] **`R-05` Decompose `packages/layout/src/layout.ts` (1,834 LOC) & consolidate geometry utilities**
   - Extract `layout-compaction.ts` (~350 LOC), `layout-beside-legacy.ts` (~80 LOC), and `anchor-resolution.ts`; consolidate `Rect`/`right`/`bottom`/`clamp`/`round`/`isRecord` in `geometry.ts`.
   - **Result:** `layout.ts` 1,834 → 1,054 LOC over `layout-compaction.ts` (381), `anchor-resolution.ts` (192), `layout-internal.ts` (177) and `layout-beside-legacy.ts` (110); `isRecord` consolidated in `geometry.ts` (also migrated out of `page-settings.ts`/`continuous-settings.ts`). Page-token guard reads both layout sources. Unit, page-view, print-compositor and PDF-export suites pass.
 
-- [ ] **`R-06` Extract ProseMirror DOM surgery from `state/runtime.ts` (2,725 LOC) into `EditorProjection`**
+- [x] **`R-06` Extract ProseMirror DOM surgery from `state/runtime.ts` (2,725 LOC) into `EditorProjection`**
   - Move ~400 lines of direct transaction surgery (`insertCreatedBlock`, `moveBlockNode*`, `removeBlockNodeInEditor`) into `EditorProjection` behind shared `branchChildren` wrapper helpers; deduplicate `blockIdAtSelection` (3 copies) and `locateBlock` (6 copies).
   - **Result:** `runtime.ts` 2,820 → 2,353 LOC; `insertCreatedBlock`, `moveBlockNodeToNewParent`, `moveBlockNodeInEditor` and `removeBlockNodeInEditor` now live on `EditorProjection`; one `blockIdAtSelection` export and one `locateBlockNode` helper remain. Desktop unit, critical e2e and boundary checks pass.
 
-- [ ] **`R-07` Deduplicate Page/Print/Preview fragment and sheet rendering**
+- [x] **`R-07` Deduplicate Page/Print/Preview fragment and sheet rendering**
   - Extract shared `PageFragmentBox` + `DefectBadge` (`page/PageFragment.tsx`), unify `PageSurface` and `PrintSheet`, and share `usePageProjection` across `PageView` and `PageSettingsPreview`.
   - **Result:** `PageFragmentBox` + `DefectBadge` now own the measured fragment box and defect chip for Page Read/Edit, the print compositor and the settings preview; `usePageProjection` is shared by `PageView` and `PageSettingsPreview`. `PageSurface` remains the shared sheet wrapper; the print sheet keeps its own root markup. Page/print/settings UI and visual suites pass.
 
