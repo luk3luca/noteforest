@@ -325,20 +325,23 @@ However, the audit uncovered **real, reproducible defects** concentrated in six 
 
 ## 4. Structural Refactoring Opportunities
 
-- [ ] **`R-01` Decompose `apps/desktop/src/main/library.ts` (4,388 LOC) and unify main-process helpers**
+- [ ] **`R-01` Decompose `apps/desktop/src/main/library.ts` and unify main-process helpers**
   - Carve along existing section seams into `library-roots-runtime.ts`, `drafts.ts`, `vault-ops.ts`, `document-ops.ts`, `asset-ops.ts`, `settings-store.ts`, `session-store.ts`, and `seed-fixtures.ts`.
   - Consolidate 5 copies of `isPathInside`/`isStrictlyInside`, 6 copies of `isRecord`, 8+ copies of `errorMessage`/`messageOf`, 2 async write queues, and the shared pre-mutation note guard across `renameVaultFolder`/`moveVaultEntry`/`trashVaultFolder`.
+  - **Slice 1 landed:** `library.ts` 4,736 → 3,212 LOC; `session-store`, `settings-store`, `library-roots-runtime`, `seed-fixtures`, `path-utils`, `json-utils`; the remaining document/asset/vault seams stay for slice 2.
 
 - [ ] **`R-02` Split `apps/desktop/src/main/index.ts` `registerIpc()` (~700 LOC) with uniform sender/argument validation**
   - Extract `ipc/{library,document,markdown,settings}.ts` behind a single `handleFromMainWindow()` wrapper enforcing `event.sender.id === mainWindow.webContents.id` and runtime argument guards.
 
-- [ ] **`R-03` Split `apps/desktop/src/renderer/src/styles.css` (10,030 LOC) by surface**
+- [x] **`R-03` Split `apps/desktop/src/renderer/src/styles.css` by surface**
   - Extract `page-paper.css` (so `print/entry.tsx` stops loading ~8,000 lines of shell/editor/settings CSS) and per-surface partials (`tokens`, `shell`, `sidebar`, `editor`, `dialogs`, `settings`, `markdown`).
   - Remove concrete duplicates: `.nf-tab[data-active="true"]` (`653-657` vs `664-668`), duplicated 10-rule `hljs-*` blocks (`9231-9323` vs `9333-9407`), duplicated `.tableWrapper` scrollbars (`9551-9577` vs `9868-9892`), and hardcoded hex colors duplicated between `.nf-page-scope` and `.nf-page-edit-prose`.
+  - **Result:** `styles.css` is now a 9-line manifest over `styles/{tokens,shell,sidebar,editor,dialogs,settings,page-paper,page,markdown}.css`; the print entry loads only tokens + page-paper + print.css; the named duplicates are gone. CSS guard tests read the ordered aggregate via `apps/desktop/test/styles-source.ts`.
 
-- [ ] **`R-04` Decompose `packages/core/src/anchors.ts` (3,163 LOC) + deduplicate core primitives + structural sharing**
+- [x] **`R-04` Decompose `packages/core/src/anchors.ts` + deduplicate core primitives + structural sharing**
   - Split `anchors.ts` into `packages/core/src/anchors/{selectors,bindings,projection,index,resolve,shared}.ts` with a thin barrel re-export.
   - Extract shared `guards.ts` (`isRecord` duplicated in 10 files), merge `orderKeyForIndex`/`orderKeyForPortIndex` and `samePort`/`portBranches`, reuse `writeFileAtomic` in `NodeAssetStore.writeAssetFile`, share `vault.ts` scanning with `repository.list`, and consider structural sharing in `executeCommand` instead of whole-document `structuredClone`.
+  - **Result:** `anchors.ts` 3,172 → 149-line barrel over six modules; `guards.ts` added and `validation.ts` uses it; 99/99 exports preserved. The order-key/asset/vault/structural-sharing items stay open.
 
 - [ ] **`R-05` Decompose `packages/layout/src/layout.ts` (1,834 LOC) & consolidate geometry utilities**
   - Extract `layout-compaction.ts` (~350 LOC), `layout-beside-legacy.ts` (~80 LOC), and `anchor-resolution.ts`; consolidate `Rect`/`right`/`bottom`/`clamp`/`round`/`isRecord` in `geometry.ts`.
