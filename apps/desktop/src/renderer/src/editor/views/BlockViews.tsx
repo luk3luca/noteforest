@@ -223,20 +223,23 @@ export function ChapterView({ node, editor }: NodeViewProps): JSX.Element {
           <span className="nf-chapter-empty-copy">No top-level blocks yet.</span>
         </div>
       ) : null}
-      {canAuthor ? (
-        <div className="nf-chapter-footer" contentEditable={false}>
-          <button
-            type="button"
-            className="nf-chapter-add"
-            data-chapter-add={chapterId}
-            title="Add a top-level block to this chapter"
-            onClick={addTopLevel}
-          >
-            <Plus size={12} strokeWidth={1.5} aria-hidden="true" />
-            Add top-level block
-          </button>
-        </div>
-      ) : null}
+      <div className="nf-chapter-footer" contentEditable={false}>
+        <button
+          type="button"
+          className="nf-chapter-add"
+          data-chapter-add={chapterId}
+          disabled={!canAuthor}
+          title={
+            canAuthor
+              ? 'Add a top-level block to this chapter'
+              : 'Read mode — editing is disabled'
+          }
+          onClick={addTopLevel}
+        >
+          <Plus size={12} strokeWidth={1.5} aria-hidden="true" />
+          Add top-level block
+        </button>
+      </div>
     </NodeViewWrapper>
   );
 }
