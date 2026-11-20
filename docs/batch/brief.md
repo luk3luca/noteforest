@@ -338,3 +338,63 @@ Run them as **two separate commits on the same branch**, in this order: b1 then 
 UI-heavy: do not run them in parallel worktrees, and do not run `npm run verify` inside a builder.
 The orchestrator runs the full gate once after both are merged. Stop and report rather than
 changing a dialog id, a settings label, a persistence path, or an overlay gating rule.
+
+## R-01 slice 2 — Drain the remaining operations from `main/library.ts`
+
+**Goal:** `library.ts` becomes a thin public barrel plus `bootstrap()` and the document-settings
+wrappers; the document, asset, vault and draft operations move into four sibling modules. All 77
+public exports and every persistence/lock behavior stay identical.
+
+**Current state:** slice 1 already moved `session-store`, `settings-store`, `library-roots-runtime`,
+`seed-fixtures`, `path-utils` and `json-utils`; `library.ts` is 3,212 LOC. Existing imports from
+`../src/main/library` (main IPC modules, preload-facing code, tests) must keep working through the
+barrel.
+
+**In scope:**
+- `drafts.ts` (~411 LOC): `DraftSession`, `draftSessions`, `draftSessionForPath`, `draftSnapshot`,
+  `createDraftSession`, `materializeDraftSession`, `chooseDraftLibrary`,
+  `discardAllDraftSessions`, `draftSessionPaths`.
+- `document-ops.ts` (~968 LOC): `repository` (`NodeDocumentRepository`), `dedupeWarnings` (or move
+  it to the shared helper below), `documentSummaryFromRow`, `libraryTreeFromVault`, `scanLibrary`,
+  `scanLibraryAfterChange`, `refreshLibrary`, `recoveryViewForError`, `openStore`, `openDocument`,
+  `takeOverStaleLock`, `createDocument`, `applyCommand`, `saveDocument`, `saveDocumentCopy`,
+  `listBackups`, `defaultRestoreDestination`, `restoreBackup`, `restoreNewestBackup`,
+  `reloadDocument`, `closeDocument`, `dirtyDocuments`, `saveAllDirty`, `closeAllStores`.
+- `asset-ops.ts` (~429 LOC): `importImageFile`, `parseOptionalDimension`, `importImageBytes`,
+  `imageRecordOf`, `copyImageAsset`, `assetIdsInBackups`, `trashUnusedImage`, `assetMissing`,
+  `resolveStoreAsset`, `resolveOpenAsset`, `resolvePackageAssetPath`.
+- `vault-ops.ts` (~1,059 LOC): `trashPreflight`, `trashDocument`, `removeMissingDocument`,
+  `VAULT_NAME_MAX`, `vaultFailure`, `normalizeVaultFolderName`, `VaultEntryDescription`,
+  `createVaultFolder`, `renameVaultFolder`, `moveVaultEntry`.
+- Add `main/library-helpers.ts` for the helpers shared by more than one family — at minimum
+  `dedupeWarnings`, `lockInfoView` and `parseOverwriteFlag`. The family modules import helpers from
+  this module, **never** from the `library.ts` barrel, so the module graph stays acyclic.
+- `library.ts` keeps: the re-export barrel, `bootstrap()` (it aggregates every family), and the
+  document-settings wrappers (`readDocumentSettings`, `writeDocumentSettings`,
+  `saveDocumentSettings`, `resetDocumentSettingsMap`, `restoreDocumentSettingsMap`). It should end
+  at ~345 LOC.
+
+**Out of scope:** any change to locks, stale-lock takeover, save/backup ordering, trash behavior,
+schema/migrations, IPC channels, preload surface, spec/UX/docs beyond the audit result. Do not
+"clean up" logic while moving it.
+
+**Read:** `apps/desktop/src/main/library.ts`, `apps/desktop/src/main/index.ts`,
+`apps/desktop/src/main/ipc/{library,document}.ts`, `packages/core/src/node/`,
+`apps/desktop/test/{library-roots,document-lifecycle-main,backup-restore,recovery-library,vault-main,library-rich-cell,settings,markdown-files,asset-integrity,unused-images-main}.test.ts`.
+
+**Acceptance:**
+- `npm run typecheck`, `npm run check:boundaries`, `npm run build` pass.
+- `npx vitest run apps/desktop/test` passes with the same count as before (2077 tests).
+- `node --test tests/e2e/m2-editor.test.mjs` passes (16/16) and
+  `npm run test:recovery:run` passes (14/14).
+- `library.ts` is at most ~400 LOC and keeps all 77 original exports (`rg` export inventory before
+  vs after; show it in the report).
+- No import cycle: family modules import `library-helpers.ts`, types and ports — not the barrel.
+  Verify with a module-graph check or by the build graph in the report.
+- No behavior diff: show a before/after comparison of exported function signatures and of the
+  typed results of `bootstrap`, `openStore` and `trashPreflight` on a seeded fixture.
+
+**Execution note:** one commit on one branch, sequential (no parallel builders). This slice touches
+persistence and locks, so run the named main-process suites before handing back. The orchestrator
+runs the full `verify` once after the merge. Stop and report if a function cannot be moved without
+changing a lock/save/trash rule.
