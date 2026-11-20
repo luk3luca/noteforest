@@ -123,3 +123,76 @@ deduplication, changes to resolution rules or selector formats.
 - `npx vitest run packages/core` passes (432 tests before the slice).
 - No import cycle; the modules may import `shared`/`guards` but not the barrel.
 - `anchors.ts` is at most a thin re-export file (no implementation blocks).
+
+## R-05 — Decompose `packages/layout/src/layout.ts`
+
+**Goal:** remove the compaction/legacy-beside/anchor-resolution blocks from `layout.ts` without
+changing any layout or pagination result.
+
+**In scope:**
+- Extract `layout-compaction.ts`, `layout-beside-legacy.ts` and `anchor-resolution.ts` from
+  `packages/layout/src/layout.ts`; keep `layout.ts` as the orchestrator and preserve its public
+  exports/types.
+- Consolidate `Rect`/`right`/`bottom`/`clamp`/`round`/`isRecord` copies into
+  `packages/layout/src/geometry.ts` where they are identical; update imports in `layout.ts` and the
+  extracted modules only.
+- No change to page packing, gaps, indents, anchor geometry, pagination or defects.
+
+**Read:** `packages/layout/src/layout.ts`, `geometry.ts`, `packages/layout/test/`,
+`packages/pdf/test/`, `tests/ui/m4b1-page-view.test.mjs`, `tests/ui/m4c1-print-compositor.test.mjs`.
+
+**Acceptance:**
+- `npm run typecheck` and `npm run check:boundaries` pass.
+- `npx vitest run packages/layout packages/pdf` passes.
+- `node --test tests/ui/m4b1-page-view.test.mjs` and `tests/ui/m4c1-print-compositor.test.mjs` pass.
+- `layout.ts` loses at least ~350 LOC and keeps the same public exports.
+
+## R-06 — Move runtime ProseMirror surgery into `EditorProjection`
+
+**Goal:** `state/runtime.ts` stops owning direct transaction surgery; one shared helper set owns
+block location, branchChildren insertion/move/removal.
+
+**In scope:**
+- Move `insertCreatedBlock`, `moveBlockNodeToNewParent`, `moveBlockNodeInEditor`,
+  `removeBlockNodeInEditor` and the private locate/position helpers into
+  `state/editor-projection.ts` behind methods on `EditorProjection`; `DocumentRuntime` delegates.
+- Deduplicate `blockIdAtSelection` (currently in `DocumentEditor`, `editor-projection`, and
+  `runtime`) into one exported helper; deduplicate `locateBlock` copies into one helper scoped to
+  the projection.
+- Preserve current selection restoration, history behavior, fallback rebuilds and return values.
+
+**Read:** `apps/desktop/src/renderer/src/state/runtime.ts`,
+`state/editor-projection.ts`, `editor/DocumentEditor.tsx`, `state/text-history.ts`,
+`tests/e2e/m2-editor.test.mjs`, `apps/desktop/test/audit-wave3-state.test.ts`.
+
+**Acceptance:**
+- `npm run typecheck`, `npm run check:boundaries`, `npx vitest run apps/desktop/test` pass.
+- `npm run e2e` passes (16/16).
+- `runtime.ts` loses at least ~350 LOC and has no direct `state.tr` block surgery left for these
+  operations.
+
+## R-07 — Deduplicate Page/Print/Preview fragment and sheet rendering
+
+**Goal:** one fragment box, one defect badge, one page projection hook; Page Read/Edit, the print
+compositor and the settings preview render the same boxes.
+
+**In scope:**
+- Add `page/PageFragment.tsx` exporting the shared `PageFragmentBox` and `DefectBadge`.
+- Use it from `page/PageView.tsx`, the print sheet (`print/`), and remove the duplicate fragment
+  markup; keep the public DOM classes/attributes the UI tests select.
+- Share `usePageProjection` (or the existing projection hook) between `PageView` and
+  `settings/PageSettingsPreview.tsx`.
+- No change to layout, pagination, print model, styles or page settings.
+
+**Read:** `apps/desktop/src/renderer/src/page/{PageView,PageFragment}.tsx`,
+`print/` sheet components, `settings/PageSettingsPreview.tsx`,
+`tests/ui/{m4b1-page-view,m4b1b1-page-edit-overlay,m4c1-print-compositor,m4c2-pdf-export,m4d1-page-density}.test.mjs`,
+`tests/visual/m4b1-page-view.test.mjs`.
+
+**Acceptance:**
+- `npm run typecheck`, `npm run check:boundaries`, `npm run build` pass.
+- `node --test tests/ui/m4b1-page-view.test.mjs`, `m4b1b1-page-edit-overlay`, `m4c1-print-compositor`,
+  `m4c2-pdf-export`, `m4d1-page-density` pass.
+- `node --test tests/visual/m4b1-page-view.test.mjs` passes.
+- No duplicate fragment markup remains in `PageView`/`PrintSheet`; the shared component is the only
+  owner of page-fragment box and defect badge classes.
