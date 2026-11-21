@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.4 — 21 November 2026
+
+Fifth release. macOS (Apple silicon), local unsigned build.
+
+- **Security & Electron IPC:** confined `library:reveal`, `library:scan`, `export:pdf`/`export:open`, and guest `.md` read/save/reveal with symlink rejection; tightened production CSP (`connect-src 'self'`), `will-redirect` denial, and production menu/test-bridge gating (`window.__noteforestTest` lazy-loaded only in dev/E2E).
+- **Core, persistence & locks:** fixed `fractional-order.ts` mid-gap crash after 7 insertions, serialized lock refresh/close and `NodeDocumentRepository.open`, canonicalized package paths (`realpath`) for locks/backups/stores, closed `renameVaultFolder`/`ensureDraftMaterialized`/config-write races, and tightened anchor barriers and boundary disambiguation.
+- **Layout, paginator & PDF parity:** fixed blank pages after inter-block gaps and subpixel `isValidBreakAt` rejections, clamped stacked callouts and wrapped group widths, hardened `routePageEdge` and `verifyPdf.ts`, and aligned print `System Mono` measurement with `PageView`.
+- **Editor, undo & UI:** fixed Continuous Read-mode gating on `ChapterView`, `captureTextHistory` redo preservation, table/formula paste and Page Edit conversions, `useRuntime`/`useAllDirty` subscriptions, `Dialogs` overlay deadlocks, `ExportSheet` focus restore, Outline block rename, and `PageBlockEditor` live coordinates.
+- **1,000-block performance & structural refactoring:** eliminated $O(N^2)$ traversals across core/layout/renderer (`H-31`), decomposed `main/library.ts`, `main/index.ts`, `styles.css`, `core/anchors.ts`, `layout.ts`, `actions.ts`, `Sidebar.tsx`, `Dialogs.tsx`, and `SettingsDialog.tsx`, and shared Page/Print/Preview fragment rendering (`R-01`–`R-08`).
+- **Verify:** 198 unit files / 2,077 tests, e2e 16, recovery 14, UI 71/71 at concurrency 4 (368.5 s).
+
+Known limitations remain in `docs/plan.md`.
+
 ## 0.1.3 — 19 November 2026
 
 Fourth release. macOS (Apple silicon), local unsigned build.

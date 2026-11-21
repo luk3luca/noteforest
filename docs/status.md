@@ -1,5 +1,19 @@
 # Status
 
+**Release:** 0.1.4, 21 November 2026.
+
+- Tag `v0.1.4`; dmg `dist/NoteForest-0.1.4-arm64.dmg`.
+- Distribution: local unsigned build, ad-hoc signed by the `afterPack` hook. No Developer ID, no
+  notarization, no auto-update.
+- Repo: public on GitHub, MIT. Bundle id `com.github.luk3luca.noteforest`.
+- Verified at release: full `npm run verify` green — 198 unit files / 2,077 tests, e2e 16,
+  recovery 14, UI 71/71 at concurrency 4 (368.5 s).
+- Shipped: full November 2026 codebase audit fixes (`C-01`–`C-08`, `H-01`–`H-31`, `M-01`–`M-20`)
+  and structural refactoring (`R-01`–`R-08`).
+- Open gate: the product owner's visual, VoiceOver and PDF pass on the installed app.
+
+## 0.1.3 — 19 November 2026
+
 **Release:** 0.1.3, 19 November 2026.
 
 - Tag `v0.1.3` at `1d73c13`; dmg `dist/NoteForest-0.1.3-arm64.dmg`, installed at
