@@ -77,6 +77,8 @@ export interface CommandContext {
   mode: 'edit' | 'read';
   /** The shipped editingEnabledFor(): Continuous + Edit on a writable note. */
   canAuthor: boolean;
+  /** True when the active note is open read-only or locked (not merely Read mode). */
+  readOnlyNote?: boolean;
   hasSelection: boolean;
   /** The find bar is open (Escape closes it). */
   findBarOpen: boolean;
@@ -89,6 +91,7 @@ export interface CommandContext {
 export const COMMAND_REASONS = {
   NO_DOCUMENT: 'Open a document first',
   READ_MODE: 'Read mode — switch to Continuous Edit to run this command',
+  READ_ONLY: 'Read-only note — this note cannot be edited',
   GUEST_EXPORT: 'Markdown files have no Page or PDF export.',
   NO_SELECTION: 'Select a block first.',
   EXPORT_NO_NOTE: 'Open a note before exporting a PDF.',
@@ -149,16 +152,20 @@ function noteOnly(
   };
 }
 
+function authorDisabledReason(context: CommandContext): string {
+  return context.readOnlyNote === true ? COMMAND_REASONS.READ_ONLY : COMMAND_REASONS.READ_MODE;
+}
+
 /** A command that authors the note: Continuous Edit on a writable note. */
 const authorOnly = noteOnly((context) =>
-  context.canAuthor ? ENABLED : disabled(COMMAND_REASONS.READ_MODE),
+  context.canAuthor ? ENABLED : disabled(authorDisabledReason(context)),
 );
 
 /** History and layout verbs: a guest keeps its renderer-local history. */
 function historyAvailability(context: CommandContext): Availability {
   if (context.document === 'guest') return ENABLED;
   if (context.document === 'none') return disabled(COMMAND_REASONS.NO_DOCUMENT);
-  return context.canAuthor ? ENABLED : disabled(COMMAND_REASONS.READ_MODE);
+  return context.canAuthor ? ENABLED : disabled(authorDisabledReason(context));
 }
 
 /** The find steps need an open note and an active find surface. */

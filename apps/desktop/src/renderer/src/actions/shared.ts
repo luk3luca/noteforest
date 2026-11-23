@@ -7,7 +7,7 @@
 import { type ApplyOutcome, type DocumentRuntime } from '../state/runtime';
 import { type Document } from '@noteforest/core';
 import { documentHealthSection, firstRepairHealthRowId, type DocumentHealthSectionId } from '../lib/document-health-sections';
-import { READ_MODE_TOAST, editingEnabledFor } from '../lib/editability';
+import { editingEnabledFor, readOnlyReasonToast } from '../lib/editability';
 import { type TabInfo, useShell } from '../state/shell';
 import { documentHealthReport } from '../shell/useDocumentHealth';
 import { errorToast } from '../lib/toast-details';
@@ -34,7 +34,7 @@ export function activeEditingEnabled(): boolean {
 /** Report a read-mode block once; returns true when the caller must stop. */
 export function blockedByReadMode(runtime: DocumentRuntime): boolean {
   if (editingEnabledFor(runtime, shell().viewByDoc[runtime.packagePath])) return false;
-  toast.info(READ_MODE_TOAST);
+  toast.info(readOnlyReasonToast(runtime));
   return true;
 }
 

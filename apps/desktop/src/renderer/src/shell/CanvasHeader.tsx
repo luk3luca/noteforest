@@ -1,7 +1,7 @@
 import { FileDown, Redo2, Undo2 } from 'lucide-react';
 import { useShell } from '../state/shell';
 import { useRuntime } from '../state/registry';
-import { editingEnabledFor, READ_MODE_TITLE } from '../lib/editability';
+import { editingEnabledFor, readOnlyReasonTitle } from '../lib/editability';
 import { shortcutHint } from '../../../shared/shortcuts';
 import { redoActive, undoActive } from '../actions';
 import { exportActiveDocument } from '../export/export-flow';
@@ -39,13 +39,14 @@ export function CanvasHeader({
     runtime !== null && editingEnabled && (runtime.canUndoText || runtime.canUndoStructural);
   const canRedo =
     runtime !== null && editingEnabled && (runtime.canRedoText || runtime.canRedoStructural);
+  const disabledReason = readOnlyReasonTitle(runtime);
   const undoTitle = !editingEnabled
-    ? `Undo — ${READ_MODE_TITLE}`
+    ? `Undo — ${disabledReason}`
     : canUndo
       ? `Undo (${shortcutHint('undo')})`
       : 'Nothing to undo';
   const redoTitle = !editingEnabled
-    ? `Redo — ${READ_MODE_TITLE}`
+    ? `Redo — ${disabledReason}`
     : canRedo
       ? `Redo (${shortcutHint('redo')})`
       : 'Nothing to redo';

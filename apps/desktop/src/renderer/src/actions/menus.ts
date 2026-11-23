@@ -9,7 +9,12 @@ import { imageActionLabel, imageAnchorAuthoringGate, imageAuthoringDisabledSuffi
 import { type DocumentRuntime } from '../state/runtime';
 import { MANUAL_BREAK_LABEL, continuousRowLeaderIds, manualBreakMenuState, pageRowLeaderIds, withManualBreakIds } from '../lib/manual-breaks';
 import { type MenuEntry } from '../state/shell';
-import { READ_MODE_SUFFIX, READ_MODE_TITLE, editingEnabledFor, pageSettingsAuthoringEnabled } from '../lib/editability';
+import {
+  editingEnabledFor,
+  pageSettingsAuthoringEnabled,
+  readOnlyReasonSuffix,
+  readOnlyReasonTitle,
+} from '../lib/editability';
 import { anchorIsWarning, anchorQuote, anchorState, blockCount, blockTitle, countWords, directChildIds, incomingBranch, incomingReferenceBranches, outgoingReferenceBranches } from '../lib/tree';
 import { beginImageAnchorAuthoring } from '../lib/image-authoring';
 import { captureTextTarget, classifyEditorContextTarget, ensureCellSelection, tableMenuEntries, textMenuEntries } from '../lib/editor-context-menu';
@@ -50,13 +55,17 @@ function readOnlySafeMenuEntry(entry: MenuEntry): boolean {
  * mutating until it is proven navigation. Copy/Select All are text actions,
  * not document mutations, so Read keeps them usable.
  */
-function gateMenuEntries(entries: MenuEntry[], editingEnabled: boolean): MenuEntry[] {
+function gateMenuEntries(
+  entries: MenuEntry[],
+  editingEnabled: boolean,
+  suffix: string,
+): MenuEntry[] {
   if (editingEnabled) return entries;
   return entries.map((entry) => {
     if (readOnlySafeMenuEntry(entry)) return entry;
     return {
       ...entry,
-      label: `${entry.label}${READ_MODE_SUFFIX}`,
+      label: `${entry.label}${suffix}`,
       disabled: true,
       onSelect: undefined,
     };
@@ -130,6 +139,7 @@ export function openReferenceMenu(
     gateMenuEntries(
       entries,
       editingEnabledFor(runtime, shell().viewByDoc[runtime.packagePath]),
+      readOnlyReasonSuffix(runtime),
     ),
   );
 }
@@ -239,6 +249,7 @@ export function openImageMenu(
     gateMenuEntries(
       imageActionEntries(runtime, blockId, image, index, 1),
       editingEnabledFor(runtime, shell().viewByDoc[runtime.packagePath]),
+      readOnlyReasonSuffix(runtime),
     ),
   );
 }
@@ -297,7 +308,7 @@ function manualBreakEntry(runtime: DocumentRuntime, blockId: string): MenuEntry 
   });
   const readOnly = !manualBreakAuthoringEnabled(runtime);
   const disabled = readOnly || state.disabled;
-  const reason = readOnly ? READ_MODE_TITLE : state.reason;
+  const reason = readOnly ? readOnlyReasonTitle(runtime) : state.reason;
   return {
     id: 'manual-break',
     label: MANUAL_BREAK_LABEL,
@@ -678,6 +689,7 @@ export function openBlockMenu(
         blockEntries: entries,
       }),
       editingEnabled,
+      readOnlyReasonSuffix(runtime),
     ),
   );
 }
@@ -754,6 +766,7 @@ export function openChapterMenu(
         },
       ],
       editingEnabledFor(runtime, shell().viewByDoc[runtime.packagePath]),
+      readOnlyReasonSuffix(runtime),
     ),
   );
 }

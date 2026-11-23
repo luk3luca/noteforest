@@ -672,6 +672,32 @@ describe('NoteForest special text editing', () => {
       { timeout: 5000 },
     );
 
+    // ArrowRight exits an inline code span at block end when no text follows.
+    const arrowExitId = 'st-inline-arrow-exit';
+    await blankBlock(arrowExitId);
+    await typeInBlank(arrowExitId, '`ciao`');
+    await page.keyboard.press('ArrowRight');
+    await page.waitForFunction(
+      (block) =>
+        document.querySelectorAll(`[data-block-card="${block}"] .nf-inline-code-delim`)
+          .length === 0,
+      arrowExitId,
+      { timeout: 5000 },
+    );
+    await page.keyboard.type(' world');
+    await page.waitForFunction(
+      (block) => {
+        const prose = document.querySelector(`[data-block-card="${block}"] .nf-block-prose`);
+        const code = prose?.querySelector('code');
+        return (
+          code?.textContent === 'ciao' &&
+          prose?.textContent?.replace(/\u200b/g, '') === 'ciao world'
+        );
+      },
+      arrowExitId,
+      { timeout: 5000 },
+    );
+
     // Inside a code block every backtick is literal.
     const codeId = 'st-inline-codeblock';
     await blankBlock(codeId);

@@ -38,20 +38,15 @@ No batch is committed. The product owner picks the next one from the lists below
 
 ## Known issues
 
-1. **Empty child block has no floor** (deferred by the product owner). An empty child collapses to
-   its drag handle and ports, so the block is hard to find. Fix when decided: a minimum card width
-   in Continuous, scoped so Page measurement and print never move.
-2. **1,000-block scroll p95 33.4 ms.** One long frame when the mount window advances. Acceptable.
+1. **1,000-block scroll p95 33.4 ms.** One long frame when the mount window advances. Acceptable.
 3. **A rich-cell package that moves is not reconciled.** The Library shows it as unreadable, but it
    takes the corrupt-row shape, so moving it does not update recents. No file the app produces
    reaches this state.
 4. **A Page Edit commit can add a second structural undo entry** when the continuous editor's buffer
    is dirty with a normalization. The honest fix is to fold the normalization into the same entry.
-5. **`⇧Esc` inside the Page Edit overlay is inert.** `Esc` and `⌘⏎` commit; `Esc` from the page
+4. **`⇧Esc` inside the Page Edit overlay is inert.** `Esc` and `⌘⏎` commit; `Esc` from the page
    closes the find. Recorded so nobody restores a second chord.
-6. **A read-only or locked note gets the Read-mode sentence** (D3, command surface). The refusal is
-   right, the sentence is wrong; fixing it needs a new reason and approved copy.
-7. **Fit page is enabled and inert outside Page** (D6, command surface). Keep or hide it in
+5. **Fit page is enabled and inert outside Page** (D6, command surface). Keep or hide it in
    Continuous is a UX call.
 
 ## Open decisions

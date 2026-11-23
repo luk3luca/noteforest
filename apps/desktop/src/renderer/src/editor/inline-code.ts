@@ -41,6 +41,13 @@ function delimiterDecorations(state: EditorState): DecorationSet | null {
   const $from = selection.$from;
   const range = codeMarkRangeIn($from.parent, $from.start(), $from.pos, code);
   if (range === null) return null;
+  if (
+    $from.pos === range.to &&
+    state.storedMarks !== null &&
+    !state.storedMarks.some((mark) => mark.type === code)
+  ) {
+    return null;
+  }
   return DecorationSet.create(state.doc, [
     Decoration.widget(range.from, delimiterWidget, {
       side: -1,
@@ -128,6 +135,30 @@ export const InlineCodeBacktick = Extension.create({
 
   addKeyboardShortcuts() {
     return {
+      // Exit an inline code span at its right boundary even at the end of a
+      // block where plain ArrowRight would otherwise stay inside the mark.
+      ArrowRight: () => {
+        if (!this.editor.isEditable) return false;
+        const { state } = this.editor;
+        const { selection } = state;
+        if (!selection.empty) return false;
+        const code = state.schema.marks['code'];
+        if (code === undefined) return false;
+        const { $from } = selection;
+        const range = codeMarkRangeIn($from.parent, $from.start(), $from.pos, code);
+        if (range === null || $from.pos !== range.to) return false;
+        if (
+          state.storedMarks !== null &&
+          !state.storedMarks.some((mark) => mark.type === code)
+        ) {
+          return false;
+        }
+        const marks = (state.storedMarks ?? $from.marks()).filter(
+          (mark) => mark.type !== code,
+        );
+        this.editor.view.dispatch(state.tr.setStoredMarks(marks));
+        return true;
+      },
       // Only consume Escape while a backtick just armed the stored mark; every
       // other Escape keeps the existing blur/exit behaviour.
       Escape: () => {

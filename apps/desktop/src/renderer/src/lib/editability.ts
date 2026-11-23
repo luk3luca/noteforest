@@ -32,6 +32,24 @@ export const READ_MODE_SUFFIX = ' — Read mode';
  * menu toast all read it from the command manifest.
  */
 export const READ_MODE_TOAST = COMMAND_REASONS.READ_MODE;
+/** Disabled control title when the note itself is read-only or locked. */
+export const READ_ONLY_TITLE = COMMAND_REASONS.READ_ONLY;
+/** Visible suffix on context-menu entries disabled by a read-only/locked note. */
+export const READ_ONLY_SUFFIX = ' — Read-only';
+/** Toast sentence when an action is blocked because the note is read-only/locked. */
+export const READ_ONLY_TOAST = COMMAND_REASONS.READ_ONLY;
+
+export function readOnlyReasonTitle(runtime: EditabilityRuntime | null): string {
+  return runtime !== null && !runtime.editable ? READ_ONLY_TITLE : READ_MODE_TITLE;
+}
+
+export function readOnlyReasonSuffix(runtime: EditabilityRuntime | null): string {
+  return runtime !== null && !runtime.editable ? READ_ONLY_SUFFIX : READ_MODE_SUFFIX;
+}
+
+export function readOnlyReasonToast(runtime: EditabilityRuntime | null): string {
+  return runtime !== null && !runtime.editable ? READ_ONLY_TOAST : READ_MODE_TOAST;
+}
 
 /**
  * True only for an active editable runtime in Continuous + Edit. A missing

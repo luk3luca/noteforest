@@ -2,7 +2,7 @@ import { Anchor, BookOpen, ChevronRight, Plus, TriangleAlert } from 'lucide-reac
 import { anchorIsWarning, anchorQuote, anchorState, blockTitle, buildChapterTrees, incomingBranch, incomingReferenceBranches, type BlockNode } from '../lib/tree';
 import { Button, Tree, TreeItem, TreeItemContent, type Selection } from 'react-aria-components';
 import { type DocumentRuntime } from '../state/runtime';
-import { READ_MODE_TITLE, editingEnabledFor } from '../lib/editability';
+import { editingEnabledFor, readOnlyReasonTitle } from '../lib/editability';
 import { createChapter, focusBlock, openBlockMenu, openChapterMenu, renameChapter } from '../actions';
 import { isMarkdownPath } from '../../../shared/markdown';
 import { sidebarDepthIndent } from '../lib/sidebar-rows';
@@ -396,8 +396,8 @@ export function TopicSection(): JSX.Element {
           type="button"
           className="nf-icon-button"
           disabled={!editingEnabled}
-          aria-label={editingEnabled ? 'Add chapter' : `Add chapter — ${READ_MODE_TITLE}`}
-          title={editingEnabled ? 'Add chapter' : READ_MODE_TITLE}
+          aria-label={editingEnabled ? 'Add chapter' : `Add chapter — ${readOnlyReasonTitle(runtime)}`}
+          title={editingEnabled ? 'Add chapter' : readOnlyReasonTitle(runtime)}
           onClick={() => {
             void createChapter();
           }}
@@ -486,8 +486,8 @@ export function TopicSection(): JSX.Element {
           type="button"
           className="nf-text-button"
           disabled={!editingEnabled}
-          aria-label={editingEnabled ? 'Add block' : `Add block — ${READ_MODE_TITLE}`}
-          title={editingEnabled ? 'Add block' : READ_MODE_TITLE}
+          aria-label={editingEnabled ? 'Add block' : `Add block — ${readOnlyReasonTitle(runtime)}`}
+          title={editingEnabled ? 'Add block' : readOnlyReasonTitle(runtime)}
           onClick={() => {
             const chapterId = runtime.document.chapters.at(-1)?.id;
             if (chapterId !== undefined) void runtime.addTopLevel(chapterId);

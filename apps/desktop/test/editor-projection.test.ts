@@ -1,7 +1,7 @@
 import { getSchema } from '@tiptap/core';
 import { closeHistory, history, undo, undoDepth } from '@tiptap/pm/history';
 import type { Node as ProseNode } from '@tiptap/pm/model';
-import { EditorState, type Transaction } from '@tiptap/pm/state';
+import { EditorState, TextSelection, type Transaction } from '@tiptap/pm/state';
 import type { ContentBlock, Document } from '@noteforest/core';
 import { describe, expect, it, vi } from 'vitest';
 import { createEditorExtensions } from '../src/renderer/src/editor/extensions';
@@ -558,5 +558,56 @@ describe('runtime projection delegation', () => {
     expect(runtime.collapsed.has('A')).toBe(false);
     expect(runtime.version).toBe(1);
     runtime.dispose();
+  });
+
+  it('resolves focus to the direct child (not grandparent) when a grandchild is deleted', () => {
+    const document = fixture();
+    const { target } = projection(document);
+    // In fixture(): A -> B -> C (assuming B is child of A; let's check or add C under B).
+    const withGrandchild: Document = {
+      ...document,
+      blocks: {
+        ...document.blocks,
+        D: {
+          id: 'D',
+          content: { type: 'doc', children: [{ type: 'paragraph', children: [{ type: 'text', text: 'D' }] }] },
+        },
+      },
+      branches: {
+        ...document.branches,
+        'b-d': {
+          id: 'b-d',
+          role: 'primary',
+          source: { kind: 'block', blockId: 'B' },
+          targetBlockId: 'D',
+        },
+      },
+    };
+    const { target: childTarget } = projection(withGrandchild);
+    const initialState = editorState(buildEditorDocument(withGrandchild, new Set()));
+    let dPos: number | null = null;
+    initialState.doc.descendants((node, pos) => {
+      if (dPos !== null) return false;
+      if (node.type.name === 'branchBlock' && node.attrs['blockId'] === 'D') {
+        dPos = pos;
+        return false;
+      }
+      return true;
+    });
+    if (dPos === null) throw new Error('missing D');
+    const editor = attachDouble(
+      childTarget,
+      initialState.apply(
+        initialState.tr.setSelection(TextSelection.near(initialState.doc.resolve(dPos + 2))),
+      ),
+    );
+    const context = childTarget.captureFocusContext();
+    expect(context.blockId).toBe('D');
+
+    // Simulate undoing D's creation: D is gone, A and B remain.
+    const { target: afterUndo } = projection(document);
+    expect(afterUndo.resolveFocusContext(context)).toBe('B');
+    void editor;
+    void target;
   });
 });
