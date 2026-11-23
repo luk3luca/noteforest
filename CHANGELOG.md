@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.0 — 23 November 2026
+
+Sixth release. macOS (Apple silicon), local unsigned build.
+
+- **Block context menu & fast delete:** grouped block context menu actions into `Insert`, `Organize`, and `Links & Anchors` submenus, and enabled immediate deletion without a confirmation modal for leaf blocks without external references.
+- **Formula palette:** added a collapsible `Symbols` palette in the in-place formula source editor with a `…` toggle for extended symbols (`Greek`, `Calculus`, `Logic`, `Sets & Wrap`) and local `⌘Z` / `⇧⌘Z` undo/redo support.
+- **Image crop & anchor re-pick:** added per-image `crop` editing/reset in Continuous and Page views, plus `Re-pick region…` for image anchors.
+- **Search & Replace + Library search:** added Find & Replace (`Replace` / `All`) for the active note and a `Library` scope tab in the Search sidebar for library-wide content search.
+- **Layout & bug fixes:** fitted Page inline formula cards to the formula width, hid `fit-page` outside Page layout, fixed Page Edit single structural undo entry, moved the Library refresh button beside the filter input, and fixed `mathBlock` wrapping, inline-code `ArrowRight`, and read-only copy.
+
+Known limitations remain in `docs/plan.md`.
+
 ## 0.1.4 — 21 November 2026
 
 Fifth release. macOS (Apple silicon), local unsigned build.

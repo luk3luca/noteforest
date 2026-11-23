@@ -1,5 +1,18 @@
 # Status
 
+**Release:** 0.2.0, 23 November 2026.
+
+- Tag `v0.2.0`; dmg `dist/NoteForest-0.2.0-arm64.dmg`.
+- Distribution: local unsigned build, ad-hoc signed by the `afterPack` hook. No Developer ID, no
+  notarization, no auto-update.
+- Repo: public on GitHub, MIT. Bundle id `com.github.luk3luca.noteforest`.
+- Shipped: grouped block context menu submenus (`Insert`, `Organize`, `Links & Anchors`), fast
+  leaf block delete, formula symbol/template palette with `…` expansion and local `⌘Z`/`⇧⌘Z`,
+  image crop & anchor `Re-pick region…`, Find & Replace + library-wide content search, Page inline
+  formula width fitting, and post-`0.1.4` bug fixes.
+
+## 0.1.4 — 21 November 2026
+
 **Release:** 0.1.4, 21 November 2026.
 
 - Tag `v0.1.4`; dmg `dist/NoteForest-0.1.4-arm64.dmg`.
