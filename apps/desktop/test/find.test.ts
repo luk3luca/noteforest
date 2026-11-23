@@ -24,6 +24,7 @@ import {
   literalRanges,
   literalRangesUtf16,
   normalizeFindQuery,
+  replaceInContent,
 } from '../src/renderer/src/lib/find';
 import { flattenBlocks } from '../src/renderer/src/lib/tree';
 
@@ -853,5 +854,26 @@ describe('Continuous find decoration', () => {
     state = state.apply(state.tr.insert(insertPosition, inserted));
     // The highlight survives the edit and re-scans the new text.
     expect(decorationSnapshot(state).length).toBe(before + 1);
+  });
+
+  it('replaces matches in text nodes while preserving marks and whole-word boundaries', () => {
+    const content: ContentNode = {
+      type: 'doc',
+      children: [
+        {
+          type: 'paragraph',
+          children: [
+            { type: 'text', text: 'eigen and eigenvalue', marks: [{ type: 'strong' }] },
+          ],
+        },
+      ],
+    };
+    const whole = replaceInContent(content, 'eigen', 'lambda', { wholeWord: true });
+    expect(whole.count).toBe(1);
+    expect(whole.content.children?.[0]?.children?.[0]).toEqual({
+      type: 'text',
+      text: 'lambda and eigenvalue',
+      marks: [{ type: 'strong' }],
+    });
   });
 });

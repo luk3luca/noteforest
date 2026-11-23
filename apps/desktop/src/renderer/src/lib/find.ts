@@ -42,7 +42,7 @@
  * `seen` set so a shared child is reported once.
  */
 
-import type { Anchor, AnchorIndex, Branch, ContentBlock, Document } from '@noteforest/core';
+import type { Anchor, AnchorIndex, Branch, ContentBlock, ContentNode, Document } from '@noteforest/core';
 import {
   buildBlockAnchorIndex,
   compareAnchorResolutions,
@@ -862,4 +862,80 @@ export function findReadingOrder(document: Document, anchorIndex?: AnchorIndex):
     for (const blockId of chapter.topLevelBlockIds) visit(blockId);
   }
   return order;
+}
+
+/**
+ * Replace literal query matches inside text nodes of one block content tree.
+ * Preserves marks and non-text nodes (images, formulas, tables keep structure).
+ */
+export function replaceInContent(
+  content: ContentNode,
+  query: string,
+  replacement: string,
+  options: { wholeWord?: boolean; limit?: number } = {},
+): { content: ContentNode; count: number } {
+  const normalized = normalizeFindQuery(query);
+  if (normalized.length === 0) return { content, count: 0 };
+  const wholeWord = options.wholeWord === true;
+  const limit = options.limit ?? Number.POSITIVE_INFINITY;
+  let count = 0;
+
+  const walk = (node: ContentNode): ContentNode => {
+    if (count >= limit) return node;
+    if (node.type === 'text' && typeof node.text === 'string') {
+      const ranges = findRanges(node.text, normalized, wholeWord);
+      if (ranges.length === 0) return node;
+      let next = '';
+      let cursor = 0;
+      const chars = Array.from(node.text);
+      for (const range of ranges) {
+        if (count >= limit) break;
+        next += chars.slice(cursor, range.start).join('');
+        next += replacement;
+        cursor = range.end;
+        count += 1;
+      }
+      next += chars.slice(cursor).join('');
+      return { ...node, text: next };
+    }
+    if (!Array.isArray(node.children) || node.children.length === 0) return node;
+    let changed = false;
+    const nextChildren = node.children.map((child) => {
+      const updated = walk(child);
+      if (updated !== child) changed = true;
+      return updated;
+    });
+    return changed ? { ...node, children: nextChildren } : node;
+  };
+
+  return { content: walk(content), count };
+}
+
+/** Compute block-content replacements across a document in reading order. */
+export function replaceInDocument(
+  document: Document,
+  query: string,
+  replacement: string,
+  options: { wholeWord?: boolean; targetBlockId?: string; limit?: number } = {},
+): Array<{ blockId: string; content: ContentNode; count: number }> {
+  const order =
+    options.targetBlockId !== undefined
+      ? [options.targetBlockId]
+      : findReadingOrder(document);
+  const changes: Array<{ blockId: string; content: ContentNode; count: number }> = [];
+  let remaining = options.limit ?? Number.POSITIVE_INFINITY;
+  for (const blockId of order) {
+    if (remaining <= 0) break;
+    const block = document.blocks[blockId];
+    if (block === undefined) continue;
+    const result = replaceInContent(block.content, query, replacement, {
+      ...(options.wholeWord === undefined ? {} : { wholeWord: options.wholeWord }),
+      limit: remaining,
+    });
+    if (result.count > 0) {
+      changes.push({ blockId, content: result.content, count: result.count });
+      remaining -= result.count;
+    }
+  }
+  return changes;
 }

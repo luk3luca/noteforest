@@ -984,6 +984,21 @@ export type TrashUnusedImageResult =
       details?: string;
     };
 
+export interface LibrarySearchHit {
+  packagePath: string;
+  documentTitle: string;
+  blockId: string | null;
+  blockTitle: string;
+  snippet: string;
+  matchStart: number;
+  matchEnd: number;
+}
+
+export interface LibrarySearchResult {
+  hits: LibrarySearchHit[];
+  truncated: boolean;
+}
+
 export interface NoteForestApi {
   bootstrap(): Promise<BootstrapResult>;
   /**
@@ -995,6 +1010,8 @@ export interface NoteForestApi {
   editTextCommand(command: TextEditCommand): Promise<void>;
   /** Scan the active library, or one explicit root during validation. */
   scanLibrary(root?: string): Promise<LibraryView>;
+  /** Search across all notes in the active library. */
+  searchLibrary(input: { query: string; wholeWord?: boolean }): Promise<LibrarySearchResult>;
   createDocument(input: { title?: string }): Promise<CreateDocumentResult>;
   /**
    * Create an in-memory draft bound to the active library. No package folder,

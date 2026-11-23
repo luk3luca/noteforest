@@ -118,6 +118,10 @@ async function waitForImageAnchorCount(blockId, count) {
  */
 async function assertImageAuthoringDisabled(blockId, reason, screenshotName) {
   const assertMenu = async () => {
+    const insertSubmenu = page.getByRole('menuitem', { name: 'Insert' });
+    if ((await insertSubmenu.count()) > 0) {
+      await insertSubmenu.hover();
+    }
     const region = page.getByRole('menuitem', { name: /Add image region…/ });
     const point = page.getByRole('menuitem', { name: /Add image point…/ });
     assert.equal(await region.getAttribute('aria-disabled'), 'true', 'region action disabled');
@@ -142,9 +146,10 @@ async function assertImageAuthoringDisabled(blockId, reason, screenshotName) {
     // A synthetic activation on a disabled entry must not start authoring and
     // must not close the menu (React Aria ignores the disabled item).
     await region.dispatchEvent('click');
-    assert.equal(await page.locator('.nf-menu').count(), 1, 'the disabled entry is inert');
-    await page.keyboard.press('Escape');
-    await page.locator('.nf-menu').waitFor({ state: 'detached' });
+    assert.ok((await page.locator('.nf-menu').count()) >= 1, 'the disabled entry is inert');
+    while ((await page.locator('.nf-menu').count()) > 0) {
+      await page.keyboard.press('Escape');
+    }
   };
 
   await ui.openBlockMenuFromGutter(blockId);

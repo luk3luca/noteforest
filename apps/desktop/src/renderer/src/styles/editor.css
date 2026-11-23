@@ -2838,6 +2838,76 @@ body.nf-dragging-block .nf-gutter-handle {
  * LaTeX snippets use the mono face. The current card carries `data-current`
  * (accent border + ring) and keeps `aria-selected`.
  */
+.nf-search-scope {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.nf-search-scope-tab {
+  flex: 1;
+  height: 22px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-3);
+  font-size: var(--sb-label);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.nf-search-scope-tab-active {
+  border-color: var(--border-2);
+  background: var(--surface-2);
+  color: var(--text-1);
+}
+
+.nf-search-replace-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 6px;
+}
+
+.nf-search-replace-input {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-control);
+  background: var(--surface-1);
+  color: var(--text-1);
+  font-size: var(--sb-result);
+  outline: none;
+}
+
+.nf-search-replace-input:focus {
+  border-color: var(--border-2);
+}
+
+.nf-search-replace-button {
+  height: 26px;
+  padding: 0 7px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-control);
+  background: var(--surface-1);
+  color: var(--text-2);
+  font-size: var(--sb-label);
+  cursor: pointer;
+}
+
+.nf-search-replace-button:hover:not(:disabled) {
+  border-color: var(--border-2);
+  background: var(--surface-2);
+  color: var(--text-1);
+}
+
+.nf-search-replace-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .nf-search-field {
   display: flex;
   align-items: center;

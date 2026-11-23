@@ -173,7 +173,8 @@ describe('NoteForest M3c3b4 image UX and asset lifecycle', () => {
     // The block menu prefixes every image action with the image it targets; it
     // never silently acts on image 1.
     await ui.openBlockMenuFromGutter(blockId);
-    const menuText = await page.locator('.nf-menu').innerText();
+    await page.getByRole('menuitem', { name: 'Insert' }).hover();
+    const menuText = await page.locator('.nf-menu').last().innerText();
     assert.match(menuText, /Image 1 \(forest\): Add image region…/);
     assert.match(menuText, /Image 2 \(chart\): Add image region…/);
     assert.match(menuText, /Image 2 \(chart\): Replace image…/);

@@ -380,7 +380,12 @@ describe('Settings Editor shortcut list', () => {
     assert.equal(await hintFor('Switch to Page', 'page-layout'), '⌘3');
     assert.equal(await hintFor('Reset zoom', 'zoom-reset'), '⌘0');
     assert.equal(await hintFor('Fit width', 'fit-width'), '⇧⌘0');
-    assert.equal(await hintFor('Fit page', 'fit-page'), null, 'Fit page has no key');
+    await input.fill('Fit page');
+    assert.equal(
+      await page.locator('[data-palette-item="cmd-fit-page"]').count(),
+      0,
+      'Fit page is hidden outside Page layout',
+    );
     // P2: one verb, one key. ⌘P replaced ⇧⌘E, which is no longer an alias.
     assert.equal(await hintFor('Export PDF', 'export-pdf'), '⌘P');
 

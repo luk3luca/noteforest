@@ -1228,11 +1228,11 @@ describe('NoteForest special text editing', () => {
     assert.equal(await source.inputValue(), `${latex}+z`);
     assert.equal(await page.locator('[data-testid="selection-toolbar"]').count(), 0);
 
-    // One stable action row with three commands; Branch from term is disabled
-    // until a non-empty LaTeX selection exists.
+    // One stable action row with four commands (Copy, Branch from term, Symbols, Done);
+    // Branch from term is disabled until a non-empty LaTeX selection exists.
     const actions = card(blockId).locator('[data-formula-actions="true"]');
     await actions.waitFor();
-    assert.equal(await actions.locator('button').count(), 3);
+    assert.equal(await actions.locator('button').count(), 4);
     const termAction = actions.locator('[data-testid="branch-from-term"]');
     assert.equal(await termAction.isDisabled(), true);
     await ui.selectRange(source, 0, latex.length);

@@ -16,8 +16,11 @@ async function launch(overrides = {}) {
 }
 
 async function closeMenu() {
-  await page.keyboard.press('Escape');
-  await page.getByRole('menu').waitFor({ state: 'hidden' });
+  await page.mouse.move(0, 0);
+  while ((await page.getByRole('menu').count()) > 0) {
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(50);
+  }
 }
 
 async function focusBlock(blockId) {
@@ -118,6 +121,7 @@ describe('NoteForest M3f1 split/merge menu', () => {
     // unavailable instead of silently doing nothing.
     await focusBlock(firstDemoId);
     await openBlockMenuFromGutter(sourceId);
+    await page.getByRole('menuitem', { name: 'Organize' }).hover();
     const disabledSplit = page.getByRole('menuitem', { name: /^Split at caret/ });
     assert.equal(
       await disabledSplit.getAttribute('aria-disabled'),
@@ -139,6 +143,7 @@ describe('NoteForest M3f1 split/merge menu', () => {
     await moveCaretRight(6);
     const split = page.getByRole('menuitem', { name: 'Split at caret', exact: true });
     await openBlockMenuFromGutter(sourceId);
+    await page.getByRole('menuitem', { name: 'Organize' }).hover();
     assert.equal(await split.getAttribute('aria-disabled'), null, 'split is enabled at the caret');
     await split.click();
     await h.waitCanonicalBlockCount(10);
@@ -175,6 +180,7 @@ describe('NoteForest M3f1 split/merge menu', () => {
 
     // Merge the new block back into its previous top-level sibling.
     await openBlockMenuFromGutter(newBlockId);
+    await page.getByRole('menuitem', { name: 'Organize' }).hover();
     const merge = page.getByRole('menuitem', { name: 'Merge with previous', exact: true });
     assert.equal(await merge.getAttribute('aria-disabled'), null, 'merge is legal');
     await merge.click();

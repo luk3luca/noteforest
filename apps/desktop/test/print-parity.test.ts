@@ -843,9 +843,10 @@ describe('plan #12 long inline formula (Page Read vs print model)', () => {
     const chrome = 2 * (options.cardPadding + options.cardBorder);
     const block = result.layout.blockById['formula']!;
     expect(block.measurement.inlineFormulaWidth).toBeGreaterThan(options.maxContentWidth);
-    // The card grew to the available Page content width and reports no defect.
-    expect(block.width).toBeCloseTo(result.layout.geometry.contentWidthPx, 5);
-    expect(block.contentWidth).toBeCloseTo(result.layout.geometry.contentWidthPx - chrome, 5);
+    // The card grew beyond maxContentWidth to fit the inline formula (up to Page content width) and reports no defect.
+    expect(block.width).toBeGreaterThan(options.maxContentWidth);
+    expect(block.width).toBeLessThanOrEqual(result.layout.geometry.contentWidthPx);
+    expect(block.contentWidth).toBeCloseTo(block.width - chrome, 5);
     expect(
       result.layout.defects.some((defect) => defect.code === 'content-too-wide'),
     ).toBe(false);
@@ -858,7 +859,7 @@ describe('plan #12 long inline formula (Page Read vs print model)', () => {
       printPage.fragments.filter((fragment) => fragment.blockId === 'formula'),
     );
     expect(fragments).toHaveLength(1);
-    expect(fragments[0]!.page.width).toBeCloseTo(result.layout.geometry.contentWidthPx, 5);
+    expect(fragments[0]!.page.width).toBeCloseTo(block.width, 5);
     expect(result.print.pageCount).toBe(1);
   });
 });

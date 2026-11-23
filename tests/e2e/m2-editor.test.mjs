@@ -271,7 +271,12 @@ async function openBlockActions(id) {
   await page.waitForSelector('.nf-menu');
 }
 
-/** Delete one block through the real context menu and confirmation dialog. */
+async function clickOrganizeMenuItem(name) {
+  await page.getByRole('menuitem', { name: 'Organize' }).hover();
+  await page.getByRole('menuitem', { name: name }).click();
+}
+
+/** Delete one block through the real context menu and confirmation dialog (if it has children). */
 async function deleteBlockThroughDialog(text, mode = 'promote') {
   const id = await blockIdWithText(text);
   assert.ok(id !== null, `no block contains ${text}`);
@@ -279,8 +284,10 @@ async function deleteBlockThroughDialog(text, mode = 'promote') {
   await page.getByRole('menuitem', { name: /Delete block/ }).click();
   if (mode === 'delete-subtree') {
     await page.getByRole('radio', { name: /Delete the whole subtree/ }).check();
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  } else if ((await page.locator('.nf-dialog').count()) > 0) {
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
   }
-  await page.getByRole('button', { name: 'Delete', exact: true }).click();
   return id;
 }
 
@@ -288,7 +295,7 @@ async function detachBlockThroughMenu(text) {
   const id = await blockIdWithText(text);
   assert.ok(id !== null, `no block contains ${text}`);
   await openBlockActions(id);
-  await page.getByRole('menuitem', { name: 'Detach from parent' }).click();
+  await clickOrganizeMenuItem('Detach from parent');
   return id;
 }
 
@@ -297,7 +304,7 @@ async function outdentBlockThroughMenu(text) {
   const id = await blockIdWithText(text);
   assert.ok(id !== null, `no block contains ${text}`);
   await openBlockActions(id);
-  await page.getByRole('menuitem', { name: 'Outdent' }).click();
+  await clickOrganizeMenuItem('Outdent');
   return id;
 }
 
@@ -306,7 +313,7 @@ async function moveBlockThroughDialog(text, parentTitle) {
   const id = await blockIdWithText(text);
   assert.ok(id !== null, `no block contains ${text}`);
   await blockCard(id).click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Move to…' }).click();
+  await clickOrganizeMenuItem('Move to…');
   await page.waitForSelector('.nf-dialog');
   await page.getByRole('option', { name: parentTitle }).click();
   await page.getByRole('button', { name: 'Move', exact: true }).click();
@@ -571,7 +578,7 @@ describe('NoteForest M2 editor shell', () => {
       .locator('[data-block-card]', { hasText: 'Sibling block' })
       .first();
     await siblingCard.click({ button: 'right' });
-    await page.getByRole('menuitem', { name: /Move to/ }).click();
+    await clickOrganizeMenuItem(/Move to/);
     await page.getByRole('option', { name: /Top level/ }).click();
     await page.getByRole('button', { name: 'Move', exact: true }).click();
     await h.waitEdges(1);
@@ -592,7 +599,7 @@ describe('NoteForest M2 editor shell', () => {
       .locator('[data-block-card]', { hasText: 'Child block' })
       .first();
     await childCard.click({ button: 'right' });
-    await page.getByRole('menuitem', { name: /Detach from parent/ }).click();
+    await clickOrganizeMenuItem(/Detach from parent/);
     await h.waitEdges(0);
     await h.waitSaved();
     assert.equal(await edges.count(), 0, 'detaching promotes the target and removes the arrow');
@@ -989,7 +996,7 @@ describe('NoteForest M2 editor shell', () => {
       undefined,
       { timeout: 10000 },
     );
-    assert.equal(await page.getByRole('menuitem', { name: /Move up/ }).count(), 1);
+    assert.equal(await page.getByRole('menuitem', { name: 'Organize' }).count(), 1);
     await page.keyboard.press('Escape');
     await page.waitForSelector('.nf-menu', { state: 'detached' });
     await page.waitForFunction(
@@ -1107,7 +1114,6 @@ describe('NoteForest M2 editor shell', () => {
       );
       await children.last().click({ button: 'right' });
       await page.getByRole('menuitem', { name: /Delete block/ }).click();
-      await page.getByRole('button', { name: 'Delete', exact: true }).click();
       await h.waitCanonicalBlockCount(remaining);
       await h.waitBlockCount(remaining);
       await h.waitEdges(remaining - 1);
@@ -1144,7 +1150,6 @@ describe('NoteForest M2 editor shell', () => {
       .last()
       .click({ button: 'right' });
     await page.getByRole('menuitem', { name: /Delete block/ }).click();
-    await page.getByRole('button', { name: 'Delete', exact: true }).click();
     await h.waitCanonicalBlockCount(1);
     await h.waitEdges(0);
     const final = await h.parity();
