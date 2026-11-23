@@ -19,7 +19,12 @@ export interface EditorBindings {
   focusRelative: (blockId: string, direction: -1 | 1) => void;
   reorder: (blockId: string, direction: -1 | 1) => void;
   canReorder: (sourceId: string, targetId: string) => boolean;
-  dropOnBlock: (sourceId: string, targetId: string, after: boolean) => void;
+  canReparent: (sourceId: string, targetId: string) => boolean;
+  dropOnBlock: (
+    sourceId: string,
+    targetId: string,
+    mode: 'before' | 'after' | 'child',
+  ) => void;
   setDragSource: (blockId: string | null) => void;
   dragSource: () => string | null;
   requestDelete: (blockId: string) => void;

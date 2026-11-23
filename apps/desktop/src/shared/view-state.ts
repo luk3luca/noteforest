@@ -42,6 +42,8 @@ export interface DocumentViewState {
   pageZoom: number;
   /** Page fit mode; `none` uses `pageZoom`. */
   pageFit: PageFit;
+  /** Block IDs whose Continuous card max-width is relaxed to fit wide content. */
+  wideBlockIds?: readonly string[];
 }
 
 export const DEFAULT_DOCUMENT_VIEW: Readonly<DocumentViewState> = Object.freeze({
@@ -108,6 +110,7 @@ export interface DocumentViewStateInput {
   currentPage?: unknown;
   pageZoom?: unknown;
   pageFit?: unknown;
+  wideBlockIds?: unknown;
 }
 
 /** Merge a partial/legacy view state onto safe defaults and clamp every value. */
@@ -119,6 +122,15 @@ export function normalizeDocumentViewState(
     typeof input?.focusBlockId === 'string' && input.focusBlockId.length > 0
       ? input.focusBlockId
       : null;
+  const rawWide = Array.isArray(input?.wideBlockIds)
+    ? [
+        ...new Set(
+          input.wideBlockIds.filter(
+            (item): item is string => typeof item === 'string' && item.length > 0,
+          ),
+        ),
+      ]
+    : [];
   return {
     zoom: clampContinuousZoom(input?.zoom),
     focusBlockId,
@@ -127,5 +139,6 @@ export function normalizeDocumentViewState(
     currentPage: clampPageNumber(input?.currentPage),
     pageZoom: clampPageZoom(input?.pageZoom),
     pageFit: normalizePageFit(input?.pageFit),
+    ...(rawWide.length > 0 ? { wideBlockIds: rawWide } : {}),
   };
 }

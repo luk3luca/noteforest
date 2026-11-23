@@ -1,4 +1,4 @@
-import { ChevronRight, GripVertical, Plus, TriangleAlert } from 'lucide-react';
+import { ChevronRight, GripVertical, Maximize2, Minimize2, Plus, TriangleAlert } from 'lucide-react';
 import {
   codePointSlice,
   formulaLatex,
@@ -28,6 +28,7 @@ import {
 } from '../editor-ui';
 import { openDocumentHealth } from '../../actions';
 import { useSettingsStore } from '../../state/settings';
+import { useShell } from '../../state/shell';
 import { calloutLaneWidth, placeCallout, GEOMETRY } from '../../lib/geometry';
 import {
   anchorVisualTargets,
@@ -1150,6 +1151,26 @@ export function BlockBodyView({ node, editor }: NodeViewProps): JSX.Element {
       bindings.setDragSource(null);
       dragCleanupRef.current = null;
     };
+    const resolveDropMode = (
+      target: string | undefined,
+      rect: DOMRect | undefined,
+      clientX: number,
+      clientY: number,
+    ): 'before' | 'after' | 'child' | null => {
+      if (target === undefined || rect === undefined || target === source) return null;
+      const reparentable = bindings.canReparent(source, target);
+      const reorderable = bindings.canReorder(source, target);
+      if (
+        reparentable &&
+        (!reorderable || clientX >= rect.right - Math.min(48, rect.width * 0.3))
+      ) {
+        return 'child';
+      }
+      if (reorderable) {
+        return clientY >= rect.top + rect.height / 2 ? 'after' : 'before';
+      }
+      return null;
+    };
     const onPointerMove = (moveEvent: globalThis.PointerEvent): void => {
       if (finished) return;
       clearHint();
@@ -1157,9 +1178,10 @@ export function BlockBodyView({ node, editor }: NodeViewProps): JSX.Element {
       const card = element instanceof HTMLElement ? element.closest<HTMLElement>('[data-block-card]') : null;
       if (card === null) return;
       const target = card.dataset['blockCard'];
-      if (target === undefined || target === source || !bindings.canReorder(source, target)) return;
       const rect = card.getBoundingClientRect();
-      card.setAttribute('data-drop', moveEvent.clientY >= rect.top + rect.height / 2 ? 'after' : 'before');
+      const mode = resolveDropMode(target, rect, moveEvent.clientX, moveEvent.clientY);
+      if (mode === null) return;
+      card.setAttribute('data-drop', mode);
     };
     const onPointerUp = (upEvent: globalThis.PointerEvent): void => {
       if (finished) return;
@@ -1170,9 +1192,9 @@ export function BlockBodyView({ node, editor }: NodeViewProps): JSX.Element {
       // Tear down before the drop so a reorder that rebuilds the editor cannot
       // race a second pointer event against stale listeners.
       teardown();
-      if (card === null || target === undefined || rect === undefined) return;
-      if (target === source || !bindings.canReorder(source, target)) return;
-      bindings.dropOnBlock(source, target, upEvent.clientY >= rect.top + rect.height / 2);
+      const mode = resolveDropMode(target, rect, upEvent.clientX, upEvent.clientY);
+      if (card === null || target === undefined || mode === null) return;
+      bindings.dropOnBlock(source, target, mode);
     };
     const onPointerCancel = (): void => teardown();
     // A window blur cancels the pointer sequence without a pointerup.
@@ -1289,6 +1311,40 @@ export function BlockBodyView({ node, editor }: NodeViewProps): JSX.Element {
     bindings.runtime.selectBlock(chip.blockId);
   };
 
+  const packagePath = bindings?.runtime.packagePath ?? '';
+  const wideFit = useShell((state) =>
+    packagePath.length > 0 && (state.viewByDoc[packagePath]?.wideBlockIds ?? []).includes(blockId),
+  );
+  const [hasOverflow, setHasOverflow] = useState(false);
+
+  useLayoutEffect(() => {
+    const card = findCard();
+    if (card === null) return undefined;
+    const measure = (): void => {
+      if (wideFit) {
+        setHasOverflow(true);
+        return;
+      }
+      const prose = card.querySelector<HTMLElement>('.nf-block-prose');
+      let overflowing = prose !== null && prose.scrollWidth > prose.clientWidth + 2;
+      if (!overflowing && prose !== null) {
+        for (const el of prose.querySelectorAll<HTMLElement>(
+          '.nf-table-scroll, pre, .nf-formula-node',
+        )) {
+          if (el.scrollWidth > el.clientWidth + 2) {
+            overflowing = true;
+            break;
+          }
+        }
+      }
+      setHasOverflow(overflowing);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(card);
+    return () => observer.disconnect();
+  }, [blockId, wideFit, bindings?.runtime.version]);
+
   return (
     <NodeViewWrapper
       className="nf-block-body"
@@ -1299,6 +1355,7 @@ export function BlockBodyView({ node, editor }: NodeViewProps): JSX.Element {
       data-collapsed={collapsed}
       data-callout={callout ? 'true' : 'false'}
       data-below-row={belowRow ? 'true' : undefined}
+      data-wide-fit={wideFit ? 'true' : undefined}
       data-anchor-branch-selected={branchSelected ? 'true' : undefined}
       data-anchor-markers={showMarkers ? 'true' : undefined}
       data-has-references={referenceChipCount > 0 ? 'true' : undefined}
@@ -1588,6 +1645,30 @@ export function BlockBodyView({ node, editor }: NodeViewProps): JSX.Element {
           <span className="nf-port-dot" aria-hidden="true">
             {childCount}
           </span>
+        </button>
+      ) : null}
+      {hasOverflow || wideFit ? (
+        <button
+          type="button"
+          className="nf-wide-fit-toggle"
+          contentEditable={false}
+          aria-pressed={wideFit}
+          aria-label={wideFit ? 'Reset block width' : 'Fit wide content'}
+          title={wideFit ? 'Reset block width' : 'Fit wide content'}
+          data-wide-fit-toggle={blockId}
+          data-wide-fit={wideFit}
+          onClick={(event) => {
+            event.stopPropagation();
+            if (packagePath.length > 0) {
+              useShell.getState().toggleWideBlock(packagePath, blockId);
+            }
+          }}
+        >
+          {wideFit ? (
+            <Minimize2 size={11} strokeWidth={1.5} aria-hidden="true" />
+          ) : (
+            <Maximize2 size={11} strokeWidth={1.5} aria-hidden="true" />
+          )}
         </button>
       ) : null}
     </NodeViewWrapper>
