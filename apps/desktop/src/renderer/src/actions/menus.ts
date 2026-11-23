@@ -16,7 +16,7 @@ import {
   readOnlyReasonTitle,
 } from '../lib/editability';
 import { anchorIsWarning, anchorQuote, anchorState, blockCount, blockTitle, countWords, directChildIds, incomingBranch, incomingReferenceBranches, outgoingReferenceBranches } from '../lib/tree';
-import { beginImageAnchorAuthoring } from '../lib/image-authoring';
+import { beginImageAnchorAuthoring, beginImageCropAuthoring } from '../lib/image-authoring';
 import { requestBlockDelete } from './tabs';
 import { captureTextTarget, classifyEditorContextTarget, ensureCellSelection, tableMenuEntries, textMenuEntries } from '../lib/editor-context-menu';
 import { commitPageEdit } from '../page/page-edit-state';
@@ -199,6 +199,16 @@ function imageActionEntries(
         ? {
             onSelect: () =>
               beginImageAnchorAuthoring(runtime, blockId, image.path, 'point'),
+          }
+        : {}),
+    },
+    {
+      id: `${idBase}-crop`,
+      label: `${prefix}Crop image…`,
+      disabled: !authoringGate.allowed,
+      ...(authoringGate.allowed
+        ? {
+            onSelect: () => beginImageCropAuthoring(runtime, blockId, image.path),
           }
         : {}),
     },
@@ -503,6 +513,24 @@ export function openBlockMenu(
       label: `Link “${group.quote}” as reference…`,
       onSelect: () => shell().openDialog({ kind: 'link-reference', blockId, anchorId }),
     });
+    const anchor = runtime.document.anchors[anchorId];
+    const binding =
+      anchor?.kind === 'image' && typeof anchor.binding === 'object' && anchor.binding !== null
+        ? (anchor.binding as { kind?: unknown; nodePath?: unknown })
+        : null;
+    if (
+      binding?.kind === 'image' &&
+      Array.isArray(binding.nodePath) &&
+      binding.nodePath.every((n): n is number => typeof n === 'number')
+    ) {
+      const imagePath = binding.nodePath;
+      anchorEntries.push({
+        id: `anchor-repick-${anchorId}`,
+        label: `Re-pick region for “${group.quote}”…`,
+        onSelect: () =>
+          beginImageAnchorAuthoring(runtime, blockId, imagePath, 'region', anchorId),
+      });
+    }
   }
 
   const referenceEntries: MenuEntry[] = [];

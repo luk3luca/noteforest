@@ -600,7 +600,7 @@ describe('Editor surfaces: contextual menu, Page formula, mode parity, indent', 
       'the panel is clamped to the viewport',
     );
     assert.ok(metrics.panel.width >= 400, `the panel expands (${metrics.panel.width} px)`);
-    assert.equal(metrics.buttons.length, 3, 'the action row has all three controls');
+    assert.equal(metrics.buttons.length, 4, 'the action row has all four controls');
     const rowY = new Set(metrics.buttons.map((button) => Math.round(button.y)));
     assert.equal(rowY.size, 1, 'the action row stays on one line');
     for (const button of metrics.buttons) {
@@ -1229,5 +1229,18 @@ describe('Editor surfaces: contextual menu, Page formula, mode parity, indent', 
     assert.equal(await page.locator('[data-dialog="delete-block"]').count(), 0);
     await page.keyboard.press('Meta+z');
     await page.waitForSelector('[data-block-card="drag-child-sub"]');
+
+    // Math symbol/template palette opens from Symbols and inserts a template at caret.
+    await card('wide-formula-block').locator('[data-type="block-math"]').first().dblclick();
+    const formulaSource = card('wide-formula-block').locator('[data-formula-source]');
+    await formulaSource.waitFor();
+    await card('wide-formula-block').locator('[data-testid="toggle-palette"]').click();
+    await card('wide-formula-block').locator('[data-formula-palette="true"]').waitFor({ state: 'visible' });
+    await page.screenshot({ path: resolve(screenshotDir, 'math-symbol-palette.png') });
+    await card('wide-formula-block').locator('[data-formula-palette="true"] button').first().click();
+    const updatedSource = await formulaSource.inputValue();
+    assert.ok(updatedSource.includes('\\frac{}{}'), 'template inserted into formula source');
+    await page.keyboard.press('Escape');
+    await formulaSource.waitFor({ state: 'detached' });
   });
 });

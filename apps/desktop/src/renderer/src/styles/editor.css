@@ -3393,6 +3393,57 @@ html[data-theme="light"][data-code-theme="monokai"] .nf-code-copy:hover {
   user-select: none;
 }
 
+.nf-formula-node .nf-formula-source-editor {
+  position: relative;
+}
+
+.nf-formula-palette {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  flex-basis: 100%;
+  padding-top: 4px;
+  border-top: 1px solid var(--border-1);
+}
+
+.nf-formula-palette[hidden] {
+  display: none;
+}
+
+.nf-formula-palette-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-control);
+  background: var(--surface-1);
+  color: var(--text-1);
+  font-family: var(--ui-font);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.nf-formula-palette-chip:hover {
+  border-color: var(--border-2);
+  background: var(--surface-3);
+}
+
+.nf-image-crop-box {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  border-radius: var(--radius-control);
+}
+
+.nf-image-crop-box .nf-image-el {
+  position: absolute;
+  max-width: none;
+  display: block;
+}
+
 .nf-formula-node .nf-formula-source {
   flex: 1 1 22ch;
   width: auto;
