@@ -23,14 +23,16 @@
  * reopens everything, and nothing is persisted.
  */
 
-import { ChevronRight, Search, X } from 'lucide-react';
+import { ChevronRight, Replace, Search, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { Chapter, Document } from '@noteforest/core';
-import { useRuntime } from '../state/registry';
+import type { LibrarySearchHit } from '../../../shared/api';
+import { getRuntime, useRuntime } from '../state/registry';
 import { currentFindResult, useShell } from '../state/shell';
 import type { DocumentRuntime } from '../state/runtime';
-import { findNext, findPrevious, navigateToFindResult } from '../actions';
-import { normalizeFindQuery, type FindResult } from '../lib/find';
+import { findNext, findPrevious, navigateToFindResult, openPath } from '../actions';
+import { editingEnabledFor } from '../lib/editability';
+import { normalizeFindQuery, replaceInDocument, type FindResult } from '../lib/find';
 import { snippetParts } from '../lib/find-snippet';
 import { isMarkdownPath } from '../../../shared/markdown';
 
@@ -165,12 +167,65 @@ export function SearchSection(): JSX.Element {
   const results = useShell((state) => state.findResults);
   const truncated = useShell((state) => state.findTruncated);
   const currentIndex = useShell((state) => state.findIndex);
-  const current = useShell((state) => currentFindResult(state)?.id ?? null);
+  const currentResult = useShell((state) => currentFindResult(state));
+  const current = currentResult?.id ?? null;
   const closeSearchSection = useShell((state) => state.closeSearchSection);
 
   // Chapter collapse is per-session and component-local (design §6): the
   // section unmounts when the tab changes, so nothing is stored or persisted.
   const [closedChapters, setClosedChapters] = useState<ReadonlySet<string>>(() => new Set());
+  const [scope, setScope] = useState<'note' | 'library'>('note');
+  const [replaceOpen, setReplaceOpen] = useState(false);
+  const [replaceText, setReplaceText] = useState('');
+  const [libraryHits, setLibraryHits] = useState<LibrarySearchHit[]>([]);
+  const [libraryTruncated, setLibraryTruncated] = useState(false);
+  const [librarySearching, setLibrarySearching] = useState(false);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const view = useShell((state) => (runtime === null ? undefined : state.viewByDoc[runtime.packagePath]));
+  const editingEnabled = editingEnabledFor(runtime, view);
+
+  useEffect(() => {
+    if (scope !== 'library') return undefined;
+    const trimmed = normalizeFindQuery(query);
+    if (trimmed.length === 0) {
+      setLibraryHits([]);
+      setLibraryTruncated(false);
+      setLibrarySearching(false);
+      return undefined;
+    }
+    let cancelled = false;
+    setLibrarySearching(true);
+    const timer = window.setTimeout(() => {
+      void window.noteforest
+        .searchLibrary({ query: trimmed, wholeWord })
+        .then((res) => {
+          if (cancelled) return;
+          setLibraryHits(res.hits);
+          setLibraryTruncated(res.truncated);
+          setLibrarySearching(false);
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setLibraryHits([]);
+          setLibraryTruncated(false);
+          setLibrarySearching(false);
+        });
+    }, 150);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [scope, query, wholeWord]);
+
+  const libraryGroups = useMemo(() => {
+    const byDoc = new Map<string, { title: string; path: string; hits: LibrarySearchHit[] }>();
+    for (const hit of libraryHits) {
+      const existing = byDoc.get(hit.packagePath);
+      if (existing !== undefined) existing.hits.push(hit);
+      else byDoc.set(hit.packagePath, { title: hit.documentTitle, path: hit.packagePath, hits: [hit] });
+    }
+    return [...byDoc.values()];
+  }, [libraryHits]);
 
   const markdown = activePath !== null && isMarkdownPath(activePath);
   const searchable = runtime !== null;
@@ -256,9 +311,15 @@ export function SearchSection(): JSX.Element {
 
   // Zero already says `No results`; the empty-state line below would repeat it.
   const countLabel =
-    results.length === 0
-      ? 'No results'
-      : `${currentIndex + 1} of ${results.length}${truncated ? '+' : ''}`;
+    scope === 'library'
+      ? librarySearching
+        ? 'Searching…'
+        : libraryHits.length === 0
+          ? 'No results'
+          : `${libraryHits.length}${libraryTruncated ? '+' : ''} hits`
+      : results.length === 0
+        ? 'No results'
+        : `${currentIndex + 1} of ${results.length}${truncated ? '+' : ''}`;
 
   // A closed chapter unmounts its rows, so the pointer must not name a row that
   // is not in the DOM: the input keeps the query, the toggle reopens the group
@@ -292,6 +353,19 @@ export function SearchSection(): JSX.Element {
         >
           ab
         </button>
+        {scope === 'note' && editingEnabled ? (
+          <button
+            type="button"
+            className="nf-icon-button"
+            aria-label="Toggle replace"
+            aria-pressed={replaceOpen}
+            title="Replace in note"
+            data-search-replace-toggle="true"
+            onClick={() => setReplaceOpen((open) => !open)}
+          >
+            <Replace size={13} strokeWidth={1.6} aria-hidden="true" />
+          </button>
+        ) : null}
         <button
           type="button"
           className="nf-icon-button"
@@ -303,27 +377,134 @@ export function SearchSection(): JSX.Element {
           <X size={13} strokeWidth={1.6} aria-hidden="true" />
         </button>
       </div>
+      <div className="nf-search-scope" role="tablist" aria-label="Search scope">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={scope === 'note'}
+          className={scope === 'note' ? 'nf-search-scope-tab nf-search-scope-tab-active' : 'nf-search-scope-tab'}
+          data-search-scope="note"
+          onClick={() => setScope('note')}
+        >
+          This note
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={scope === 'library'}
+          className={scope === 'library' ? 'nf-search-scope-tab nf-search-scope-tab-active' : 'nf-search-scope-tab'}
+          data-search-scope="library"
+          onClick={() => setScope('library')}
+        >
+          Library
+        </button>
+      </div>
       <div className="nf-search-field">
         <Search size={13} strokeWidth={1.5} aria-hidden="true" />
         <input
+          ref={inputRef}
           data-search-input="true"
           type="text"
           value={query}
-          placeholder="Search this note"
-          aria-label="Search this note"
+          placeholder={scope === 'library' ? 'Search all notes' : 'Search this note'}
+          aria-label={scope === 'library' ? 'Search all notes' : 'Search this note'}
           role="combobox"
           aria-autocomplete="list"
-          aria-expanded={searchable}
+          aria-expanded={scope === 'library' || searchable}
           aria-controls="nf-search-results"
-          aria-activedescendant={activeDescendant}
+          aria-activedescendant={scope === 'note' ? activeDescendant : undefined}
           autoComplete="off"
           spellCheck={false}
-          disabled={!searchable}
+          disabled={scope === 'note' && !searchable}
           onChange={(event) => setFindQuery(event.target.value)}
           onKeyDown={onKeyDown}
         />
       </div>
-      {!searchable ? (
+      {scope === 'note' && replaceOpen && editingEnabled && searchable ? (
+        <div className="nf-search-replace-row" data-search-replace-row="true">
+          <input
+            type="text"
+            className="nf-search-replace-input"
+            data-search-replace-input="true"
+            value={replaceText}
+            placeholder="Replace with"
+            aria-label="Replace with"
+            onChange={(event) => setReplaceText(event.target.value)}
+          />
+          <button
+            type="button"
+            className="nf-search-replace-button"
+            data-search-replace-one="true"
+            disabled={runtime === null || normalized.length === 0 || results.length === 0}
+            onClick={() => {
+              if (runtime === null) return;
+              const target = currentResult?.blockId ?? results.find((r) => r.blockId !== null)?.blockId ?? undefined;
+              const changes = replaceInDocument(runtime.document, query, replaceText, {
+                wholeWord,
+                ...(target === undefined ? {} : { targetBlockId: target }),
+                limit: 1,
+              });
+              void runtime.replaceInBlocks(changes);
+            }}
+          >
+            Replace
+          </button>
+          <button
+            type="button"
+            className="nf-search-replace-button"
+            data-search-replace-all="true"
+            disabled={runtime === null || normalized.length === 0 || results.length === 0}
+            onClick={() => {
+              if (runtime === null) return;
+              const changes = replaceInDocument(runtime.document, query, replaceText, {
+                wholeWord,
+              });
+              void runtime.replaceInBlocks(changes);
+            }}
+          >
+            All
+          </button>
+        </div>
+      ) : null}
+      {scope === 'library' ? (
+        <div className="nf-search-results" id="nf-search-results" role="tree" aria-label="Library search results" data-search-library-results="true">
+          {normalizeFindQuery(query).length === 0 ? (
+            <p className="nf-empty-line">Type to search all notes in the library.</p>
+          ) : libraryGroups.length === 0 && !librarySearching ? (
+            <p className="nf-empty-line">No matching notes.</p>
+          ) : (
+            libraryGroups.map((group) => (
+              <div key={group.path} className="nf-sidebar-group nf-search-group" role="treeitem" aria-expanded="true">
+                <div className="nf-search-group-row">
+                  <span className="nf-search-group-label">{group.title}</span>
+                  <span className="nf-search-chapter-count">{group.hits.length}</span>
+                </div>
+                <div className="nf-search-block">
+                  {group.hits.map((hit, idx) => (
+                    <button
+                      key={`${hit.packagePath}:${hit.blockId ?? 'doc'}:${idx}`}
+                      type="button"
+                      className="nf-result-row nf-search-row"
+                      data-library-search-hit={hit.packagePath}
+                      onClick={() => {
+                        void openPath(hit.packagePath).then(() => {
+                          if (hit.blockId !== null) getRuntime(hit.packagePath)?.focusBlock(hit.blockId);
+                        });
+                      }}
+                    >
+                      <span className="nf-search-snippet">
+                        {hit.snippet.slice(0, hit.matchStart)}
+                        <b className="nf-search-match">{hit.snippet.slice(hit.matchStart, hit.matchEnd)}</b>
+                        {hit.snippet.slice(hit.matchEnd)}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      ) : !searchable ? (
         <p className="nf-empty-line" data-search-no-document="true">
           {markdown ? 'Search is available in notes.' : 'Open a note to search.'}
         </p>

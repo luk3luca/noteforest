@@ -346,6 +346,7 @@ describe('Dialog frame and A+B copy', () => {
     // Link as reference is a list/record body at 560; the trailing model note
     // is deleted.
     await ui.openBlockMenuFromGutter(firstBlock);
+    await page.getByRole('menuitem', { name: 'Organize' }).hover();
     await page.getByRole('menuitem', { name: /^Link as reference/ }).click();
     await assertFrame({
       width: 560,

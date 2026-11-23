@@ -426,6 +426,7 @@ describe('NoteForest M3b2b anchored outline', () => {
     // Every pointer action has a menu equivalent: the block menu selects and
     // cycles anchored branches without a new global keybinding.
     await parentCard.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Links & Anchors' }).hover();
     await page
       .getByRole('menuitem', { name: 'Select anchor “symmetric”' })
       .waitFor({ state: 'visible', timeout: 10000 });

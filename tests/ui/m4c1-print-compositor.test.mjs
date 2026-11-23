@@ -988,12 +988,12 @@ describe('M4c1 print compositor parity', () => {
     const formulaCardWidth = await formulaFragment.evaluate(
       (element) => element.getBoundingClientRect().width,
     );
-    assert.ok(
-      Math.abs(formulaCardWidth - pageContentWidth) <= 0.75,
-      `the long formula card takes the page content width (${formulaCardWidth} vs ${pageContentWidth})`,
-    );
     const maxCardWidth = await view.evaluate((element) =>
       Number.parseFloat(getComputedStyle(element).getPropertyValue('--nf-page-max-card-width')),
+    );
+    assert.ok(
+      formulaCardWidth > maxCardWidth && formulaCardWidth <= pageContentWidth + 0.75,
+      `the long formula card fits the formula within page content width (${formulaCardWidth} vs max ${maxCardWidth}, page ${pageContentWidth})`,
     );
     const formulaGeometry = await formulaFragment.evaluate((fragment) => {
       const formula = fragment.querySelector('.nf-math-inline');

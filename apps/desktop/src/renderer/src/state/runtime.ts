@@ -976,6 +976,27 @@ export class DocumentRuntime {
     );
   }
 
+  /** Apply find-and-replace content updates across one or more blocks. */
+  async replaceInBlocks(
+    changes: ReadonlyArray<{ blockId: string; content: ContentNode }>,
+  ): Promise<ApplyOutcome> {
+    if (!this.editable) {
+      return { ok: false, message: 'This note is open read-only.' };
+    }
+    if (changes.length === 0) return { ok: true };
+    return this.session.queue.run(async () => {
+      let lastOutcome: ApplyOutcome = { ok: true };
+      for (const change of changes) {
+        lastOutcome = await this.applyStructuralLocked(
+          { type: 'block.editContent', blockId: change.blockId, content: change.content },
+          { focusBlockId: change.blockId },
+        );
+        if (!lastOutcome.ok) return lastOutcome;
+      }
+      return lastOutcome;
+    });
+  }
+
   /** Edit one image's alt text through the block content command. */
   async setImageAlt(
     blockId: string,

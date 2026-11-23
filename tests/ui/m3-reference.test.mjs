@@ -644,6 +644,7 @@ describe('NoteForest M3d1 reference edges', () => {
 
     // Make home: promote the reference, demote the old primary, keep both IDs.
     await openBlockMenu(sourceId);
+    await page.getByRole('menuitem', { name: 'Links & Anchors' }).hover();
     assert.notEqual(
       await page.getByRole('menuitem', { name: /^Make home/ }).getAttribute('aria-disabled'),
       'true',
@@ -808,17 +809,21 @@ describe('NoteForest M3d1 reference edges', () => {
 
     // OD-7: make home on a root is disabled with an explanation.
     await openBlockMenu(homeParentId);
+    await page.getByRole('menuitem', { name: 'Links & Anchors' }).hover();
     const disabledHome = page.getByRole('menuitem', { name: /^Make home/ });
     assert.equal(await disabledHome.getAttribute('aria-disabled'), 'true');
     assert.match((await disabledHome.textContent()) ?? '', /root/);
-    await page.keyboard.press('Escape');
-    await page.locator('.nf-menu').waitFor({ state: 'detached' });
+    while ((await page.locator('.nf-menu').count()) > 0) {
+      await page.keyboard.press('Escape');
+    }
 
     // A reference-only block does not offer Demote to reference.
     await openBlockMenu(targetId);
+    await page.getByRole('menuitem', { name: 'Organize' }).hover();
     assert.equal(await page.getByRole('menuitem', { name: /^Demote to reference/ }).count(), 0);
-    await page.keyboard.press('Escape');
-    await page.locator('.nf-menu').waitFor({ state: 'detached' });
+    while ((await page.locator('.nf-menu').count()) > 0) {
+      await page.keyboard.press('Escape');
+    }
 
     await page.keyboard.press('Meta+z');
     await waitForBranchRole(moveBranchId, 'primary', targetId);

@@ -6,8 +6,16 @@
  * inline `registerIpc()` implementation.
  */
 
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { app, dialog, shell } from 'electron';
-import type { BootstrapResult, CreateLibraryInput, RevealResult } from '../../shared/api.js';
+import type {
+  BootstrapResult,
+  CreateLibraryInput,
+  LibrarySearchHit,
+  LibrarySearchResult,
+  RevealResult,
+} from '../../shared/api.js';
 import {
   activeLibraryPath,
   bootstrap,
@@ -91,6 +99,89 @@ export function registerLibraryIpc(getMainWindow: MainWindowProvider): void {
     }
     return scanLibrary(root, { force: true });
   });
+
+  handleFromMainWindow(
+    getMainWindow,
+    'library:search',
+    async (_event, input: unknown): Promise<LibrarySearchResult> => {
+      const payload =
+        typeof input === 'object' && input !== null
+          ? (input as { query?: unknown; wholeWord?: unknown })
+          : {};
+      const query = typeof payload.query === 'string' ? payload.query.trim().replace(/\s+/g, ' ') : '';
+      if (query.length === 0) return { hits: [], truncated: false };
+      const wholeWord = payload.wholeWord === true;
+      const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+');
+      const pattern = wholeWord ? `\\b${escaped}\\b` : escaped;
+      const regex = new RegExp(pattern, 'gi');
+      const view = await scanLibrary(undefined, { force: false });
+      const hits: LibrarySearchHit[] = [];
+      const limit = 100;
+      let truncated = false;
+
+      const extractStrings = (node: unknown, out: string[]): void => {
+        if (typeof node !== 'object' || node === null) return;
+        const record = node as { text?: unknown; attrs?: Record<string, unknown>; children?: unknown[] };
+        if (typeof record.text === 'string' && record.text.length > 0) out.push(record.text);
+        if (typeof record.attrs?.['latex'] === 'string' && record.attrs['latex'].length > 0) {
+          out.push(record.attrs['latex']);
+        }
+        if (Array.isArray(record.children)) {
+          for (const child of record.children) extractStrings(child, out);
+        }
+      };
+
+      for (const entry of view.documents) {
+        if (entry.status !== 'ok') continue;
+        let raw: string;
+        try {
+          raw = await readFile(join(entry.packagePath, 'document.json'), 'utf8');
+        } catch {
+          continue;
+        }
+        let parsed: {
+          title?: unknown;
+          blocks?: Record<string, { id?: unknown; content?: unknown }>;
+        };
+        try {
+          parsed = JSON.parse(raw) as typeof parsed;
+        } catch {
+          continue;
+        }
+        const documentTitle =
+          typeof parsed.title === 'string' && parsed.title.trim().length > 0
+            ? parsed.title
+            : entry.title;
+        for (const [blockId, block] of Object.entries(parsed.blocks ?? {})) {
+          const parts: string[] = [];
+          extractStrings(block.content, parts);
+          const full = parts.join(' ').replace(/\s+/g, ' ').trim();
+          if (full.length === 0) continue;
+          regex.lastIndex = 0;
+          const match = regex.exec(full);
+          if (match === null) continue;
+          if (hits.length >= limit) {
+            truncated = true;
+            return { hits, truncated };
+          }
+          const start = Math.max(0, match.index - 32);
+          const end = Math.min(full.length, match.index + match[0].length + 48);
+          const snippet = `${start > 0 ? '…' : ''}${full.slice(start, end)}${end < full.length ? '…' : ''}`;
+          const offsetDelta = start > 0 ? 1 : 0;
+          hits.push({
+            packagePath: entry.packagePath,
+            documentTitle,
+            blockId,
+            blockTitle: full.slice(0, 60),
+            snippet,
+            matchStart: match.index - start + offsetDelta,
+            matchEnd: match.index - start + offsetDelta + match[0].length,
+          });
+        }
+      }
+      return { hits, truncated };
+    },
+  );
 
   handleFromMainWindow(getMainWindow, 'library:open', async () => {
     const folder = await chooseLibraryDirectory(getMainWindow, 'Open folder as library', 'Open Library');

@@ -60,6 +60,7 @@ const api: NoteForestApi = {
   editTextCommand: (command: TextEditCommand): Promise<void> =>
     ipcRenderer.invoke('shell:edit-text-command', command),
   scanLibrary: (root?: string): Promise<LibraryView> => ipcRenderer.invoke('library:scan', root),
+  searchLibrary: (input) => ipcRenderer.invoke('library:search', input),
   createDocument: (input): Promise<CreateDocumentResult> =>
     ipcRenderer.invoke('library:create', input),
   createDraft: (input): Promise<CreateDraftResult> =>
