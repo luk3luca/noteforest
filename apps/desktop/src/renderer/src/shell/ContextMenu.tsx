@@ -1,16 +1,88 @@
 import { Menu, MenuItem, Separator } from 'react-aria-components';
-import { useEffect, useRef } from 'react';
-import { Check } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Check, ChevronRight } from 'lucide-react';
 import { createPortal } from 'react-dom';
-import { useShell } from '../state/shell';
+import { type MenuEntry, useShell } from '../state/shell';
+
+function MenuItems({
+  items,
+  hasChecks,
+  openSubmenuId,
+  onHoverEntry,
+  onOpenSubmenu,
+}: {
+  items: MenuEntry[];
+  hasChecks: boolean;
+  openSubmenuId: string | null;
+  onHoverEntry: (entry: MenuEntry, element: HTMLElement) => void;
+  onOpenSubmenu: (entry: MenuEntry, element: HTMLElement) => void;
+}): JSX.Element {
+  return (
+    <>
+      {items.map((entry) =>
+        entry.separator === true ? (
+          <Separator key={entry.id} className="nf-menu-separator" data-menu-separator={entry.id} />
+        ) : (
+          <MenuItem
+            key={entry.id}
+            id={entry.id}
+            data-menu-entry={entry.id}
+            data-menu-checked={entry.checked === true ? 'true' : undefined}
+            data-menu-submenu={entry.children !== undefined ? 'true' : undefined}
+            aria-haspopup={entry.children !== undefined ? 'menu' : undefined}
+            aria-expanded={entry.children !== undefined ? openSubmenuId === entry.id : undefined}
+            textValue={entry.label}
+            isDisabled={entry.disabled === true}
+            onHoverStart={(event) => {
+              if (event.target instanceof HTMLElement) onHoverEntry(entry, event.target);
+            }}
+            className={({ isFocused, isDisabled }) =>
+              [
+                'nf-menu-item',
+                isFocused || openSubmenuId === entry.id ? 'nf-menu-item-focused' : '',
+                isDisabled ? 'nf-menu-item-disabled' : '',
+                entry.danger === true ? 'nf-menu-item-danger' : '',
+              ]
+                .filter((part) => part.length > 0)
+                .join(' ')
+            }
+          >
+            {hasChecks ? (
+              <span className="nf-menu-check" aria-hidden="true">
+                {entry.checked === true ? <Check size={12} strokeWidth={1.8} /> : null}
+              </span>
+            ) : null}
+            <span className="nf-menu-copy">
+              <span className="nf-menu-label">{entry.label}</span>
+              {entry.description === undefined ? null : (
+                <span className="nf-menu-description">{entry.description}</span>
+              )}
+            </span>
+            {entry.children !== undefined ? (
+              <ChevronRight size={12} strokeWidth={1.6} className="nf-menu-submenu-chevron" aria-hidden="true" />
+            ) : entry.shortcut === undefined ? null : (
+              <kbd className="nf-menu-shortcut">{entry.shortcut}</kbd>
+            )}
+          </MenuItem>
+        ),
+      )}
+    </>
+  );
+}
 
 export function ContextMenu(): JSX.Element | null {
   const menu = useShell((state) => state.contextMenu);
   const close = useShell((state) => state.closeContextMenu);
   const ref = useRef<HTMLDivElement | null>(null);
+  const submenuRef = useRef<HTMLDivElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const openRef = useRef(false);
   const actionTakenRef = useRef(false);
+  const [submenu, setSubmenu] = useState<{ entry: MenuEntry; top: number; left: number } | null>(null);
+
+  useEffect(() => {
+    setSubmenu(null);
+  }, [menu]);
 
   // Capture before descendants mount and move focus into the menu. A passive
   // effect runs after the menu's own auto-focus and would record the first
@@ -102,14 +174,31 @@ export function ContextMenu(): JSX.Element | null {
   if (menu === null) return null;
   const width = 224;
   const maxHeight = Math.max(160, window.innerHeight - 16);
-  const estimated = menu.items.reduce(
-    (sum, item) => sum + (item.description === undefined ? 28 : 42),
-    12,
-  );
-  const height = Math.min(estimated, maxHeight);
+  const estimateHeight = (items: MenuEntry[]): number =>
+    Math.min(
+      items.reduce((sum, item) => sum + (item.description === undefined ? 28 : 42), 12),
+      maxHeight,
+    );
+  const height = estimateHeight(menu.items);
   const hasChecks = menu.items.some((item) => item.checked !== undefined);
   const left = Math.max(8, Math.min(menu.x, window.innerWidth - width - 8));
   const top = Math.max(8, Math.min(menu.y, window.innerHeight - height - 8));
+
+  const openSubmenuFor = (entry: MenuEntry, element: HTMLElement): void => {
+    if (entry.children === undefined || entry.children.length === 0) {
+      setSubmenu(null);
+      return;
+    }
+    const itemRect = element.getBoundingClientRect();
+    const menuRect = ref.current?.getBoundingClientRect();
+    const subHeight = estimateHeight(entry.children);
+    const fitsRight = (menuRect?.right ?? left + width) + width + 8 <= window.innerWidth;
+    const subLeft = fitsRight
+      ? (menuRect?.right ?? left + width) - 4
+      : Math.max(8, (menuRect?.left ?? left) - width + 4);
+    const subTop = Math.max(8, Math.min(itemRect.top - 4, window.innerHeight - subHeight - 8));
+    setSubmenu({ entry, top: subTop, left: subLeft });
+  };
 
   return createPortal(
     <div
@@ -125,51 +214,99 @@ export function ContextMenu(): JSX.Element | null {
         style={{ left, top, width, maxHeight }}
         role="presentation"
         onContextMenu={(event) => event.preventDefault()}
+        onKeyDown={(event) => {
+          if (event.key !== 'ArrowRight') return;
+          const active = document.activeElement;
+          if (!(active instanceof HTMLElement)) return;
+          const id = active.getAttribute('data-menu-entry');
+          if (id === null) return;
+          const entry = menu.items.find((candidate) => candidate.id === id);
+          if (entry?.children === undefined || entry.children.length === 0) return;
+          event.preventDefault();
+          event.stopPropagation();
+          openSubmenuFor(entry, active);
+          requestAnimationFrame(() => {
+            submenuRef.current
+              ?.querySelector<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])')
+              ?.focus();
+          });
+        }}
       >
         <Menu
           aria-label="Context menu"
           className="nf-menu-list"
           onAction={(key) => {
             const entry = menu.items.find((candidate) => candidate.id === String(key));
+            if (entry?.children !== undefined) {
+              const itemEl = ref.current?.querySelector<HTMLElement>(
+                `[data-menu-entry="${CSS.escape(entry.id)}"]`,
+              );
+              if (itemEl !== null && itemEl !== undefined) openSubmenuFor(entry, itemEl);
+              return;
+            }
             actionTakenRef.current = entry !== undefined;
             close();
             entry?.onSelect?.();
           }}
         >
-          {menu.items.map((entry) =>
-            entry.separator === true ? (
-              <Separator key={entry.id} className="nf-menu-separator" data-menu-separator={entry.id} />
-            ) : (
-              <MenuItem
-                key={entry.id}
-                id={entry.id}
-                data-menu-entry={entry.id}
-                data-menu-checked={entry.checked === true ? 'true' : undefined}
-                textValue={entry.label}
-                isDisabled={entry.disabled === true}
-                className={({ isFocused, isDisabled }) =>
-                  ['nf-menu-item', isFocused ? 'nf-menu-item-focused' : '', isDisabled ? 'nf-menu-item-disabled' : '', entry.danger === true ? 'nf-menu-item-danger' : '']
-                    .filter((part) => part.length > 0)
-                    .join(' ')
-                }
-              >
-                {hasChecks ? (
-                  <span className="nf-menu-check" aria-hidden="true">
-                    {entry.checked === true ? <Check size={12} strokeWidth={1.8} /> : null}
-                  </span>
-                ) : null}
-                <span className="nf-menu-copy">
-                  <span className="nf-menu-label">{entry.label}</span>
-                  {entry.description === undefined ? null : (
-                    <span className="nf-menu-description">{entry.description}</span>
-                  )}
-                </span>
-                {entry.shortcut === undefined ? null : <kbd className="nf-menu-shortcut">{entry.shortcut}</kbd>}
-              </MenuItem>
-            ),
-          )}
+          <MenuItems
+            items={menu.items}
+            hasChecks={hasChecks}
+            openSubmenuId={submenu?.entry.id ?? null}
+            onHoverEntry={openSubmenuFor}
+            onOpenSubmenu={(entry, element) => {
+              openSubmenuFor(entry, element);
+              requestAnimationFrame(() => {
+                submenuRef.current
+                  ?.querySelector<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])')
+                  ?.focus();
+              });
+            }}
+          />
         </Menu>
       </div>
+      {submenu !== null && submenu.entry.children !== undefined ? (
+        <div
+          ref={submenuRef}
+          className="nf-menu nf-submenu"
+          data-submenu={submenu.entry.id}
+          style={{ left: submenu.left, top: submenu.top, width, maxHeight }}
+          role="presentation"
+          onContextMenu={(event) => event.preventDefault()}
+          onKeyDown={(event) => {
+            if (event.key === 'ArrowLeft') {
+              event.preventDefault();
+              event.stopPropagation();
+              const parentId = submenu.entry.id;
+              setSubmenu(null);
+              ref.current
+                ?.querySelector<HTMLElement>(`[data-menu-entry="${CSS.escape(parentId)}"]`)
+                ?.focus();
+            }
+          }}
+        >
+          <Menu
+            aria-label={submenu.entry.label}
+            className="nf-menu-list"
+            onAction={(key) => {
+              const entry = submenu.entry.children?.find(
+                (candidate) => candidate.id === String(key),
+              );
+              actionTakenRef.current = entry !== undefined;
+              close();
+              entry?.onSelect?.();
+            }}
+          >
+            <MenuItems
+              items={submenu.entry.children}
+              hasChecks={submenu.entry.children.some((item) => item.checked !== undefined)}
+              openSubmenuId={null}
+              onHoverEntry={() => undefined}
+              onOpenSubmenu={() => undefined}
+            />
+          </Menu>
+        </div>
+      ) : null}
     </div>,
     document.body,
   );

@@ -75,6 +75,7 @@ export interface MenuEntry {
   /** Switcher menu: duplicate-basename parent path on a second line. */
   description?: string;
   separator?: boolean;
+  children?: MenuEntry[];
   onSelect?: () => void;
 }
 

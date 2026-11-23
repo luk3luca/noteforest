@@ -268,7 +268,7 @@ describe('Editor surfaces: contextual menu, Page formula, mode parity, indent', 
     for (const id of ['text-cut', 'text-copy', 'text-paste', 'text-select-all']) {
       assert.ok(entries.includes(id), `prose menu has ${id}`);
     }
-    for (const id of ['focus', 'insert-image', 'insert-table', 'add-child', 'indent', 'outdent', 'delete']) {
+    for (const id of ['focus', 'add-child', 'submenu-insert', 'submenu-organize', 'delete']) {
       assert.ok(entries.includes(id), `prose menu keeps the block entry ${id}`);
     }
     assert.equal(
@@ -311,7 +311,7 @@ describe('Editor surfaces: contextual menu, Page formula, mode parity, indent', 
     entries = await menuEntryIds();
     assert.equal(entries.includes('text-cut'), false, 'card menu has no text group');
     assert.ok(entries.includes('focus'));
-    assert.ok(entries.includes('indent'));
+    assert.ok(entries.includes('submenu-organize'));
     await page.screenshot({ path: resolve(screenshotDir, 'menu-card.png') });
     await escapeMenu();
 
@@ -434,6 +434,8 @@ describe('Editor surfaces: contextual menu, Page formula, mode parity, indent', 
       null,
       'focus stays available in Read',
     );
+    await page.locator('[data-menu-entry="submenu-insert"]').click();
+    await page.locator('[data-submenu="submenu-insert"]').waitFor();
     assert.equal(
       await page.locator('[data-menu-entry="insert-image"]').getAttribute('aria-disabled'),
       'true',
@@ -836,6 +838,8 @@ describe('Editor surfaces: contextual menu, Page formula, mode parity, indent', 
     // Position menu entry.
     await card(secondId).locator('.nf-block-prose').first().click({ button: 'right' });
     await page.locator('.nf-menu').waitFor();
+    await page.locator('[data-menu-entry="submenu-organize"]').click();
+    await page.locator('[data-submenu="submenu-organize"]').waitFor();
     await openMenuItem(await menuEntryIds(), 'indent');
     await page.waitForFunction(
       ({ childId, parentId }) => {
@@ -1014,6 +1018,8 @@ describe('Editor surfaces: contextual menu, Page formula, mode parity, indent', 
 
     // The first callout cannot move up, and the disabled entry states why.
     await ui.openBlockMenuFromGutter(first.blockId);
+    await page.locator('[data-menu-entry="submenu-organize"]').click();
+    await page.locator('[data-submenu="submenu-organize"]').waitFor();
     const disabledUp = page.locator('[data-menu-entry="move-up"]');
     assert.equal(await disabledUp.getAttribute('aria-disabled'), 'true');
     assert.match(await disabledUp.innerText(), /first block in this group/);
@@ -1021,6 +1027,8 @@ describe('Editor surfaces: contextual menu, Page formula, mode parity, indent', 
 
     // Move up on the second callout swaps the order inside the anchor port.
     await ui.openBlockMenuFromGutter('anchored-second');
+    await page.locator('[data-menu-entry="submenu-organize"]').click();
+    await page.locator('[data-submenu="submenu-organize"]').waitFor();
     assert.notEqual(
       await page.locator('[data-menu-entry="move-up"]').getAttribute('aria-disabled'),
       'true',
@@ -1213,5 +1221,13 @@ describe('Editor surfaces: contextual menu, Page formula, mode parity, indent', 
         branch.targetBlockId === 'drag-child-sub',
     );
     assert.equal(grandchildKept, true, 'moved block keeps its subtree');
+
+    // Direct leaf delete from the block menu skips the confirmation dialog and undoes cleanly.
+    await ui.openBlockMenuFromGutter('drag-child-sub');
+    await page.locator('.nf-menu [data-menu-entry="delete"]').click();
+    await page.waitForSelector('[data-block-card="drag-child-sub"]', { state: 'detached' });
+    assert.equal(await page.locator('[data-dialog="delete-block"]').count(), 0);
+    await page.keyboard.press('Meta+z');
+    await page.waitForSelector('[data-block-card="drag-child-sub"]');
   });
 });

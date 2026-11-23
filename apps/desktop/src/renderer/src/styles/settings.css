@@ -1116,6 +1116,15 @@
   color: var(--text-3);
 }
 
+.nf-menu-submenu-chevron {
+  flex: none;
+  color: var(--text-3);
+}
+
+.nf-submenu {
+  z-index: 2;
+}
+
 .nf-menu-separator {
   height: 1px;
   margin: 4px 6px;

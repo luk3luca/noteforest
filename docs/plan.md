@@ -6,7 +6,7 @@ No batch is committed. The product owner picks the next one from the lists below
 
 **Small, known fixes** (details in Known issues):
 
-- Second structural undo entry on some Page Edit commits (4).
+(None open.)
 
 **v2 input, useful:**
 

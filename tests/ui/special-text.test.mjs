@@ -1718,18 +1718,10 @@ describe('NoteForest special text editing', () => {
       .evaluateAll((items) => items.map((item) => item.getAttribute('data-menu-entry')));
     assert.deepEqual(ids, [
       'focus',
-      'insert-image',
-      'insert-table',
       'add-child',
       'add-sibling',
-      'split-at-caret',
-      'merge-previous',
-      'link-reference',
-      'move',
-      'move-up',
-      'move-down',
-      'indent',
-      'outdent',
+      'submenu-insert',
+      'submenu-organize',
       'manual-break',
       'delete',
     ]);
@@ -1744,6 +1736,8 @@ describe('NoteForest special text editing', () => {
 
     // Insert table uses the same size dialog as the palette and lands in the
     // block that opened the menu.
+    await page.locator('[data-menu-entry="submenu-insert"]').click();
+    await page.locator('[data-submenu="submenu-insert"]').waitFor();
     await page.getByRole('menuitem', { name: /^Insert table/ }).click();
     const picker = page.locator('.nf-table-size-dialog');
     await picker.waitFor();

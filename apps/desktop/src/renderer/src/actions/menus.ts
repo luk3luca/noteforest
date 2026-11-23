@@ -17,6 +17,7 @@ import {
 } from '../lib/editability';
 import { anchorIsWarning, anchorQuote, anchorState, blockCount, blockTitle, countWords, directChildIds, incomingBranch, incomingReferenceBranches, outgoingReferenceBranches } from '../lib/tree';
 import { beginImageAnchorAuthoring } from '../lib/image-authoring';
+import { requestBlockDelete } from './tabs';
 import { captureTextTarget, classifyEditorContextTarget, ensureCellSelection, tableMenuEntries, textMenuEntries } from '../lib/editor-context-menu';
 import { commitPageEdit } from '../page/page-edit-state';
 import { errorToast } from '../lib/toast-details';
@@ -62,6 +63,12 @@ function gateMenuEntries(
 ): MenuEntry[] {
   if (editingEnabled) return entries;
   return entries.map((entry) => {
+    if (entry.children !== undefined) {
+      return {
+        ...entry,
+        children: gateMenuEntries(entry.children, editingEnabled, suffix),
+      };
+    }
     if (readOnlySafeMenuEntry(entry)) return entry;
     return {
       ...entry,
@@ -527,12 +534,7 @@ export function openBlockMenu(
     });
   }
 
-  const entries: MenuEntry[] = [
-    {
-      id: 'focus',
-      label: 'Edit block',
-      onSelect: () => runtime.focusBlock(blockId),
-    },
+  const insertChildren: MenuEntry[] = [
     {
       id: 'insert-image',
       label: 'Insert image…',
@@ -555,19 +557,9 @@ export function openBlockMenu(
           }
         : {}),
     },
-    {
-      id: 'add-child',
-      label: 'Add child block',
-      shortcut: shortcutHint('add-child'),
-      onSelect: () => report(runtime.addChild(blockId)),
-    },
-    {
-      id: 'add-sibling',
-      label: 'Add sibling block',
-      shortcut: shortcutHint('add-sibling'),
-      onSelect: () => report(runtime.addSibling(blockId)),
-    },
-    { id: 'sep-structure', label: '', separator: true },
+  ];
+
+  const organizeChildren: MenuEntry[] = [
     {
       id: 'split-at-caret',
       label: 'Split at caret',
@@ -646,6 +638,34 @@ export function openBlockMenu(
       disabled: !outdent.ok,
       ...(outdent.ok ? { onSelect: () => report(runtime.outdent(blockId)) } : {}),
     },
+  ];
+
+  const linkChildren: MenuEntry[] = [
+    ...anchorEntries,
+    ...(anchorEntries.length > 0 && referenceEntries.length > 0
+      ? [{ id: 'sep-references', label: '', separator: true }]
+      : []),
+    ...referenceEntries,
+  ];
+
+  const entries: MenuEntry[] = [
+    {
+      id: 'focus',
+      label: 'Edit block',
+      onSelect: () => runtime.focusBlock(blockId),
+    },
+    {
+      id: 'add-child',
+      label: 'Add child block',
+      shortcut: shortcutHint('add-child'),
+      onSelect: () => report(runtime.addChild(blockId)),
+    },
+    {
+      id: 'add-sibling',
+      label: 'Add sibling block',
+      shortcut: shortcutHint('add-sibling'),
+      onSelect: () => report(runtime.addSibling(blockId)),
+    },
     ...(children.length > 0
       ? [
           {
@@ -656,24 +676,34 @@ export function openBlockMenu(
           },
         ]
       : []),
-    ...(anchorEntries.length === 0 && referenceEntries.length === 0
-      ? []
-      : [
-          { id: 'sep-anchors', label: '', separator: true },
-          ...anchorEntries,
-          ...(anchorEntries.length > 0 && referenceEntries.length > 0
-            ? [{ id: 'sep-references', label: '', separator: true }]
-            : []),
-          ...referenceEntries,
-        ]),
+    { id: 'sep-groups', label: '', separator: true },
+    {
+      id: 'submenu-insert',
+      label: 'Insert',
+      children: insertChildren,
+    },
+    {
+      id: 'submenu-organize',
+      label: 'Organize',
+      children: organizeChildren,
+    },
+    ...(linkChildren.length > 0
+      ? [
+          {
+            id: 'submenu-links',
+            label: 'Links & Anchors',
+            children: linkChildren,
+          },
+        ]
+      : []),
     { id: 'sep-manual-break', label: '', separator: true },
     manualBreakEntry(runtime, blockId),
     { id: 'sep-delete', label: '', separator: true },
     {
       id: 'delete',
-      label: 'Delete block…',
+      label: 'Delete block',
       danger: true,
-      onSelect: () => shell().openDialog({ kind: 'delete-block', blockId }),
+      onSelect: () => requestBlockDelete(runtime, blockId),
     },
   ];
   shell().openContextMenu(
