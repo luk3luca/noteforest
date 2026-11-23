@@ -210,4 +210,23 @@ describe('chapter creation undo', () => {
     expect(bridge.applied.at(-1)?.type).toBe('structure.restore');
     runtime.dispose();
   });
+
+  it('adds only one structural undo entry on Page Edit commit', async () => {
+    const { document, firstBlockId } = baseDocument();
+    const bridge = stubBridge(document);
+    const runtime = new DocumentRuntime(snapshot(document), [], null);
+
+    const edited = await runtime.editBlockContent(firstBlockId, {
+      type: 'doc',
+      children: [{ type: 'paragraph', children: [{ type: 'text', text: 'Edited in Page' }] }],
+    });
+    expect(edited.ok).toBe(true);
+    expect(runtime.canUndoStructural).toBe(true);
+
+    const undone = await runtime.undoStructural();
+    expect(undone).toEqual({ ok: true });
+    expect(runtime.canUndoStructural).toBe(false);
+    expect(bridge.applied.filter((command) => command.type === 'block.editContent')).toHaveLength(2);
+    runtime.dispose();
+  });
 });

@@ -419,7 +419,7 @@ export const APP_COMMANDS: readonly AppCommand[] = [
     menu: { section: 'view', order: 50, itemId: 'menu-fit-page' },
     wire: 'fit-page',
     shortcutId: 'fit-page',
-    availability: noteOnly(),
+    availability: pageStepAvailability,
   },
   {
     id: 'focus-branch',

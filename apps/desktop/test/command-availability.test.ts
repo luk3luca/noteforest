@@ -41,7 +41,7 @@ const MATRIX: Record<AppCommandId, readonly [string, string, string, string, str
   'zoom-out': ['D(NO_DOCUMENT)', 'E', 'E', 'E', 'E', 'H'],
   'zoom-reset': ['D(NO_DOCUMENT)', 'E', 'E', 'E', 'E', 'H'],
   'fit-width': ['D(NO_DOCUMENT)', 'E', 'E', 'E', 'E', 'H'],
-  'fit-page': ['D(NO_DOCUMENT)', 'E', 'E', 'E', 'E', 'H'],
+  'fit-page': ['H', 'H', 'H', 'E', 'E', 'H'],
   'focus-branch': ['D(NO_DOCUMENT)', 'E', 'E', 'E', 'E', 'H'],
   'continuous-layout': ['D(NO_DOCUMENT)', 'E', 'E', 'E', 'E', 'H'],
   'page-layout': ['D(NO_DOCUMENT)', 'E', 'E', 'E', 'E', 'H'],
