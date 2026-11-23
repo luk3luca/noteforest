@@ -1112,4 +1112,106 @@ describe('Editor surfaces: contextual menu, Page formula, mode parity, indent', 
       { timeout: 10000 },
     );
   });
+
+  it('Continuous wide-fit toggle widens overflowing cards and drag-to-reparent drops as child', async () => {
+    const env = ui.isolated('surfaces-wide-drag');
+    await launch('surfaces-wide-drag');
+    await openPackage(env, 'Surfaces wide drag', proseDocument());
+    const chapterId = (await ui.structure()).chapters[0].id;
+    const longLatex = Array.from({ length: 24 }, (_, i) => `x_{${i + 1}}`).join(' + ');
+    await ui.applyCommand({
+      type: 'block.create',
+      blockId: 'wide-formula-block',
+      placement: { kind: 'top-level', chapterId },
+      content: {
+        type: 'doc',
+        children: [{ type: 'mathBlock', attrs: { latex: longLatex } }],
+      },
+    });
+    await ui.applyCommand({
+      type: 'block.create',
+      blockId: 'drag-parent-src',
+      placement: { kind: 'top-level', chapterId },
+      content: {
+        type: 'doc',
+        children: [{ type: 'paragraph', children: [{ type: 'text', text: 'Drag source' }] }],
+      },
+    });
+    await ui.applyCommand({
+      type: 'block.create',
+      blockId: 'drag-child-sub',
+      placement: { kind: 'child', parentBlockId: 'drag-parent-src' },
+      content: {
+        type: 'doc',
+        children: [{ type: 'paragraph', children: [{ type: 'text', text: 'Drag grandchild' }] }],
+      },
+    });
+
+    const wideToggle = page.locator('[data-wide-fit-toggle="wide-formula-block"]');
+    await wideToggle.waitFor({ state: 'attached', timeout: 10000 });
+    assert.equal(
+      await page.locator('[data-wide-fit-toggle="drag-parent-src"]').count(),
+      0,
+      'non-overflowing card has no wide-fit button',
+    );
+
+    const widthBefore = await page
+      .locator('[data-block-card="wide-formula-block"]')
+      .evaluate((el) => el.getBoundingClientRect().width);
+    await wideToggle.click({ force: true });
+    await page.waitForSelector('[data-block-card="wide-formula-block"][data-wide-fit="true"]');
+    const widthAfter = await page
+      .locator('[data-block-card="wide-formula-block"]')
+      .evaluate((el) => el.getBoundingClientRect().width);
+    assert.ok(widthAfter > widthBefore, `card widened (${widthBefore} -> ${widthAfter})`);
+    await page.screenshot({ path: resolve(screenshotDir, 'continuous-wide-fit.png') });
+
+    await wideToggle.click({ force: true });
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector('[data-block-card="wide-formula-block"]')
+          ?.getAttribute('data-wide-fit') === null,
+    );
+
+    // Drag drag-parent-src onto the right edge of wide-formula-block -> data-drop="child".
+    const handleBox = await page
+      .locator('[data-block-card="drag-parent-src"] .nf-gutter-handle')
+      .boundingBox();
+    const targetBox = await page
+      .locator('[data-block-card="wide-formula-block"]')
+      .boundingBox();
+    assert.ok(handleBox && targetBox);
+    await page.mouse.move(
+      handleBox.x + handleBox.width / 2,
+      handleBox.y + handleBox.height / 2,
+    );
+    await page.mouse.down();
+    await page.mouse.move(
+      targetBox.x + targetBox.width - 10,
+      targetBox.y + targetBox.height / 2,
+      { steps: 8 },
+    );
+    await page.waitForSelector('[data-block-card="wide-formula-block"][data-drop="child"]');
+    await page.screenshot({ path: resolve(screenshotDir, 'drag-reparent-child-hint.png') });
+    await page.mouse.up();
+
+    await page.waitForFunction(() => {
+      const structure = window.__noteforestTest.structure();
+      return Object.values(structure.branches).some(
+        (branch) =>
+          branch.role === 'primary' &&
+          branch.source.blockId === 'wide-formula-block' &&
+          branch.targetBlockId === 'drag-parent-src',
+      );
+    });
+    const afterStructure = await page.evaluate(() => window.__noteforestTest.structure());
+    const grandchildKept = Object.values(afterStructure.branches).some(
+      (branch) =>
+        branch.role === 'primary' &&
+        branch.source.blockId === 'drag-parent-src' &&
+        branch.targetBlockId === 'drag-child-sub',
+    );
+    assert.equal(grandchildKept, true, 'moved block keeps its subtree');
+  });
 });

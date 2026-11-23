@@ -17,6 +17,7 @@ import {
   primaryParentBranch,
   sortedBranches,
 } from '@noteforest/core';
+import { ancestorPath, parentIdOf } from './tree';
 
 export type ReorderTarget =
   | { ok: true; targetBlockId: string }
@@ -108,4 +109,24 @@ export function canReorderSibling(
   targetId: string,
 ): boolean {
   return reorderPairReason(document, sourceId, targetId) === null;
+}
+
+/** True when drag-to-reparent may move `sourceId` (and its subtree) under `targetId`. */
+export function canReparentBlock(
+  document: Document,
+  sourceId: string,
+  targetId: string,
+): boolean {
+  if (sourceId === targetId) return false;
+  if (document.blocks[sourceId] === undefined || document.blocks[targetId] === undefined) {
+    return false;
+  }
+  if (parentIdOf(document, sourceId) === targetId) return false;
+  if (ancestorPath(document, targetId).includes(sourceId)) return false;
+  if (primaryParentBranch(document, sourceId) === undefined) {
+    const chapterId = chapterIdForBlock(document, sourceId);
+    const chapter = document.chapters.find((item) => item.id === chapterId);
+    if (chapter === undefined || chapter.topLevelBlockIds.length <= 1) return false;
+  }
+  return true;
 }

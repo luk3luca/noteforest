@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { createDocument, executeCommand, type Document } from '@noteforest/core';
-import { reorderPairReason, reorderTarget, siblingGroupIds } from '../src/renderer/src/lib/reorder';
+import {
+  canReparentBlock,
+  reorderPairReason,
+  reorderTarget,
+  siblingGroupIds,
+} from '../src/renderer/src/lib/reorder';
 
 /**
  * Reorder is port-scoped (F1): the pre-fix Move up/down used the parent's
@@ -147,5 +152,17 @@ describe('sibling reorder groups', () => {
       ok: false,
       reason: 'This block is not in the current chapter.',
     });
+  });
+});
+
+describe('drag-to-reparent checks', () => {
+  it('allows reparenting to non-descendant, non-parent blocks and blocks cycles or emptying a chapter', () => {
+    const { document } = fixture();
+    expect(canReparentBlock(document, 'd', 'a')).toBe(true);
+    expect(canReparentBlock(document, 'a1', 'd')).toBe(true);
+    expect(canReparentBlock(document, 'a', 'a1')).toBe(false); // cycle
+    expect(canReparentBlock(document, 'a1', 'a')).toBe(false); // already child of a
+    expect(canReparentBlock(document, 'e', 'a')).toBe(false); // e is the sole top-level block in chapter-2
+    expect(canReparentBlock(document, 'a', 'a')).toBe(false);
   });
 });

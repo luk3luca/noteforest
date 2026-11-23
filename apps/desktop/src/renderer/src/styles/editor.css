@@ -840,15 +840,26 @@
   box-shadow: inset 0 0 0 1px var(--accent);
 }
 
+.nf-block-body[data-wide-fit="true"],
+.nf-block-body[data-wide-fit="true"][data-top-level="true"] {
+  max-width: none;
+}
+
 .nf-block-body[data-drop="before"]::after,
-.nf-block-body[data-drop="after"]::after {
+.nf-block-body[data-drop="after"]::after,
+.nf-block-body[data-drop="child"]::after {
   content: "";
   position: absolute;
+  background: var(--accent);
+  border-radius: 1px;
+  pointer-events: none;
+}
+
+.nf-block-body[data-drop="before"]::after,
+.nf-block-body[data-drop="after"]::after {
   left: 0;
   right: 0;
   height: 2px;
-  background: var(--accent);
-  border-radius: 1px;
 }
 
 .nf-block-body[data-drop="before"]::after {
@@ -857,6 +868,13 @@
 
 .nf-block-body[data-drop="after"]::after {
   bottom: -13px;
+}
+
+.nf-block-body[data-drop="child"]::after {
+  top: 0;
+  bottom: 0;
+  right: -13px;
+  width: 2px;
 }
 
 .nf-block-prose {
@@ -1773,6 +1791,46 @@
 .nf-branch-port:hover {
   background: var(--surface-3);
   color: var(--text-1);
+}
+
+/* Per-block Continuous wide-fit toggle in the top-left corner, mirroring
+   .nf-branch-port on the top-right. Shown only when content overflows or the
+   block is currently widened. */
+.nf-wide-fit-toggle {
+  position: absolute;
+  left: -9px;
+  top: -9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--border-2);
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--text-2);
+  opacity: 0;
+  cursor: pointer;
+  transition: opacity 120ms var(--motion), background 120ms var(--motion), color 120ms var(--motion);
+  z-index: 4;
+}
+
+.nf-block-body:hover .nf-wide-fit-toggle,
+.nf-block-body[data-active="true"] .nf-wide-fit-toggle,
+.nf-wide-fit-toggle:focus-visible,
+.nf-wide-fit-toggle[data-wide-fit="true"] {
+  opacity: 1;
+}
+
+.nf-wide-fit-toggle:hover {
+  background: var(--surface-3);
+  color: var(--text-1);
+}
+
+.nf-wide-fit-toggle[data-wide-fit="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .nf-gutter {

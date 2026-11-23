@@ -216,6 +216,7 @@ interface ShellState {
   setDocumentPage: (packagePath: string, page: number) => void;
   setDocumentPageZoom: (packagePath: string, zoom: number) => void;
   setDocumentPageFit: (packagePath: string, fit: PageFit) => void;
+  toggleWideBlock: (packagePath: string, blockId: string) => void;
 }
 
 const MAX_CLOSED = 20;
@@ -544,6 +545,21 @@ export const useShell = create<ShellState>((set, get) => ({
         viewByDoc: {
           ...state.viewByDoc,
           [packagePath]: { ...current, layout },
+        },
+      };
+    }),
+
+  toggleWideBlock: (packagePath, blockId) =>
+    set((state) => {
+      const current = state.viewByDoc[packagePath] ?? DEFAULT_DOCUMENT_VIEW;
+      const existing = current.wideBlockIds ?? [];
+      const next = existing.includes(blockId)
+        ? existing.filter((id) => id !== blockId)
+        : [...existing, blockId];
+      return {
+        viewByDoc: {
+          ...state.viewByDoc,
+          [packagePath]: { ...current, wideBlockIds: next },
         },
       };
     }),
