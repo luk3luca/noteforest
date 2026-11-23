@@ -181,7 +181,8 @@ describe('page inline formula width (plan #12)', () => {
 
     const block = layout.blockById['formula']!;
     expect(block.x).toBe(0);
-    expect(block.width).toBeCloseTo(pageWidth, 5);
+    expect(block.width).toBeGreaterThan(DEFAULT_LAYOUT_OPTIONS.maxContentWidth);
+    expect(block.width).toBeCloseTo(Math.min(intrinsic.cardWidth, pageWidth), 5);
     expect(block.measurement.inlineFormulaWidth).toBe(intrinsic.inlineFormulaWidth);
     expect(layout.defects.some((defect) => defect.code === 'content-too-wide')).toBe(false);
 
@@ -213,6 +214,21 @@ describe('page inline formula width (plan #12)', () => {
         (defect) => defect.code === 'content-too-wide' && defect.blockId === 'formula',
       ),
     ).toBe(false);
+
+    // An inline formula wider than maxContentWidth but narrower than the page
+    // grows the card only to fit the formula, not to the full page width.
+    const fittedLayout = layoutDocument(
+      document,
+      underReportedMinContentPort(480),
+      {},
+      FIXTURE_PAGE_SETUP,
+      anchorViewFor(document),
+    );
+    const chrome = 2 * (DEFAULT_LAYOUT_OPTIONS.cardPadding + DEFAULT_LAYOUT_OPTIONS.cardBorder);
+    expect(fittedLayout.blockById['formula']!.width).toBeCloseTo(560 + chrome, 5);
+    expect(fittedLayout.blockById['formula']!.width).toBeLessThan(
+      fittedLayout.geometry.contentWidthPx,
+    );
   });
 
   it('keeps the standard card and the page count for a formula that fits', () => {

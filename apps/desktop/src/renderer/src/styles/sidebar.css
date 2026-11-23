@@ -415,6 +415,19 @@
 /* The Library header refresh (plan #8): the same 28 px bordered control as
    Health's manual re-check, so a section action reads as one control language.
    A standalone class, never `.nf-icon-button`: that one is the 22 px row icon. */
+.nf-library-search-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.nf-library-search-row .nf-library-search {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
 .nf-library-refresh {
   display: inline-flex;
   flex: none;
@@ -422,10 +435,6 @@
   justify-content: center;
   width: 28px;
   height: 28px;
-  /* The shared header is 28 px tall with 2/4 px padding: the matching negative
-     margins let the 28 px control fill the row without growing it. */
-  margin-top: -2px;
-  margin-bottom: -4px;
   border: 1px solid var(--border-1);
   border-radius: var(--radius-control);
   background: var(--surface-1);

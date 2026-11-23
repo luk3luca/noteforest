@@ -725,9 +725,10 @@ describe('Library surface', () => {
     await ui.seedDemo();
     const libraryPath = (await sidebarState()).library.path;
 
-    // One 28 px control in the Library header, the same language as Health.
+    // One 28 px control beside the Library filter input, matching Health.
     const refresh = page.locator('[data-library-refresh="true"]');
-    assert.equal(await refresh.count(), 1, 'the header carries one refresh button');
+    const searchBox = await page.locator('.nf-library-search').boundingBox();
+    assert.equal(await refresh.count(), 1, 'the filter row carries one refresh button');
     assert.equal(await refresh.getAttribute('aria-label'), 'Refresh library');
     assert.equal(await refresh.getAttribute('title'), 'Refresh library');
     assert.equal(
@@ -736,7 +737,9 @@ describe('Library surface', () => {
       'the button has one accessible name',
     );
     const box = await refresh.boundingBox();
-    assert.ok(box !== null, 'the button lays out');
+    assert.ok(box !== null && searchBox !== null, 'the button and search lay out');
+    assert.ok(box.x > searchBox.x, 'refresh sits to the right of the filter input');
+    assert.equal(Math.round(box.y), Math.round(searchBox.y), 'refresh aligns with the filter row');
     assert.equal(Math.round(box.width), 28, '28 px wide like Health');
     assert.equal(Math.round(box.height), 28, '28 px tall like Health');
 
