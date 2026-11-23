@@ -370,18 +370,6 @@ export function LibrarySection(): JSX.Element {
               {documents.length}
             </span>
           )}
-          {/* Plan #8: the header refresh is the same action as the switcher
-              menu's Refresh, not a second path: it calls refreshLibrary(). */}
-          <button
-            type="button"
-            className="nf-library-refresh"
-            data-library-refresh="true"
-            aria-label="Refresh library"
-            title="Refresh library"
-            onClick={() => void refreshLibrary()}
-          >
-            <RefreshCw size={13} strokeWidth={1.6} aria-hidden="true" />
-          </button>
           <button
             type="button"
             className="nf-icon-button nf-section-add"
@@ -474,15 +462,29 @@ export function LibrarySection(): JSX.Element {
         </div>
       ) : (
         <>
-          <div className="nf-library-search">
-            <Search size={13} strokeWidth={1.5} aria-hidden="true" />
-            <input
-              type="search"
-              value={query}
-              placeholder="Filter library"
-              aria-label="Filter library"
-              onChange={(event) => setQuery(event.target.value)}
-            />
+          <div className="nf-library-search-row">
+            <div className="nf-library-search">
+              <Search size={13} strokeWidth={1.5} aria-hidden="true" />
+              <input
+                type="search"
+                value={query}
+                placeholder="Filter library"
+                aria-label="Filter library"
+                onChange={(event) => setQuery(event.target.value)}
+              />
+            </div>
+            {/* Plan #8: the filter-row refresh is the same action as the switcher
+                menu's Refresh, not a second path: it calls refreshLibrary(). */}
+            <button
+              type="button"
+              className="nf-library-refresh"
+              data-library-refresh="true"
+              aria-label="Refresh library"
+              title="Refresh library"
+              onClick={() => void refreshLibrary()}
+            >
+              <RefreshCw size={13} strokeWidth={1.6} aria-hidden="true" />
+            </button>
           </div>
           <div className="nf-library-list" role="tree" aria-label="Library files">
             {filtered.length === 0 ? (

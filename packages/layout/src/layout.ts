@@ -211,14 +211,18 @@ class LayoutBuilder {
     // content-too-wide defect.
     const unbreakable = maxMeasurement.minContentWidth > this.options.maxContentWidth;
     // A rendered inline formula never wraps or shrinks. Once it is wider than
-    // the readable measure, the card takes the whole available Page content
-    // width (plan #12), like the display-formula/wide-table case. A formula
-    // wider than that content box stays `content-too-wide` through the
-    // unbreakable minimum below; no second overflow mode.
+    // the readable measure, grow the card to fit the formula (capped at the
+    // available Page content width), matching the display-formula/wide-table
+    // rule instead of stretching to the full page width. A formula wider than
+    // that content box stays `content-too-wide` through the unbreakable
+    // minimum below; no second overflow mode.
     const formulaGrowsCard =
       maxMeasurement.inlineFormulaWidth > this.options.maxContentWidth;
     const wanted = formulaGrowsCard
-      ? availableContent
+      ? Math.min(
+          Math.max(maxMeasurement.contentWidth, maxMeasurement.inlineFormulaWidth),
+          availableContent,
+        )
       : unbreakable
         ? Math.min(maxMeasurement.contentWidth, availableContent)
         : Math.max(
