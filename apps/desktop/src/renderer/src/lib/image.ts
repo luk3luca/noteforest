@@ -181,6 +181,32 @@ export function contentWithImageAlt(
   });
 }
 
+/** Set or clear the normalized crop rectangle on the image at `path`. */
+export function contentWithImageCrop(
+  content: ContentNode,
+  path: readonly number[],
+  crop: { x: number; y: number; width: number; height: number } | null,
+): ContentNode {
+  return withNodeAtPath(content, path, (node) => {
+    if (node.type !== 'image') return node;
+    const attrs = { ...(node.attrs ?? {}) };
+    if (
+      crop === null ||
+      (crop.x <= 0.001 && crop.y <= 0.001 && crop.width >= 0.999 && crop.height >= 0.999)
+    ) {
+      delete attrs['crop'];
+    } else {
+      attrs['crop'] = {
+        x: Math.round(crop.x * 10000) / 10000,
+        y: Math.round(crop.y * 10000) / 10000,
+        width: Math.round(crop.width * 10000) / 10000,
+        height: Math.round(crop.height * 10000) / 10000,
+      };
+    }
+    return { ...node, attrs };
+  });
+}
+
 /**
  * Point an existing image node at a new asset. The old alt text is deliberately
  * preserved: replacing the bytes must never delete user-authored text, and the

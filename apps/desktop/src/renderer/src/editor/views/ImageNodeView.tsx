@@ -35,7 +35,7 @@ import {
   type ImageAuthoringMode,
   type NormalizedRect,
 } from '../../lib/image-anchor';
-import { beginImageAnchorAuthoring } from '../../lib/image-authoring';
+import { beginImageAnchorAuthoring, beginImageCropAuthoring } from '../../lib/image-authoring';
 import { openImageMenu } from '../../actions';
 import type { ImageSelectionAnchor } from '../../lib/anchor-selection';
 import { assetUrlFor } from '../../lib/asset-url';
@@ -214,9 +214,15 @@ export function ImageNodeView({ node, editor, getPos }: NodeViewProps): JSX.Elem
     request !== null && request.blockId === blockId && samePath(request.path, nodePath)
       ? request
       : null;
-  const authoringMode: ImageAuthoringMode | null = authoring?.mode ?? null;
+  const authoringMode = authoring?.mode ?? null;
+  const isCropMode = authoringMode === 'crop';
+  const isFullCrop =
+    crop.x <= 0.001 && crop.y <= 0.001 && crop.width >= 0.999 && crop.height >= 0.999;
+  const activeCrop = isCropMode ? { x: 0, y: 0, width: 1, height: 1 } : crop;
   const requestKey =
-    authoring === null ? '' : `${authoring.blockId}:${authoring.path.join('.')}:${authoring.mode}`;
+    authoring === null
+      ? ''
+      : `${authoring.blockId}:${authoring.path.join('.')}:${authoring.mode}:${authoring.anchorId ?? ''}`;
 
   // A new authoring request starts clean; the old draft never leaks across
   // images or modes. Opening/cancelling remains a pure view-state change.
@@ -337,13 +343,13 @@ export function ImageNodeView({ node, editor, getPos }: NodeViewProps): JSX.Elem
     const box = clientBox(frameRef.current);
     if (box === null) return null;
     if (asPoint) {
-      const rect = normalizedPointFromClient(box, point, crop);
-      const display = rect === null ? null : displayRectForAnchor(rect, crop);
+      const rect = normalizedPointFromClient(box, point, activeCrop);
+      const display = rect === null ? null : displayRectForAnchor(rect, activeCrop);
       return rect === null || display === null ? null : { rect, display, point: true };
     }
     if (start === null) return null;
-    const rect = normalizedRegionFromClient(box, start, point, crop);
-    const display = rect === null ? null : displayRectForAnchor(rect, crop);
+    const rect = normalizedRegionFromClient(box, start, point, activeCrop);
+    const display = rect === null ? null : displayRectForAnchor(rect, activeCrop);
     return rect === null || display === null ? null : { rect, display, point: false };
   };
 
@@ -354,7 +360,8 @@ export function ImageNodeView({ node, editor, getPos }: NodeViewProps): JSX.Elem
     const box = clientBox(frameRef.current);
     if (box === null) return;
     event.currentTarget.setPointerCapture(event.pointerId);
-    const point = authoringMode === 'point' || event.altKey;
+    const point =
+      !isCropMode && (authoringMode === 'point' || event.altKey);
     setDrawing({ start: { x: event.clientX, y: event.clientY }, point });
     setNotice(null);
     const next = draftFromPointer(
@@ -408,6 +415,16 @@ export function ImageNodeView({ node, editor, getPos }: NodeViewProps): JSX.Elem
 
   const commitPending = (): void => {
     if (pending === null || runtime === null || location === null) return;
+    if (isCropMode) {
+      void runtime.setImageCrop(blockId, nodePath, pending.rect).then((outcome) => {
+        if (!outcome.ok) {
+          setNotice(outcome.message ?? 'Could not crop this image.');
+          return;
+        }
+        cancelAuthoring();
+      });
+      return;
+    }
     const draft = {
       blockId,
       nodePath,
@@ -423,6 +440,18 @@ export function ImageNodeView({ node, editor, getPos }: NodeViewProps): JSX.Elem
       binding: imageAnchorBinding(draft),
       selector: imageAnchorSelector(draft),
     };
+    if (authoring?.anchorId !== undefined) {
+      void runtime
+        .repairAnchor(authoring.anchorId, selection.selector, selection.binding)
+        .then((outcome) => {
+          if (!outcome.ok) {
+            setNotice(outcome.message ?? 'Could not update the image anchor.');
+            return;
+          }
+          cancelAuthoring();
+        });
+      return;
+    }
     void runtime.branchFromSelection(selection).then((outcome) => {
       if (!outcome.ok) {
         setNotice(outcome.message ?? 'Could not branch from the image region.');
@@ -489,11 +518,18 @@ export function ImageNodeView({ node, editor, getPos }: NodeViewProps): JSX.Elem
 
   const pendingLabel =
     pending === null ? '' : pending.point ? 'point' : 'region';
-  const instruction =
-    authoringMode === 'point'
-      ? 'Click the image to place a point, or press Esc to cancel.'
-      : 'Drag a rectangle over the image. Hold ⌥ to place a point instead.';
+  const instruction = isCropMode
+    ? 'Drag a rectangle over the image to crop it.'
+    : authoring?.anchorId !== undefined
+      ? 'Drag a new rectangle (or hold ⌥ for a point) to update this anchor.'
+      : authoringMode === 'point'
+        ? 'Click the image to place a point, or press Esc to cancel.'
+        : 'Drag a rectangle over the image. Hold ⌥ to place a point instead.';
   const showToolbar = !missing && !readOnly && (ui.selectedBlockId === blockId || authoring !== null);
+  const croppedAspect =
+    !isFullCrop && !isCropMode && width !== undefined && height !== undefined
+      ? (width * crop.width) / (height * crop.height)
+      : undefined;
 
   return (
     <NodeViewWrapper
@@ -505,17 +541,41 @@ export function ImageNodeView({ node, editor, getPos }: NodeViewProps): JSX.Elem
       contentEditable={false}
     >
       <div className="nf-image-frame" ref={frameRef} data-image-frame={assetId}>
-        <img
-          className="nf-image-el"
-          src={src}
-          alt={alt}
-          {...(assetId.length === 0 ? {} : { 'data-asset-id': assetId })}
-          {...(width === undefined ? {} : { width })}
-          {...(height === undefined ? {} : { height })}
-          draggable={false}
-          onError={() => setFailed(true)}
-          onClick={selectImageNode}
-        />
+        {!isFullCrop && !isCropMode ? (
+          <div
+            className="nf-image-crop-box"
+            data-image-cropped="true"
+            style={croppedAspect === undefined ? undefined : { aspectRatio: `${croppedAspect}` }}
+          >
+            <img
+              className="nf-image-el"
+              src={src}
+              alt={alt}
+              {...(assetId.length === 0 ? {} : { 'data-asset-id': assetId })}
+              draggable={false}
+              style={{
+                left: `${(-crop.x / crop.width) * 100}%`,
+                top: `${(-crop.y / crop.height) * 100}%`,
+                width: `${(1 / crop.width) * 100}%`,
+                height: `${(1 / crop.height) * 100}%`,
+              }}
+              onError={() => setFailed(true)}
+              onClick={selectImageNode}
+            />
+          </div>
+        ) : (
+          <img
+            className="nf-image-el"
+            src={src}
+            alt={alt}
+            {...(assetId.length === 0 ? {} : { 'data-asset-id': assetId })}
+            {...(width === undefined ? {} : { width })}
+            {...(height === undefined ? {} : { height })}
+            draggable={false}
+            onError={() => setFailed(true)}
+            onClick={selectImageNode}
+          />
+        )}
         {imageAnchors.length > 0 ? (
           <div className="nf-image-regions" data-image-region-layer={assetId}>
             {imageAnchors.map((marker) => (
@@ -657,12 +717,37 @@ export function ImageNodeView({ node, editor, getPos }: NodeViewProps): JSX.Elem
               >
                 Add point
               </button>
+              <button
+                type="button"
+                className="nf-image-action"
+                data-image-action="crop"
+                onClick={() => {
+                  if (runtime !== null && location !== null) {
+                    beginImageCropAuthoring(runtime, blockId, nodePath);
+                  }
+                }}
+              >
+                Crop
+              </button>
             </>
           ) : pending === null ? (
             <>
               <span className="nf-image-action-note" role="status" data-image-authoring-note="true">
                 {instruction}
               </span>
+              {isCropMode && !isFullCrop ? (
+                <button
+                  type="button"
+                  className="nf-image-action"
+                  data-image-authoring-action="reset-crop"
+                  onClick={() => {
+                    if (runtime === null) return;
+                    void runtime.setImageCrop(blockId, nodePath, null).then(() => cancelAuthoring());
+                  }}
+                >
+                  Reset crop
+                </button>
+              ) : null}
               <button
                 type="button"
                 className="nf-image-action"
@@ -682,7 +767,15 @@ export function ImageNodeView({ node, editor, getPos }: NodeViewProps): JSX.Elem
                 data-image-authoring-kind={pendingLabel}
                 onClick={commitPending}
               >
-                {pending.point ? 'Branch from point' : 'Branch from region'}
+                {isCropMode
+                  ? 'Apply crop'
+                  : authoring?.anchorId !== undefined
+                    ? pending.point
+                      ? 'Update point'
+                      : 'Update region'
+                    : pending.point
+                      ? 'Branch from point'
+                      : 'Branch from region'}
               </button>
               <button
                 type="button"

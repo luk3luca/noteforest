@@ -118,8 +118,17 @@ export function createUiSession({ tempRoot }) {
   }
 
   async function chooseMenuItem(name) {
-    await current().getByRole('menuitem', { name }).click();
-    await current().locator('.nf-menu').waitFor({ state: 'detached' });
+    const target = current().getByRole('menuitem', { name });
+    if ((await target.count()) === 0) {
+      const submenus = current().locator('.nf-menu [data-menu-submenu="true"]');
+      const count = await submenus.count();
+      for (let index = 0; index < count; index += 1) {
+        await submenus.nth(index).click();
+        if ((await target.count()) > 0) break;
+      }
+    }
+    await target.click();
+    await current().locator('.nf-menu').first().waitFor({ state: 'detached' });
   }
 
   /** First text occurrence of `word` in a block, as a ProseMirror node path. */

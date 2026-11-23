@@ -20,7 +20,8 @@ export function beginImageAnchorAuthoring(
   runtime: DocumentRuntime,
   blockId: string,
   path: readonly number[],
-  mode: ImageAuthoringMode,
+  mode: ImageAuthoringMode | 'crop',
+  anchorId?: string,
 ): boolean {
   if (!runtime.editable) {
     toast.error('This note is open read-only.');
@@ -60,8 +61,17 @@ export function beginImageAnchorAuthoring(
     blockId,
     path: [...path],
     mode,
+    ...(anchorId === undefined ? {} : { anchorId }),
   });
   return true;
+}
+
+export function beginImageCropAuthoring(
+  runtime: DocumentRuntime,
+  blockId: string,
+  path: readonly number[],
+): boolean {
+  return beginImageAnchorAuthoring(runtime, blockId, path, 'crop');
 }
 
 export function cancelImageAnchorAuthoring(runtime: DocumentRuntime): void {

@@ -61,6 +61,7 @@ import {
   contentWithImage,
   contentWithImageAlt,
   contentWithImageAsset,
+  contentWithImageCrop,
   defaultImageAlt,
   imageNodeFor,
 } from '../lib/image';
@@ -995,6 +996,30 @@ export class DocumentRuntime {
       const block = this.document.blocks[blockId];
       if (block === undefined) return { ok: false, message: 'This block no longer exists.' };
       const content = contentWithImageAlt(block.content, path, alt.trim());
+      return this.applyStructuralLocked(
+        { type: 'block.editContent', blockId, content },
+        { focusBlockId: blockId },
+      );
+    });
+  }
+
+  /** Set or clear one image's normalized crop rectangle through block content. */
+  async setImageCrop(
+    blockId: string,
+    path: readonly number[],
+    crop: { x: number; y: number; width: number; height: number } | null,
+  ): Promise<ApplyOutcome> {
+    if (!this.editable) {
+      return { ok: false, message: 'This note is open read-only.' };
+    }
+    return this.session.queue.run(async () => {
+      const committed = await this.commitContentInternal();
+      if (!committed) {
+        return { ok: false, message: this.saveError ?? 'The pending edit wasn’t saved.' };
+      }
+      const block = this.document.blocks[blockId];
+      if (block === undefined) return { ok: false, message: 'This block no longer exists.' };
+      const content = contentWithImageCrop(block.content, path, crop);
       return this.applyStructuralLocked(
         { type: 'block.editContent', blockId, content },
         { focusBlockId: blockId },

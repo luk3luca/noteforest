@@ -91,6 +91,10 @@ const CanonicalImage = Image.extend({
             ? { 'data-nf-unavailable': attributes['unavailable'] }
             : {},
       },
+      crop: {
+        default: null,
+        rendered: false,
+      },
       anchorIds: anchorIdsAttribute(),
     };
   },

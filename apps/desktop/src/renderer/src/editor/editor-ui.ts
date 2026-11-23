@@ -18,7 +18,9 @@ export interface EditorAnchorSelection {
 export interface EditorImageAuthoring {
   blockId: string;
   path: number[];
-  mode: ImageAuthoringMode;
+  mode: ImageAuthoringMode | 'crop';
+  /** Present when re-picking the region/point of an existing image anchor. */
+  anchorId?: string;
 }
 
 interface UiState {

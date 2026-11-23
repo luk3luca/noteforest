@@ -422,6 +422,38 @@ export class FormulaNodeView {
     }
     const copyButton = this.actionButton('Copy formula', 'copy-formula');
     copyButton.addEventListener('click', () => this.copyFormula());
+const FORMULA_PALETTE_ITEMS: ReadonlyArray<{
+  label: string;
+  title: string;
+  latex: string;
+  caretBack?: number;
+}> = [
+  { label: 'a/b', title: 'Fraction', latex: '\\frac{}{}', caretBack: 3 },
+  { label: '√x', title: 'Square root', latex: '\\sqrt{}', caretBack: 1 },
+  { label: 'xⁿ', title: 'Superscript', latex: '^{}', caretBack: 1 },
+  { label: 'xₙ', title: 'Subscript', latex: '_{}', caretBack: 1 },
+  { label: '∑', title: 'Sum', latex: '\\sum_{i=1}^{n} ', caretBack: 0 },
+  { label: '∫', title: 'Integral', latex: '\\int_{a}^{b} ', caretBack: 0 },
+  { label: 'v⃗', title: 'Vector', latex: '\\vec{}', caretBack: 1 },
+  { label: 'α', title: 'alpha', latex: '\\alpha ' },
+  { label: 'β', title: 'beta', latex: '\\beta ' },
+  { label: 'θ', title: 'theta', latex: '\\theta ' },
+  { label: 'λ', title: 'lambda', latex: '\\lambda ' },
+  { label: 'μ', title: 'mu', latex: '\\mu ' },
+  { label: 'π', title: 'pi', latex: '\\pi ' },
+  { label: 'σ', title: 'sigma', latex: '\\sigma ' },
+  { label: '∂', title: 'Partial derivative', latex: '\\partial ' },
+  { label: '∇', title: 'Nabla', latex: '\\nabla ' },
+  { label: '∞', title: 'Infinity', latex: '\\infty ' },
+  { label: '≤', title: 'Less or equal', latex: '\\le ' },
+  { label: '≥', title: 'Greater or equal', latex: '\\ge ' },
+  { label: '≠', title: 'Not equal', latex: '\\ne ' },
+  { label: '≈', title: 'Approximately', latex: '\\approx ' },
+  { label: '∈', title: 'Element of', latex: '\\in ' },
+  { label: '→', title: 'Right arrow', latex: '\\to ' },
+  { label: '⇒', title: 'Implies', latex: '\\Rightarrow ' },
+];
+
     const kindButton = this.actionButton(this.block ? 'Inline' : 'Block', 'toggle-formula-kind');
     kindButton.dataset['formulaKindTarget'] = this.block ? 'inline' : 'block';
     kindButton.setAttribute(
@@ -430,14 +462,58 @@ export class FormulaNodeView {
     );
     kindButton.title = this.block ? 'Convert to inline formula' : 'Convert to block formula';
     kindButton.addEventListener('click', () => this.toggleKind());
+    const paletteButton = this.actionButton('Symbols', 'toggle-palette');
+    paletteButton.setAttribute('aria-expanded', 'false');
+    paletteButton.title = 'Toggle symbol and template palette';
+
+    const palette = document.createElement('div');
+    palette.className = 'nf-formula-palette';
+    palette.dataset['formulaPalette'] = 'true';
+    palette.hidden = true;
+    for (const item of FORMULA_PALETTE_ITEMS) {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'nf-formula-palette-chip';
+      chip.textContent = item.label;
+      chip.title = `${item.title} (${item.latex.trim()})`;
+      chip.dataset['formulaSnippet'] = item.latex;
+      chip.addEventListener('mousedown', (event) => event.preventDefault());
+      chip.addEventListener('click', () => {
+        const start = textarea.selectionStart;
+        const end = textarea.selectionEnd;
+        const selected = textarea.value.slice(start, end);
+        let insert = item.latex;
+        let nextCaret = start + insert.length - (item.caretBack ?? 0);
+        if (selected.length > 0 && insert.includes('{}')) {
+          const brace = insert.indexOf('{}');
+          insert = `${insert.slice(0, brace + 1)}${selected}${insert.slice(brace + 1)}`;
+          nextCaret = start + brace + 1 + selected.length;
+        }
+        textarea.setRangeText(insert, start, end, 'end');
+        textarea.setSelectionRange(nextCaret, nextCaret);
+        textarea.focus();
+        if (this.preview !== null) {
+          renderKatex(this.preview, unwrapFormulaSource(textarea.value), this.block);
+        }
+        this.syncTerm();
+      });
+      palette.append(chip);
+    }
+    paletteButton.addEventListener('click', () => {
+      const nextOpen = palette.hidden;
+      palette.hidden = !nextOpen;
+      paletteButton.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+      textarea.focus();
+    });
+
     if (termButton === null) {
       // A Markdown guest file has no blocks or anchors, so "Branch from term"
       // would be a dead control. The row keeps Copy formula and Inline/Block.
       actions.dataset['formulaNoBranch'] = 'true';
       actions.title = 'Markdown files have no block anchors or branches.';
-      actions.append(copyButton, kindButton);
+      actions.append(copyButton, kindButton, paletteButton);
     } else {
-      actions.append(termButton, copyButton, kindButton);
+      actions.append(termButton, copyButton, kindButton, paletteButton);
     }
     this.termButton = termButton;
     this.copyButton = copyButton;
@@ -446,7 +522,7 @@ export class FormulaNodeView {
     preview.className = 'nf-formula-preview';
     preview.setAttribute('aria-hidden', 'true');
 
-    editor.append(open, textarea, close, actions, preview);
+    editor.append(open, textarea, close, actions, palette, preview);
     this.textarea = textarea;
     this.preview = preview;
     return editor;

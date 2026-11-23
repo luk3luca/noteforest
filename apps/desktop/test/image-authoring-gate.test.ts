@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  contentWithImageCrop,
   imageAnchorAuthoringGate,
   imageAuthoringDisabledSuffix,
 } from '../src/renderer/src/lib/image';
@@ -66,5 +67,26 @@ describe('image anchor authoring availability gate', () => {
     );
     expect(imageAuthoringDisabledSuffix('asset-missing')).toBe(' — image file missing');
     expect(imageAuthoringDisabledSuffix('asset-changed')).toBe(' — image asset changed');
+  });
+
+  it('sets and clears normalized image crop attributes', () => {
+    const content = {
+      type: 'doc',
+      children: [{ type: 'image', attrs: { assetId: ASSET_ID, width: 400, height: 300 } }],
+    };
+    const cropped = contentWithImageCrop(content, [0], {
+      x: 0.12345,
+      y: 0.25,
+      width: 0.5,
+      height: 0.5,
+    });
+    expect(cropped.children?.[0]?.attrs?.['crop']).toEqual({
+      x: 0.1235,
+      y: 0.25,
+      width: 0.5,
+      height: 0.5,
+    });
+    const reset = contentWithImageCrop(cropped, [0], null);
+    expect(reset.children?.[0]?.attrs?.['crop']).toBeUndefined();
   });
 });
