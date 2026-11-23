@@ -1252,6 +1252,29 @@ describe('NoteForest special text editing', () => {
     );
     assert.equal(await h.clipboardText(), `$${latex}+z$`);
 
+    // Symbols palette inserts snippets with working ⌘Z / ⇧⌘Z and expands with "…".
+    await actions.locator('[data-testid="toggle-palette"]').click();
+    const palette = card(blockId).locator('[data-formula-palette="true"]');
+    await palette.waitFor({ state: 'visible' });
+    await source.press('End');
+    const beforeSymbol = await source.inputValue();
+    await palette.locator('[data-formula-snippet="\\\\alpha "]').click();
+    assert.equal(await source.inputValue(), `${beforeSymbol}\\alpha `);
+    await page.keyboard.press('Meta+z');
+    assert.equal(await source.inputValue(), beforeSymbol);
+    await page.keyboard.press('Shift+Meta+z');
+    assert.equal(await source.inputValue(), `${beforeSymbol}\\alpha `);
+    await page.keyboard.press('Meta+z');
+    assert.equal(await source.inputValue(), beforeSymbol);
+    await palette.locator('[data-testid="toggle-more-symbols"]').click();
+    const morePalette = palette.locator('[data-formula-palette-more="true"]');
+    await morePalette.waitFor({ state: 'visible' });
+    await morePalette.locator('[data-formula-snippet="\\\\forall "]').click();
+    assert.equal(await source.inputValue(), `${beforeSymbol}\\forall `);
+    await page.keyboard.press('Meta+z');
+    assert.equal(await source.inputValue(), beforeSymbol);
+    await ui.selectRange(source, 0, latex.length);
+
     // Branch from the term keeps the existing flow: the source closes, a child
     // and the term anchor are created.
     await termAction.click();
