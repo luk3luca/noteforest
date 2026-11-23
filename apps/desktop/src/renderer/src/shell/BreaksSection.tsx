@@ -24,7 +24,7 @@ import { usePageSettings, useSettingsStore } from '../state/settings';
 import { useRuntime } from '../state/registry';
 import { useShell } from '../state/shell';
 import type { DocumentRuntime } from '../state/runtime';
-import { pageSettingsAuthoringEnabled, READ_MODE_TITLE } from '../lib/editability';
+import { pageSettingsAuthoringEnabled, readOnlyReasonTitle } from '../lib/editability';
 import { blockTitle } from '../lib/tree';
 import {
   manualBreakRows,
@@ -146,7 +146,7 @@ function BreaksList({
                   className="nf-row-menu nf-breaks-remove"
                   data-break-remove={row.blockId}
                   aria-label={`Remove break before ${row.title}`}
-                  title={editingEnabled ? 'Remove break' : READ_MODE_TITLE}
+                  title={editingEnabled ? 'Remove break' : readOnlyReasonTitle(runtime)}
                   disabled={!editingEnabled}
                   onClick={() => setManualBreak(row.blockId, false)}
                 >

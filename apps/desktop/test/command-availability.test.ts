@@ -156,13 +156,15 @@ describe('the availability matrix', () => {
     }
   });
 
-  it('keeps the shipped read-only sentence for a locked note (D3, known issue)', () => {
-    // Continuous Edit on a read-only note: canAuthor is false, so the Read
-    // sentence is the shipped defect recorded in the report.
-    const locked = { ...CONTEXTS.NE!, canAuthor: false };
+  it('reports READ_ONLY instead of READ_MODE for a read-only or locked note (D3)', () => {
+    const locked = { ...CONTEXTS.NE!, canAuthor: false, readOnlyNote: true };
     expect(availabilityFor('undo', locked)).toEqual({
       kind: 'disabled',
-      reason: COMMAND_REASONS.READ_MODE,
+      reason: COMMAND_REASONS.READ_ONLY,
+    });
+    expect(availabilityFor('new-chapter', locked)).toEqual({
+      kind: 'disabled',
+      reason: COMMAND_REASONS.READ_ONLY,
     });
   });
 
@@ -179,10 +181,11 @@ describe('the availability matrix', () => {
     expect(availabilityFor('new-document', CONTEXTS.N!)).toEqual({ kind: 'enabled' });
   });
 
-  it('keeps the five reason sentences and no sixth', () => {
+  it('keeps the six reason sentences and no seventh', () => {
     expect(COMMAND_REASONS).toEqual({
       NO_DOCUMENT: 'Open a document first',
       READ_MODE: 'Read mode — switch to Continuous Edit to run this command',
+      READ_ONLY: 'Read-only note — this note cannot be edited',
       GUEST_EXPORT: 'Markdown files have no Page or PDF export.',
       NO_SELECTION: 'Select a block first.',
       EXPORT_NO_NOTE: 'Open a note before exporting a PDF.',

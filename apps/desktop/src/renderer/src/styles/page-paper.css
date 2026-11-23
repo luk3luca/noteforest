@@ -283,6 +283,14 @@
   text-align: center;
 }
 
+/* Display formulas still measure their unbroken width in min-content sizing,
+   but wrap at top-level operators inside a constrained Page/Print card
+   instead of overflowing horizontally. */
+.nf-page-scope .nf-measure-card:not(.nf-width-min) .nf-math-display .katex,
+.nf-page-scope .nf-page-fragment-card .nf-math-display .katex {
+  white-space: normal;
+}
+
 .nf-page-scope .nf-math-error {
   color: #a23b32;
   font-family: var(--mono-font);

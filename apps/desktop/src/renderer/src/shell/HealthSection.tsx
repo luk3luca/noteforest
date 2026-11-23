@@ -39,7 +39,7 @@ import {
   filterDocumentHealthRows,
   type DocumentHealthRow,
 } from '../lib/document-health';
-import { editingEnabledFor, READ_MODE_TITLE } from '../lib/editability';
+import { editingEnabledFor, readOnlyReasonTitle } from '../lib/editability';
 import {
   UNUSED_IMAGES_SECTION_TITLE,
   unusedImagesActionLabel,
@@ -449,7 +449,7 @@ export function HealthSection(): JSX.Element {
               className="nf-button nf-health-unused-action"
               data-health-unused-action="true"
               disabled={!cleanupEnabled}
-              title={cleanupEnabled ? undefined : READ_MODE_TITLE}
+              title={cleanupEnabled ? undefined : readOnlyReasonTitle(runtime)}
               onClick={() =>
                 openDialog({
                   kind: 'unused-images',

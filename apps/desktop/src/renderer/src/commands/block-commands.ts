@@ -197,7 +197,13 @@ export function blockCommandDecision(
     return { kind: 'disabled', reason: COMMAND_REASONS.NO_DOCUMENT };
   }
   if (command.requirement === 'author' && !context.canAuthor) {
-    return { kind: 'disabled', reason: COMMAND_REASONS.READ_MODE };
+    return {
+      kind: 'disabled',
+      reason:
+        context.readOnlyNote === true
+          ? COMMAND_REASONS.READ_ONLY
+          : COMMAND_REASONS.READ_MODE,
+    };
   }
   const reason = command.unavailableReason?.();
   return reason === undefined ? { kind: 'enabled' } : { kind: 'disabled', reason };

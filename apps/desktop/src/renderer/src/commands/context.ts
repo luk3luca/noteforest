@@ -28,6 +28,7 @@ export function commandContext(): CommandContext {
     layout: activeDocumentLayout(),
     mode: activeInteractionMode(),
     canAuthor: activeEditingEnabled(),
+    readOnlyNote: runtime !== null && !runtime.editable,
     hasSelection: runtime?.selectedBlockId !== null && runtime?.selectedBlockId !== undefined,
     findBarOpen: state.findOpen,
     findActive: findSurfaceActive(state),

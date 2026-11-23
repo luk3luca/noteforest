@@ -50,7 +50,7 @@ import {
   openReferenceMenu,
   requestBlockDelete,
 } from '../actions';
-import { editingEnabledFor, READ_MODE_TITLE } from '../lib/editability';
+import { editingEnabledFor, readOnlyReasonTitle } from '../lib/editability';
 import { showsChapterCanvas } from '../lib/chapters';
 import { getScroll, recordScroll } from '../state/session';
 import { useRuntime } from '../state/registry';
@@ -900,7 +900,7 @@ function EditorSurface({
               className="nf-canvas-action"
               data-canvas-action="add-chapter"
               disabled={!editingEnabled}
-              title={editingEnabled ? 'Add chapter' : READ_MODE_TITLE}
+              title={editingEnabled ? 'Add chapter' : readOnlyReasonTitle(runtime)}
               onClick={() => {
                 void createChapter();
               }}
