@@ -346,11 +346,55 @@ export class FormulaNodeView {
     textarea.rows = this.block ? 2 : 1;
     textarea.value = this.latex();
     this.cleanupTextKeys = installLocalTextKeys(textarea);
-    textarea.addEventListener('input', () => {
+
+    interface DraftSnapshot {
+      value: string;
+      start: number;
+      end: number;
+    }
+    const endPos = textarea.value.length;
+    let lastSnapshot: DraftSnapshot = { value: textarea.value, start: endPos, end: endPos };
+    const undoStack: DraftSnapshot[] = [];
+    const redoStack: DraftSnapshot[] = [];
+    const syncPreviewAndTerm = (): void => {
       if (this.preview !== null) {
         renderKatex(this.preview, unwrapFormulaSource(textarea.value), this.block);
       }
       this.syncTerm();
+    };
+    const recordDraftChange = (): void => {
+      const next: DraftSnapshot = {
+        value: textarea.value,
+        start: textarea.selectionStart ?? textarea.value.length,
+        end: textarea.selectionEnd ?? textarea.value.length,
+      };
+      if (next.value !== lastSnapshot.value) {
+        undoStack.push(lastSnapshot);
+        redoStack.length = 0;
+      }
+      lastSnapshot = next;
+      syncPreviewAndTerm();
+    };
+    const applyDraftHistory = (action: 'undo' | 'redo'): void => {
+      const source = action === 'undo' ? undoStack : redoStack;
+      const target = action === 'undo' ? redoStack : undoStack;
+      const snapshot = source.pop();
+      if (snapshot === undefined) return;
+      target.push({
+        value: textarea.value,
+        start: textarea.selectionStart ?? textarea.value.length,
+        end: textarea.selectionEnd ?? textarea.value.length,
+      });
+      textarea.value = snapshot.value;
+      textarea.setSelectionRange(snapshot.start, snapshot.end);
+      lastSnapshot = snapshot;
+      syncPreviewAndTerm();
+    };
+
+    textarea.addEventListener('input', recordDraftChange);
+    textarea.addEventListener('nf-formula-history', (event) => {
+      const action = (event as CustomEvent<{ action?: 'undo' | 'redo' }>).detail?.action;
+      if (action === 'undo' || action === 'redo') applyDraftHistory(action);
     });
     textarea.addEventListener('select', () => this.syncTerm());
     textarea.addEventListener('keyup', () => this.syncTerm());
@@ -381,7 +425,14 @@ export class FormulaNodeView {
       this.commitSource(false);
     });
     textarea.addEventListener('keydown', (event) => {
-      const commitChord = event.key === 'Enter' && (event.metaKey || event.ctrlKey);
+      const mod = event.metaKey || event.ctrlKey;
+      if (mod && !event.altKey && event.key.toLowerCase() === 'z') {
+        event.preventDefault();
+        event.stopPropagation();
+        applyDraftHistory(event.shiftKey ? 'redo' : 'undo');
+        return;
+      }
+      const commitChord = event.key === 'Enter' && mod;
       if (commitChord && this.pageOverlay !== null) {
         // Page Edit hint: “Esc or ⌘⏎ commits”. One ⌘⏎ commits the formula
         // source and the block overlay in one structural undo. The panel is
@@ -422,12 +473,14 @@ export class FormulaNodeView {
     }
     const copyButton = this.actionButton('Copy formula', 'copy-formula');
     copyButton.addEventListener('click', () => this.copyFormula());
-const FORMULA_PALETTE_ITEMS: ReadonlyArray<{
+interface FormulaPaletteItem {
   label: string;
   title: string;
   latex: string;
   caretBack?: number;
-}> = [
+}
+
+const FORMULA_PALETTE_ITEMS: ReadonlyArray<FormulaPaletteItem> = [
   { label: 'a/b', title: 'Fraction', latex: '\\frac{}{}', caretBack: 3 },
   { label: '√x', title: 'Square root', latex: '\\sqrt{}', caretBack: 1 },
   { label: 'xⁿ', title: 'Superscript', latex: '^{}', caretBack: 1 },
@@ -454,6 +507,85 @@ const FORMULA_PALETTE_ITEMS: ReadonlyArray<{
   { label: '⇒', title: 'Implies', latex: '\\Rightarrow ' },
 ];
 
+const FORMULA_PALETTE_MORE_GROUPS: ReadonlyArray<{
+  label: string;
+  items: ReadonlyArray<FormulaPaletteItem>;
+}> = [
+  {
+    label: 'Greek',
+    items: [
+      { label: 'γ', title: 'gamma', latex: '\\gamma ' },
+      { label: 'δ', title: 'delta', latex: '\\delta ' },
+      { label: 'ε', title: 'epsilon', latex: '\\varepsilon ' },
+      { label: 'η', title: 'eta', latex: '\\eta ' },
+      { label: 'ρ', title: 'rho', latex: '\\rho ' },
+      { label: 'τ', title: 'tau', latex: '\\tau ' },
+      { label: 'φ', title: 'phi', latex: '\\varphi ' },
+      { label: 'ψ', title: 'psi', latex: '\\psi ' },
+      { label: 'ω', title: 'omega', latex: '\\omega ' },
+      { label: 'Γ', title: 'Gamma', latex: '\\Gamma ' },
+      { label: 'Δ', title: 'Delta', latex: '\\Delta ' },
+      { label: 'Θ', title: 'Theta', latex: '\\Theta ' },
+      { label: 'Λ', title: 'Lambda', latex: '\\Lambda ' },
+      { label: 'Σ', title: 'Sigma', latex: '\\Sigma ' },
+      { label: 'Φ', title: 'Phi', latex: '\\Phi ' },
+      { label: 'Ω', title: 'Omega', latex: '\\Omega ' },
+    ],
+  },
+  {
+    label: 'Calculus',
+    items: [
+      { label: '∏', title: 'Product', latex: '\\prod_{i=1}^{n} ', caretBack: 0 },
+      { label: 'lim', title: 'Limit', latex: '\\lim_{x \\to } ', caretBack: 2 },
+      { label: '∂/∂x', title: 'Partial fraction', latex: '\\frac{\\partial }{\\partial }', caretBack: 12 },
+      { label: 'ⁿ√x', title: 'nth root', latex: '\\sqrt[]{}', caretBack: 3 },
+      { label: '·', title: 'Dot product', latex: '\\cdot ' },
+      { label: '×', title: 'Cross / times', latex: '\\times ' },
+      { label: '÷', title: 'Divide', latex: '\\div ' },
+      { label: '±', title: 'Plus-minus', latex: '\\pm ' },
+      { label: '∓', title: 'Minus-plus', latex: '\\mp ' },
+    ],
+  },
+  {
+    label: 'Logic',
+    items: [
+      { label: '≡', title: 'Equivalent', latex: '\\equiv ' },
+      { label: '≅', title: 'Congruent', latex: '\\cong ' },
+      { label: '∝', title: 'Proportional', latex: '\\propto ' },
+      { label: '≪', title: 'Much less', latex: '\\ll ' },
+      { label: '≫', title: 'Much greater', latex: '\\gg ' },
+      { label: '∀', title: 'For all', latex: '\\forall ' },
+      { label: '∃', title: 'Exists', latex: '\\exists ' },
+      { label: '¬', title: 'Negation', latex: '\\neg ' },
+      { label: '∧', title: 'Logical AND', latex: '\\land ' },
+      { label: '∨', title: 'Logical OR', latex: '\\lor ' },
+      { label: '⇔', title: 'If and only if', latex: '\\iff ' },
+    ],
+  },
+  {
+    label: 'Sets & Wrap',
+    items: [
+      { label: '∉', title: 'Not element of', latex: '\\notin ' },
+      { label: '⊂', title: 'Subset', latex: '\\subset ' },
+      { label: '⊆', title: 'Subset or equal', latex: '\\subseteq ' },
+      { label: '∪', title: 'Union', latex: '\\cup ' },
+      { label: '∩', title: 'Intersection', latex: '\\cap ' },
+      { label: '∅', title: 'Empty set', latex: '\\emptyset ' },
+      { label: 'ℝ', title: 'Reals', latex: '\\mathbb{R}' },
+      { label: 'ℕ', title: 'Naturals', latex: '\\mathbb{N}' },
+      { label: 'ℤ', title: 'Integers', latex: '\\mathbb{Z}' },
+      { label: 'ℂ', title: 'Complex', latex: '\\mathbb{C}' },
+      { label: '←', title: 'Left arrow', latex: '\\leftarrow ' },
+      { label: '↔', title: 'Left-right arrow', latex: '\\leftrightarrow ' },
+      { label: 'x̂', title: 'Hat', latex: '\\hat{}', caretBack: 1 },
+      { label: 'x̄', title: 'Bar', latex: '\\bar{}', caretBack: 1 },
+      { label: 'x̃', title: 'Tilde', latex: '\\tilde{}', caretBack: 1 },
+      { label: '( )', title: 'Scaled parens', latex: '\\left(  \\right)', caretBack: 8 },
+      { label: 'matrix', title: '2×2 matrix', latex: '\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}', caretBack: 0 },
+    ],
+  },
+];
+
     const kindButton = this.actionButton(this.block ? 'Inline' : 'Block', 'toggle-formula-kind');
     kindButton.dataset['formulaKindTarget'] = this.block ? 'inline' : 'block';
     kindButton.setAttribute(
@@ -470,7 +602,8 @@ const FORMULA_PALETTE_ITEMS: ReadonlyArray<{
     palette.className = 'nf-formula-palette';
     palette.dataset['formulaPalette'] = 'true';
     palette.hidden = true;
-    for (const item of FORMULA_PALETTE_ITEMS) {
+
+    const appendPaletteChip = (container: HTMLElement, item: FormulaPaletteItem): void => {
       const chip = document.createElement('button');
       chip.type = 'button';
       chip.className = 'nf-formula-palette-chip';
@@ -492,18 +625,56 @@ const FORMULA_PALETTE_ITEMS: ReadonlyArray<{
         textarea.setRangeText(insert, start, end, 'end');
         textarea.setSelectionRange(nextCaret, nextCaret);
         textarea.focus();
-        if (this.preview !== null) {
-          renderKatex(this.preview, unwrapFormulaSource(textarea.value), this.block);
-        }
-        this.syncTerm();
+        recordDraftChange();
       });
-      palette.append(chip);
+      container.append(chip);
+    };
+
+    for (const item of FORMULA_PALETTE_ITEMS) {
+      appendPaletteChip(palette, item);
     }
+
+    const moreButton = document.createElement('button');
+    moreButton.type = 'button';
+    moreButton.className = 'nf-formula-palette-chip';
+    moreButton.textContent = '…';
+    moreButton.title = 'More symbols';
+    moreButton.dataset['testid'] = 'toggle-more-symbols';
+    moreButton.setAttribute('aria-expanded', 'false');
+    moreButton.addEventListener('mousedown', (event) => event.preventDefault());
+
+    const moreContainer = document.createElement('div');
+    moreContainer.className = 'nf-formula-palette-more';
+    moreContainer.dataset['formulaPaletteMore'] = 'true';
+    moreContainer.hidden = true;
+    for (const group of FORMULA_PALETTE_MORE_GROUPS) {
+      const row = document.createElement('div');
+      row.className = 'nf-formula-palette-group';
+      const label = document.createElement('span');
+      label.className = 'nf-formula-palette-group-label';
+      label.textContent = group.label;
+      row.append(label);
+      for (const item of group.items) {
+        appendPaletteChip(row, item);
+      }
+      moreContainer.append(row);
+    }
+
+    moreButton.addEventListener('click', () => {
+      const nextOpen = moreContainer.hidden;
+      moreContainer.hidden = !nextOpen;
+      moreButton.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+      textarea.focus();
+      this.repositionPagePanel();
+    });
+
+    palette.append(moreButton, moreContainer);
     paletteButton.addEventListener('click', () => {
       const nextOpen = palette.hidden;
       palette.hidden = !nextOpen;
       paletteButton.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
       textarea.focus();
+      this.repositionPagePanel();
     });
 
     if (termButton === null) {

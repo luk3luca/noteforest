@@ -508,7 +508,17 @@ function runHistory(runtime: DocumentRuntime, action: HistoryAction): void {
   }
 }
 
+function dispatchFormulaSourceHistory(action: 'undo' | 'redo'): boolean {
+  const active = document.activeElement;
+  if (!(active instanceof HTMLTextAreaElement) || active.dataset['formulaSource'] !== 'true') {
+    return false;
+  }
+  active.dispatchEvent(new CustomEvent('nf-formula-history', { detail: { action } }));
+  return true;
+}
+
 export function undoActive(): void {
+  if (dispatchFormulaSourceHistory('undo')) return;
   const path = shell().activeTab;
   if (path !== null && isMarkdownPath(path)) {
     markdownHistory(path, 'undo');
@@ -521,6 +531,7 @@ export function undoActive(): void {
 }
 
 export function redoActive(): void {
+  if (dispatchFormulaSourceHistory('redo')) return;
   const path = shell().activeTab;
   if (path !== null && isMarkdownPath(path)) {
     markdownHistory(path, 'redo');

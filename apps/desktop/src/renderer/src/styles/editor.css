@@ -3501,6 +3501,34 @@ html[data-theme="light"][data-code-theme="monokai"] .nf-code-copy:hover {
   background: var(--surface-3);
 }
 
+.nf-formula-palette-more {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex-basis: 100%;
+  padding-top: 4px;
+  border-top: 1px dashed var(--border-1);
+}
+
+.nf-formula-palette-more[hidden] {
+  display: none;
+}
+
+.nf-formula-palette-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.nf-formula-palette-group-label {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-3);
+  margin-right: 4px;
+  min-width: 58px;
+}
+
 .nf-image-crop-box {
   position: relative;
   width: 100%;
