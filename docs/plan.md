@@ -8,8 +8,10 @@ No batch is committed. The product owner picks the next one from the lists below
 
 - Wide-table card expansion: works for long formulas/code, not for wide tables (in Continuous or
   Page, where wide tables stay capped at the standard card width instead of relaxing wider).
-- Structural `⌘Z` after creating a new block selects level -1 instead of the originating block
-  (level 0).
+- Structural `⌘Z` after adding a sibling via `+` on the bottom edge selects the parent instead of
+  the originating sibling (level -1 instead of level 0).
+- `⌘Z` after typing in a new child block (`A` edited → `B` → add child `B1` → type in `B1` →
+  `⌘Z` twice) undoes the text edit in `A` instead of deleting the empty child `B1`.
 
 **v2 input, useful:**
 
@@ -54,9 +56,14 @@ No batch is committed. The product owner picks the next one from the lists below
 6. **Wide-table card expansion does not apply to wide tables:** card expansion works for long
    formulas/code (`inlineFormulaWidth` / `mathBlock` / code), whereas wide tables stay capped at
    the standard card width instead of relaxing wider in Page (and Continuous).
-7. **Structural `⌘Z` after creating a new block selects level -1 instead of the originating block:**
-   when adding a child/grandchild and pressing `⌘Z`, selection lands one level above the
-   originating block instead of returning to the block where the command started (level 0).
+7. **Structural `⌘Z` after adding a sibling selects the parent instead of the originating sibling:**
+   when clicking `+` on the bottom edge of a sibling block to add another sibling and pressing `⌘Z`,
+   the new sibling is deleted but selection jumps to the parent instead of returning to the
+   originating sibling.
+8. **`⌘Z` after typing in a new child block undoes an earlier block's text instead of deleting the
+   new block:** edit block `A`, move to `B`, add child `B1`, type in `B1`, then press `⌘Z` twice —
+   the first `⌘Z` undoes the text in `B1`, and the second `⌘Z` undoes the earlier text edit in `A`
+   instead of popping the structural creation of `B1`.
 
 ## Open decisions
 
