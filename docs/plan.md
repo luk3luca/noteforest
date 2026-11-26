@@ -6,7 +6,10 @@ No batch is committed. The product owner picks the next one from the lists below
 
 **Small, known fixes** (details in Known issues):
 
-(None open.)
+- Wide-table card expansion: works for long formulas/code, not for wide tables (in Continuous or
+  Page, where wide tables stay capped at the standard card width instead of relaxing wider).
+- Structural `⌘Z` after creating a new block selects level -1 instead of the originating block
+  (level 0).
 
 **v2 input, useful:**
 
@@ -48,6 +51,12 @@ No batch is committed. The product owner picks the next one from the lists below
    closes the find. Recorded so nobody restores a second chord.
 5. **Fit page is enabled and inert outside Page** (D6, command surface). Keep or hide it in
    Continuous is a UX call.
+6. **Wide-table card expansion does not apply to wide tables:** card expansion works for long
+   formulas/code (`inlineFormulaWidth` / `mathBlock` / code), whereas wide tables stay capped at
+   the standard card width instead of relaxing wider in Page (and Continuous).
+7. **Structural `⌘Z` after creating a new block selects level -1 instead of the originating block:**
+   when adding a child/grandchild and pressing `⌘Z`, selection lands one level above the
+   originating block instead of returning to the block where the command started (level 0).
 
 ## Open decisions
 
