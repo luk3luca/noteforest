@@ -789,13 +789,15 @@ export class DocumentRuntime {
     document: Document,
     inverse: DocumentCommand | null | undefined,
     focusBlockId: string | null,
-    options: { rebuild?: boolean } = {},
+    options: { rebuild?: boolean; undoFocusBlockId?: string | null } = {},
   ): Promise<void> {
     const focus = this.projection.captureFocusContext();
     // One inverse per user action; any new structural command invalidates
     // structural redo, including the destructive commands whose inverse is
     // still phase 3b work.
-    this.session.acceptStructural(document, inverse);
+    this.session.acceptStructural(document, inverse, {
+      focusBlockId: options.undoFocusBlockId,
+    });
     this.pruneManualBreaks();
     this.validateSelectedAnchor();
     if (options.rebuild !== false) {
@@ -803,7 +805,9 @@ export class DocumentRuntime {
         focusBlockId !== null && document.blocks[focusBlockId] !== undefined
           ? focusBlockId
           : this.projection.resolveFocusContext(focus);
-      this.rebuildEditor(target, { restore: focus });
+      this.rebuildEditor(target, { restore: focus, resetHistory: true });
+    } else {
+      this.projection.clearTextHistory();
     }
     this.notify();
     this.scheduleSave();
@@ -1096,7 +1100,10 @@ export class DocumentRuntime {
   }
 
   /** Create one block and return the ID the core command actually created. */
-  private async createBlockNow(command: DocumentCommand): Promise<ApplyOutcome> {
+  private async createBlockNow(
+    command: DocumentCommand,
+    options: { undoFocusBlockId?: string | null } = {},
+  ): Promise<ApplyOutcome> {
     const result = await this.runCommandInternal(command);
     if (!result.ok || result.document === undefined) {
       return failedOutcome(result, 'The block wasn’t created.');
@@ -1104,11 +1111,16 @@ export class DocumentRuntime {
     const createdId = result.created?.blockIds[0] ?? null;
     if (createdId === null) {
       console.warn('[noteforest] block.create returned no created block ID; rebuilding the editor');
-      await this.acceptStructural(result.document, result.inverse, null);
+      await this.acceptStructural(result.document, result.inverse, null, {
+        undoFocusBlockId: options.undoFocusBlockId,
+      });
       this.reconcileEditor(null);
       return { ok: true };
     }
-    await this.acceptStructural(result.document, result.inverse, createdId, { rebuild: false });
+    await this.acceptStructural(result.document, result.inverse, createdId, {
+      rebuild: false,
+      undoFocusBlockId: options.undoFocusBlockId,
+    });
     let inserted = false;
     try {
       inserted = this.projection.insertCreatedBlock(createdId);
@@ -1121,8 +1133,11 @@ export class DocumentRuntime {
     return { ok: true, blockId: createdId };
   }
 
-  private createBlock(command: DocumentCommand): Promise<ApplyOutcome> {
-    return this.session.queue.run(() => this.createBlockNow(command));
+  private createBlock(
+    command: DocumentCommand,
+    options: { undoFocusBlockId?: string | null } = {},
+  ): Promise<ApplyOutcome> {
+    return this.session.queue.run(() => this.createBlockNow(command, options));
   }
 
   /**
@@ -1184,7 +1199,9 @@ export class DocumentRuntime {
       }
       const blockId = result.created?.blockIds[0] ?? null;
       const anchorId = result.created?.anchorIds[0];
-      await this.acceptStructural(result.document, result.inverse, blockId);
+      await this.acceptStructural(result.document, result.inverse, blockId, {
+        undoFocusBlockId: selection.blockId,
+      });
       this.reconcileEditor(blockId);
       return {
         ok: true,
@@ -1195,17 +1212,23 @@ export class DocumentRuntime {
   }
 
   async addChild(parentId: string): Promise<ApplyOutcome> {
-    return this.createBlock({
-      type: 'block.create',
-      placement: { kind: 'child', parentBlockId: parentId },
-    });
+    return this.createBlock(
+      {
+        type: 'block.create',
+        placement: { kind: 'child', parentBlockId: parentId },
+      },
+      { undoFocusBlockId: parentId },
+    );
   }
 
   async addSibling(blockId: string): Promise<ApplyOutcome> {
-    return this.createBlock({
-      type: 'block.create',
-      placement: { kind: 'sibling', siblingBlockId: blockId, after: true },
-    });
+    return this.createBlock(
+      {
+        type: 'block.create',
+        placement: { kind: 'sibling', siblingBlockId: blockId, after: true },
+      },
+      { undoFocusBlockId: blockId },
+    );
   }
 
   /** Canonical split caret for the block menu and structural actions. */
@@ -1239,7 +1262,9 @@ export class DocumentRuntime {
         return failedOutcome(result, 'The block wasn’t split.');
       }
       const newBlockId = result.created?.blockIds[0] ?? null;
-      await this.acceptStructural(result.document, result.inverse, newBlockId);
+      await this.acceptStructural(result.document, result.inverse, newBlockId, {
+        undoFocusBlockId: blockId,
+      });
       this.reconcileEditor(newBlockId);
       if (newBlockId !== null) {
         this.focusBlock(newBlockId);
@@ -1681,7 +1706,9 @@ export class DocumentRuntime {
           'The anchor wasn’t recreated. Select the unlinked range itself, or remove its link first.',
         );
       }
-      await this.acceptStructural(result.document, result.inverse, blockId);
+      await this.acceptStructural(result.document, result.inverse, blockId, {
+        undoFocusBlockId: selection.blockId,
+      });
       this.reconcileEditor(blockId);
       return { ok: true, anchorId };
     });
@@ -2329,9 +2356,9 @@ export class DocumentRuntime {
         return { ok: false, message: this.saveError ?? 'The pending edit wasn’t saved.' };
       }
       const focus = this.projection.captureFocusContext();
-      const inverse = this.session.popUndo();
-      if (inverse === undefined) return { ok: false, message: 'Nothing to undo.' };
-      const result = await this.session.apply(inverse);
+      const entry = this.session.popUndoEntry();
+      if (entry === undefined) return { ok: false, message: 'Nothing to undo.' };
+      const result = await this.session.apply(entry.command);
       if (!result.ok || result.document === undefined) {
         // A rejected inverse is not retryable at the top of the stack: leaving
         // it there would repeat the same error forever and hide older history.
@@ -2341,10 +2368,22 @@ export class DocumentRuntime {
         return failedOutcome(result, 'Undo failed.');
       }
       this.mergeAvailability(result.assetAvailability, result.document);
-      this.session.acceptUndo(result.document, result.inverse);
+      this.session.acceptUndo(result.document, result.inverse, {
+        focusBlockId: focus.blockId,
+      });
       this.validateSelectedAnchor();
       this.pruneManualBreaks();
-      const target = this.projection.resolveFocusContext(focus);
+      const focusSurvived =
+        focus.blockId !== null && result.document.blocks[focus.blockId] !== undefined;
+      const preferred =
+        !focusSurvived &&
+        entry.focusBlockId !== undefined &&
+        entry.focusBlockId !== null &&
+        result.document.blocks[entry.focusBlockId] !== undefined
+          ? entry.focusBlockId
+          : null;
+      const target = preferred ?? this.projection.resolveFocusContext(focus);
+      if (target !== null) this.selectedBlockId = target;
       this.rebuildEditor(target, { restore: focus, resetHistory: true });
       this.reconcileEditor(target);
       this.notify();
@@ -2366,9 +2405,9 @@ export class DocumentRuntime {
         return { ok: false, message: this.saveError ?? 'The pending edit wasn’t saved.' };
       }
       const focus = this.projection.captureFocusContext();
-      const command = this.session.popRedo();
-      if (command === undefined) return { ok: false, message: 'Nothing to redo.' };
-      const result = await this.session.apply(command);
+      const entry = this.session.popRedoEntry();
+      if (entry === undefined) return { ok: false, message: 'Nothing to redo.' };
+      const result = await this.session.apply(entry.command);
       if (!result.ok || result.document === undefined) {
         // Same rule as undo: a failed redo is dropped, reported, and never
         // retried forever at the top of the stack.
@@ -2376,10 +2415,19 @@ export class DocumentRuntime {
         return failedOutcome(result, 'Redo failed.');
       }
       this.mergeAvailability(result.assetAvailability, result.document);
-      this.session.acceptRedo(result.document, result.inverse);
+      this.session.acceptRedo(result.document, result.inverse, {
+        focusBlockId: focus.blockId,
+      });
       this.validateSelectedAnchor();
       this.pruneManualBreaks();
-      const target = this.projection.resolveFocusContext(focus);
+      const preferred =
+        entry.focusBlockId !== undefined &&
+        entry.focusBlockId !== null &&
+        result.document.blocks[entry.focusBlockId] !== undefined
+          ? entry.focusBlockId
+          : null;
+      const target = preferred ?? this.projection.resolveFocusContext(focus);
+      if (target !== null) this.selectedBlockId = target;
       this.rebuildEditor(target, { restore: focus, resetHistory: true });
       this.reconcileEditor(target);
       this.notify();

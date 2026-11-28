@@ -430,6 +430,12 @@ export class EditorProjection {
     return this.editor;
   }
 
+  /** Clear ProseMirror's text undo/redo stack without rebuilding the buffer. */
+  clearTextHistory(): void {
+    if (this.editor === null) return;
+    clearTextHistory(editorSurface(this.editor));
+  }
+
   /** Build the TipTap document from canonical structure and view state. */
   build(): PMNode {
     return buildEditorDocument(

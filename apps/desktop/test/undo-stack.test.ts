@@ -1,10 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { getSchema, type Editor } from '@tiptap/core';
+import { history, undo, undoDepth } from '@tiptap/pm/history';
+import { EditorState, type Transaction } from '@tiptap/pm/state';
 import {
   createDocument,
   executeCommand,
   type Document,
   type DocumentCommand,
 } from '@noteforest/core';
+import { createEditorExtensions } from '../src/renderer/src/editor/extensions';
+import { buildEditorDocument } from '../src/renderer/src/lib/adapter';
 import type { ApplyResult, OpenDocumentSnapshot, SaveResult } from '../src/shared/api';
 import { DocumentRuntime } from '../src/renderer/src/state/runtime';
 
@@ -227,6 +232,130 @@ describe('chapter creation undo', () => {
     expect(undone).toEqual({ ok: true });
     expect(runtime.canUndoStructural).toBe(false);
     expect(bridge.applied.filter((command) => command.type === 'block.editContent')).toHaveLength(2);
+    runtime.dispose();
+  });
+});
+
+describe('structural undo focus & text history isolation', () => {
+  it('restores selection to the originating sibling after undoing addSibling', async () => {
+    const { document, firstBlockId } = baseDocument();
+    const withChild = executeCommand(document, {
+      type: 'block.create',
+      blockId: 'child-b',
+      placement: { kind: 'child', parentBlockId: firstBlockId },
+    });
+    if (!withChild.ok) throw new Error(withChild.message);
+    stubBridge(withChild.document);
+    const runtime = new DocumentRuntime(snapshot(withChild.document), [], null);
+
+    // Nested sibling: P -> B -> addSibling(B) -> B2; undo should select B, not P.
+    const added = await runtime.addSibling('child-b');
+    expect(added.ok).toBe(true);
+    const createdId = added.blockId ?? '';
+    expect(createdId).not.toBe('');
+    runtime.selectBlock(createdId);
+
+    expect(await runtime.undoStructural()).toEqual({ ok: true });
+    expect(runtime.document.blocks[createdId]).toBeUndefined();
+    expect(runtime.selectedBlockId).toBe('child-b');
+
+    expect(await runtime.redoStructural()).toEqual({ ok: true });
+    expect(runtime.document.blocks[createdId]).toBeDefined();
+    expect(runtime.selectedBlockId).toBe(createdId);
+
+    expect(await runtime.undoStructural()).toEqual({ ok: true });
+    expect(runtime.selectedBlockId).toBe('child-b');
+
+    // Top-level sibling: first -> second -> third; undoing third selects second, not first.
+    const second = await runtime.addSibling(firstBlockId);
+    expect(second.ok).toBe(true);
+    const secondId = second.blockId ?? '';
+    const third = await runtime.addSibling(secondId);
+    expect(third.ok).toBe(true);
+    runtime.selectBlock(third.blockId ?? '');
+
+    expect(await runtime.undoStructural()).toEqual({ ok: true });
+    expect(runtime.selectedBlockId).toBe(secondId);
+    runtime.dispose();
+  });
+
+  it('clears ProseMirror text history across structural block creation', async () => {
+    const { document, firstBlockId } = baseDocument();
+    const withB = executeCommand(document, {
+      type: 'block.create',
+      blockId: 'block-b',
+      placement: { kind: 'sibling', siblingBlockId: firstBlockId, after: true },
+    });
+    if (!withB.ok) throw new Error(withB.message);
+    stubBridge(withB.document);
+    const runtime = new DocumentRuntime(snapshot(withB.document), [], null);
+
+    const schema = getSchema(createEditorExtensions());
+    const initialPm = buildEditorDocument(withB.document, new Set());
+    let state = EditorState.create({
+      doc: schema.nodeFromJSON(initialPm),
+      plugins: [history()],
+    });
+    const editorDouble = {
+      get state() {
+        return state;
+      },
+      get schema() {
+        return state.schema;
+      },
+      get isFocused() {
+        return true;
+      },
+      view: {
+        dispatch(tr: Transaction) {
+          state = state.apply(tr);
+        },
+        dom: { querySelectorAll: () => [] },
+      },
+      can() {
+        return {
+          undo: () => undoDepth(state) > 0,
+          redo: () => false,
+        };
+      },
+      commands: {
+        undo: () => undo(state, (tr) => editorDouble.view.dispatch(tr)),
+      },
+      chain() {
+        const chainObj = {
+          focus: () => chainObj,
+          setTextSelection: () => chainObj,
+          setNodeSelection: () => chainObj,
+          scrollIntoView: () => chainObj,
+          run: () => true,
+        };
+        return chainObj;
+      },
+    };
+    runtime.attachEditor(editorDouble as unknown as Editor);
+
+    // Edit block A in the ProseMirror buffer so text undo is available.
+    let aPos: number | null = null;
+    state.doc.descendants((node, pos) => {
+      if (aPos !== null) return false;
+      if (node.type.name === 'branchBlock' && node.attrs['blockId'] === firstBlockId) {
+        aPos = pos;
+        return false;
+      }
+      return true;
+    });
+    if (aPos === null) throw new Error('missing block A');
+    const tr = state.tr.insertText('edited A', aPos + 3);
+    editorDouble.view.dispatch(tr);
+    runtime.noteEditorUpdate();
+    expect(runtime.canUndoText).toBe(true);
+
+    // Add child B1 under B: pre-existing text history in A must be cleared so
+    // undoing after typing in B1 falls back to deleting B1 instead of undoing A.
+    const child = await runtime.addChild('block-b');
+    expect(child.ok).toBe(true);
+    expect(runtime.canUndoText).toBe(false);
+    expect(runtime.canUndoStructural).toBe(true);
     runtime.dispose();
   });
 });

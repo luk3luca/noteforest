@@ -45,6 +45,12 @@ export interface ContentChange {
 /** What the last user-visible operation touched; drives undo/redo routing. */
 export type HistoryOperation = 'text' | 'structural';
 
+/** One structural undo/redo entry plus an optional focus restoration target. */
+export interface StructuralHistoryEntry {
+  readonly command: DocumentCommand;
+  readonly focusBlockId?: string | null;
+}
+
 /**
  * Collaborators the composition root supplies. The session never touches the
  * editor, the save coordinator, or UI state directly.
@@ -95,9 +101,9 @@ export class DocumentSession {
   /** Last accepted JSON of each block's canonical content; change detection only. */
   private readonly hashes = new Map<string, string>();
 
-  private readonly undoStack: DocumentCommand[] = [];
+  private readonly undoStack: StructuralHistoryEntry[] = [];
 
-  private readonly redoStack: DocumentCommand[] = [];
+  private readonly redoStack: StructuralHistoryEntry[] = [];
 
   private historyOperation: HistoryOperation | null = null;
 
@@ -222,10 +228,14 @@ export class DocumentSession {
   acceptStructural(
     document: Document,
     inverse: DocumentCommand | null | undefined,
+    options?: { focusBlockId?: string | null },
   ): void {
     this.document = document;
     if (inverse !== undefined && inverse !== null) {
-      this.undoStack.push(inverse);
+      this.undoStack.push({
+        command: inverse,
+        ...(options?.focusBlockId === undefined ? {} : { focusBlockId: options.focusBlockId }),
+      });
     }
     this.redoStack.length = 0;
     this.historyOperation = 'structural';
@@ -236,27 +246,45 @@ export class DocumentSession {
   }
 
   /**
+   * Pop the next structural undo entry. A rejected inverse is dropped by the
+   * caller (it is not pushed back), so one broken entry can never hide older
+   * history.
+   */
+  popUndoEntry(): StructuralHistoryEntry | undefined {
+    return this.undoStack.pop();
+  }
+
+  /** Pop the next structural redo entry. */
+  popRedoEntry(): StructuralHistoryEntry | undefined {
+    return this.redoStack.pop();
+  }
+
+  /**
    * Pop the next structural inverse. A rejected inverse is dropped by the
    * caller (it is not pushed back), so one broken entry can never hide older
    * history.
    */
   popUndo(): DocumentCommand | undefined {
-    return this.undoStack.pop();
+    return this.popUndoEntry()?.command;
   }
 
   /** Pop the next structural redo command. */
   popRedo(): DocumentCommand | undefined {
-    return this.redoStack.pop();
+    return this.popRedoEntry()?.command;
   }
 
   /** Accept a successful undo: the returned inverse becomes the redo entry. */
   acceptUndo(
     document: Document,
     inverse: DocumentCommand | null | undefined,
+    options?: { focusBlockId?: string | null },
   ): void {
     this.document = document;
     if (inverse !== undefined && inverse !== null) {
-      this.redoStack.push(inverse);
+      this.redoStack.push({
+        command: inverse,
+        ...(options?.focusBlockId === undefined ? {} : { focusBlockId: options.focusBlockId }),
+      });
     }
     this.historyOperation = 'structural';
     this.recomputeHashes();
@@ -269,10 +297,14 @@ export class DocumentSession {
   acceptRedo(
     document: Document,
     inverse: DocumentCommand | null | undefined,
+    options?: { focusBlockId?: string | null },
   ): void {
     this.document = document;
     if (inverse !== undefined && inverse !== null) {
-      this.undoStack.push(inverse);
+      this.undoStack.push({
+        command: inverse,
+        ...(options?.focusBlockId === undefined ? {} : { focusBlockId: options.focusBlockId }),
+      });
     }
     this.historyOperation = 'structural';
     this.recomputeHashes();

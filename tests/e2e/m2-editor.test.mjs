@@ -1427,6 +1427,49 @@ describe('NoteForest M2 editor shell', () => {
     await h.waitBlockCount(7);
     await h.waitCanonicalBlockCount(7);
 
+    // Regression 1: clicking `+` on a nested block's bottom edge to add a
+    // sibling and pressing ⌘Z must return selection to the originating sibling,
+    // not jump up to its parent.
+    await focusBlockEnd(textB);
+    const idsBeforeNest = new Set((await h.parity()).canonicalIds);
+    await page.keyboard.press('Control+Enter');
+    await h.waitBlockCount(8);
+    await h.waitCanonicalBlockCount(8);
+    const nestChildId = (await h.parity()).canonicalIds.find((id) => !idsBeforeNest.has(id));
+    assert.ok(nestChildId !== undefined, 'nested child created');
+    const idsBeforeSib = new Set((await h.parity()).canonicalIds);
+    await h.activeEditor().locator(`[data-add-sibling="${nestChildId}"]`).click({ force: true });
+    await h.waitBlockCount(9);
+    await h.waitCanonicalBlockCount(9);
+    const sibId = (await h.parity()).canonicalIds.find((id) => !idsBeforeSib.has(id));
+    assert.ok(sibId !== undefined, 'nested sibling created');
+    await page.keyboard.press('Meta+z');
+    await h.waitBlockCount(8);
+    await h.waitCanonicalBlockCount(8);
+    await h.waitSelected(nestChildId);
+    await page.keyboard.press('Meta+z');
+    await h.waitBlockCount(7);
+    await h.waitCanonicalBlockCount(7);
+
+    // Regression 2: editing block A, adding child B1 under B, typing in B1,
+    // then pressing ⌘Z twice must undo B1's text and delete B1 — never undo A.
+    await focusBlockEnd(textA);
+    await page.keyboard.type(' KEEP-A');
+    await h.waitEditorText('KEEP-A');
+    await focusBlockEnd(textB);
+    await page.keyboard.press('Control+Enter');
+    await h.waitBlockCount(8);
+    await h.waitCanonicalBlockCount(8);
+    await page.keyboard.type('B1-TEMP');
+    await h.waitEditorText('B1-TEMP');
+    await page.keyboard.press('Meta+z');
+    await h.waitEditorText('B1-TEMP', false);
+    await h.waitBlockCount(8);
+    await page.keyboard.press('Meta+z');
+    await h.waitBlockCount(7);
+    await h.waitCanonicalBlockCount(7);
+    await h.waitEditorText('KEEP-A', true);
+
     // Structural redo with a move inverse: reorder a top-level block via the
     // keyboard, then undo/redo the move from the native Edit menu.
     const topLevelIds = () =>
