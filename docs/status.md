@@ -1,5 +1,18 @@
 # Status
 
+**Release:** 0.2.1, 29 November 2026.
+
+- Tag `v0.2.1`; dmg `dist/NoteForest-0.2.1-arm64.dmg`.
+- Distribution: local unsigned build, ad-hoc signed by the `afterPack` hook. No Developer ID, no
+  notarization, no auto-update.
+- Repo: public on GitHub, MIT. Bundle id `com.github.luk3luca.noteforest`.
+- Verified at release: 199 unit files / 2,096 tests, e2e 16, recovery 14, UI 71/71 at concurrency 4.
+- Shipped: row-level Page width fill, tight table columns, Continuous wide tables, originating
+  sibling undo focus & isolated text history, package folder rename on disk, dark mode
+  `--selection-bg`, and `Move selection to child block`.
+
+## 0.2.0 — 23 November 2026
+
 **Release:** 0.2.0, 23 November 2026.
 
 - Tag `v0.2.0`; dmg `dist/NoteForest-0.2.0-arm64.dmg`.

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.1 — 29 November 2026
+
+Seventh release. macOS (Apple silicon), local unsigned build.
+
+- **Page width fill & table layout:** added row-level Page width relaxation that reduces vertical height without causing sibling/child wraps, tighter intrinsic table columns (e.g. narrow Yes/No columns), and wide tables in Continuous view.
+- **Undo & focus:** restored originating sibling focus on undo and isolated text history across structural commands.
+- **Rename package folder on disk:** renaming a note now also renames its `.noteforest` package folder on disk to the slugged title (with collision suffix handling) and updates open paths and tabs.
+- **Extract selection to child block:** added `Move selection to child block` in the prose block context menu to extract the selected content into a new direct child block.
+- **Dark mode selection contrast:** added `--selection-bg` token for legible text selection in dark mode.
+- **Verify:** 199 unit files / 2,096 tests, e2e 16, recovery 14, UI 71/71 at concurrency 4.
+
+Known limitations remain in `docs/plan.md`.
+
 ## 0.2.0 — 23 November 2026
 
 Sixth release. macOS (Apple silicon), local unsigned build.
