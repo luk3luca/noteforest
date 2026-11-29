@@ -840,6 +840,13 @@
   box-shadow: inset 0 0 0 1px var(--accent);
 }
 
+/* Wide tables relax beyond the standard prose measure in Continuous so columns
+   stay readable without requiring the per-block wide-fit toggle. */
+.nf-block-body:has(table),
+.nf-block-body[data-top-level="true"]:has(table) {
+  max-width: max(var(--nf-top-level-max-width), 720px);
+}
+
 .nf-block-body[data-wide-fit="true"],
 .nf-block-body[data-wide-fit="true"][data-top-level="true"] {
   max-width: none;

@@ -227,7 +227,8 @@
 }
 
 .nf-page-scope .nf-table-auto {
-  width: 100%;
+  width: auto;
+  max-width: 100%;
   table-layout: auto;
 }
 

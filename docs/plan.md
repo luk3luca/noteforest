@@ -6,15 +6,10 @@ No batch is committed. The product owner picks the next one from the lists below
 
 **Small, known fixes** (details in Known issues):
 
-- Wide-table card expansion: needed in Continuous (where wide tables stay capped at standard card width); in Page, wide tables already expand and may relax too aggressively (needs a cap; to be designed together with `Page width fill`).
+(None open.)
 
 **v2 input, useful:**
 
-- **Page width fill.** A post-placement pass, Page first: place the tree as today, then grow cards
-  only into width that is already unused, and never force a wrap. Children and grandchildren first;
-  a lone top-level may take the whole sheet, half or three quarters, content-driven; proportions
-  follow text amount. It is a pre-pagination phase, so the page count may change; measure the
-  showcase and the PDF gate before and after.
 - Markdown export.
 - Drag files in the Library tree (today the Move dialog is the only path).
 - Multi-select blocks for bulk indent, move and delete.
@@ -41,10 +36,6 @@ No batch is committed. The product owner picks the next one from the lists below
    closes the find. Recorded so nobody restores a second chord.
 4. **Fit page is enabled and inert outside Page** (D6, command surface). Keep or hide it in
    Continuous is a UX call.
-5. **Wide-table card expansion in Continuous & Page cap:** card expansion works for long
-   formulas/code (`inlineFormulaWidth` / `mathBlock` / code), whereas in Continuous wide tables stay
-   capped at the standard card width; in Page, wide tables already expand and may relax too
-   aggressively.
 
 ## Open decisions
 

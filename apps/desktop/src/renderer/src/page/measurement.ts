@@ -357,11 +357,80 @@ export function createDomPageMeasurement(
         );
         continue;
       }
-      const widths = [...firstRow.children].map((cell) => cell.getBoundingClientRect().width);
+      let widths = [...firstRow.children].map((cell) => cell.getBoundingClientRect().width);
       const total = widths.reduce((sum, width) => sum + width, 0);
       if (total <= 0) continue;
-      const scale = contentWidth / total;
-      columns[table.key] = widths.map((width) => width * scale);
+      if (total > contentWidth) {
+        const scale = contentWidth / total;
+        widths = widths.map((width) => width * scale);
+      }
+
+      const originalWidths = [...widths];
+      const usedWidth = new Array<number>(widths.length).fill(0);
+      const wrapped = new Array<boolean>(widths.length).fill(false);
+      const allRows = tableElement.querySelectorAll<HTMLTableRowElement>('tr');
+      for (const row of allRows) {
+        for (let column = 0; column < widths.length; column += 1) {
+          const cell = row.children[column];
+          if (!(cell instanceof HTMLElement)) continue;
+          const style = getComputedStyle(cell);
+          const padBorder =
+            Number.parseFloat(style.paddingLeft || '0') +
+            Number.parseFloat(style.paddingRight || '0') +
+            Number.parseFloat(style.borderLeftWidth || '0') +
+            Number.parseFloat(style.borderRightWidth || '0');
+          const paragraphs = cell.querySelectorAll<HTMLElement>('.nf-cell-paragraph');
+          const containers = paragraphs.length > 0 ? [...paragraphs] : [cell];
+          let cellMaxLine = 0;
+          let lineCount = 0;
+          const lineTops: number[] = [];
+          for (const container of containers) {
+            const range = document.createRange();
+            range.selectNodeContents(container);
+            for (const rect of range.getClientRects()) {
+              if (rect.width <= 0 || rect.height <= 0) continue;
+              if (rect.width > cellMaxLine) cellMaxLine = rect.width;
+              if (!lineTops.some((top) => Math.abs(top - rect.top) <= 2)) {
+                lineTops.push(rect.top);
+              }
+            }
+            lineCount = Math.max(lineCount, lineTops.length);
+          }
+          if (cellMaxLine > 0) {
+            usedWidth[column] = Math.max(
+              usedWidth[column] ?? 0,
+              Math.ceil(cellMaxLine + padBorder + 2),
+            );
+          }
+          if (lineCount > 1) wrapped[column] = true;
+        }
+      }
+
+      let reclaimed = 0;
+      const constrained: number[] = [];
+      for (let column = 0; column < widths.length; column += 1) {
+        const current = widths[column] ?? 0;
+        const used = usedWidth[column] ?? 0;
+        if (used > 0 && used < current - 4) {
+          widths[column] = used;
+          reclaimed += current - used;
+        } else if (wrapped[column] && used >= (originalWidths[column] ?? 0) - 8) {
+          constrained.push(column);
+        }
+      }
+      if (reclaimed > 0 && constrained.length > 0) {
+        const constrainedSum = constrained.reduce(
+          (sum, column) => sum + (widths[column] ?? 0),
+          0,
+        );
+        if (constrainedSum > 0) {
+          for (const column of constrained) {
+            const w = widths[column] ?? 0;
+            widths[column] = w + reclaimed * (w / constrainedSum);
+          }
+        }
+      }
+      columns[table.key] = widths;
     }
     host.replaceChildren();
     return columns;

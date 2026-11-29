@@ -15,6 +15,7 @@ import type {
   BreakCandidate,
   ChapterLayout,
   ContentBlock,
+  ContentNode,
   ContinuousLayout,
   EdgeLayout,
   EdgePlacement,
@@ -45,6 +46,27 @@ import {
 import { planBesideCallouts } from './layout-beside-legacy.js';
 import { layoutCompactionComponents } from './layout-compaction.js';
 
+const TEXT_WIDTH_FILL_RATIO = 0.65;
+const TEXT_WIDTH_FILL_MULTIPLIER = 2.4;
+const TABLE_BASE_WIDTH_RATIO = 0.45;
+const TABLE_WIDTH_FILL_RATIO = 0.72;
+const TABLE_FILL_WEIGHT_MULTIPLIER = 1.4;
+
+interface LockedPlacement {
+  readonly wrapAll: ReadonlyMap<string, boolean>;
+  readonly calloutMode: ReadonlyMap<string, PageCalloutMode>;
+}
+
+function blockHasTable(node: ContentNode): boolean {
+  if (node.type === 'table') return true;
+  return (node.children ?? []).some(blockHasTable);
+}
+
+function blockHasImage(node: ContentNode): boolean {
+  if (node.type === 'image') return true;
+  return (node.children ?? []).some(blockHasImage);
+}
+
 class LayoutBuilder {
   readonly document: NoteDocument;
   readonly port: MeasurementPort;
@@ -60,7 +82,12 @@ class LayoutBuilder {
   /** Defect identity for deduplication, aligned with `defects`. */
   readonly defectKeys = new Set<string>();
   readonly childrenMap: Map<string, BranchRecord[]>;
-  readonly measurementCache = new Map<string, BlockMeasurement>();
+  readonly measurementCache: Map<string, BlockMeasurement>;
+  readonly placedRightLimit = new Map<string, number>();
+  readonly widthOverrides: ReadonlyMap<string, number> | null;
+  readonly lockedPlacement: LockedPlacement | null;
+  readonly recordedWrapAll = new Map<string, boolean>();
+  readonly recordedCalloutMode = new Map<string, PageCalloutMode>();
   /** Page-compaction preferred subtree widths, keyed by block + available width. */
   readonly preferredWidthCache = new Map<string, number>();
   readonly preferredWidthStack = new Set<string>();
@@ -83,12 +110,18 @@ class LayoutBuilder {
     options: LayoutOptions,
     pageSetup: PageSetup,
     anchorView: AnchorResolutionView | null = null,
+    widthOverrides: ReadonlyMap<string, number> | null = null,
+    sharedMeasurementCache?: Map<string, BlockMeasurement>,
+    lockedPlacement: LockedPlacement | null = null,
   ) {
     this.document = document;
     this.port = port;
     this.options = options;
     this.pageSetup = pageSetup;
     this.anchorView = anchorView;
+    this.widthOverrides = widthOverrides;
+    this.lockedPlacement = lockedPlacement;
+    this.measurementCache = sharedMeasurementCache ?? new Map<string, BlockMeasurement>();
     this.geometry = pageGeometry(pageSetup);
     this.childrenMap = primaryChildrenMap(document);
     for (const defect of validateDocument(document)) this.addDefect(defect);
@@ -176,6 +209,31 @@ class LayoutBuilder {
       }
     }
 
+    if (
+      this.widthOverrides === null &&
+      this.options.pagePacking === 'beside' &&
+      this.options.wrapPolicy === 'group-left-origin'
+    ) {
+      const overrides = this.computeWidthFillOverrides();
+      if (overrides.size > 0) {
+        const pass2 = new LayoutBuilder(
+          this.document,
+          this.port,
+          this.options,
+          this.pageSetup,
+          this.anchorView,
+          overrides,
+          this.measurementCache,
+          {
+            wrapAll: this.recordedWrapAll,
+            calloutMode: this.recordedCalloutMode,
+          },
+        );
+        const result = pass2.run();
+        return { ...result, measurementCalls: this.measurementCalls + result.measurementCalls };
+      }
+    }
+
     this.buildEdges();
 
     return {
@@ -202,13 +260,24 @@ class LayoutBuilder {
    * single width policy used both by placement and by the direct-child group
    * fit test, so a "fits right" decision cannot diverge from the layout result.
    */
-  resolveBlockBox(block: ContentBlock, availableWidth: number): ResolvedBlockBox {
+  resolveBlockBox(
+    block: ContentBlock,
+    availableWidth: number,
+    applyWidthFill = false,
+  ): ResolvedBlockBox {
     const chrome = 2 * (this.options.cardPadding + this.options.cardBorder);
     const availableContent = Math.max(0, availableWidth - chrome);
     const maxMeasurement = this.measure(block, { kind: 'max-content' });
+    const hasTable = blockHasTable(block.content);
+    const tableBaseCap = Math.max(
+      this.options.maxContentWidth,
+      this.geometry.contentWidthPx * TABLE_BASE_WIDTH_RATIO - chrome,
+    );
     // Text is capped at a readable measure. Unbreakable content (images, long
     // code lines, wide tables) may use the full page width before it becomes a
-    // content-too-wide defect.
+    // content-too-wide defect; wide tables start capped at `tableBaseCap` in
+    // Pass 1 and relax up to `TABLE_WIDTH_FILL_RATIO` in Pass 2 only when row
+    // slack permits.
     const unbreakable = maxMeasurement.minContentWidth > this.options.maxContentWidth;
     // A rendered inline formula never wraps or shrinks. Once it is wider than
     // the readable measure, grow the card to fit the formula (capped at the
@@ -224,12 +293,27 @@ class LayoutBuilder {
           availableContent,
         )
       : unbreakable
-        ? Math.min(maxMeasurement.contentWidth, availableContent)
+        ? hasTable
+          ? Math.min(
+              Math.max(
+                maxMeasurement.minContentWidth,
+                Math.min(maxMeasurement.contentWidth, tableBaseCap),
+              ),
+              availableContent,
+            )
+          : Math.min(maxMeasurement.contentWidth, availableContent)
         : Math.max(
             this.options.minContentWidth,
             Math.min(maxMeasurement.contentWidth, this.options.maxContentWidth),
           );
-    const desiredContent = Math.min(availableContent, wanted);
+    const override =
+      applyWidthFill && this.widthOverrides !== null
+        ? this.widthOverrides.get(block.id)
+        : undefined;
+    const desiredContent = Math.min(
+      availableContent,
+      override === undefined ? wanted : Math.max(wanted, override),
+    );
     const measurement = this.measure(block, { kind: 'fixed', contentWidth: desiredContent });
     const width = Math.min(availableWidth, measurement.cardWidth);
     const contentWidth = Math.max(0, width - chrome);
@@ -242,6 +326,159 @@ class LayoutBuilder {
       contentTooWide: measurement.minContentWidth > contentWidth + EPSILON,
       horizontalOverflow: width <= 0 || availableContent <= 0,
     };
+  }
+
+  /**
+   * Post-placement Page width fill: redistribute unused row slack across each
+   * horizontal parent -> right-child chain so tall parents (including tables)
+   * and tall children share the available width without causing cascading wraps.
+   */
+  private computeWidthFillOverrides(): Map<string, number> {
+    const overrides = new Map<string, number>();
+    const chrome = 2 * (this.options.cardPadding + this.options.cardBorder);
+    const textCap = Math.max(
+      this.options.maxContentWidth,
+      Math.min(
+        this.geometry.contentWidthPx * TEXT_WIDTH_FILL_RATIO - chrome,
+        this.options.maxContentWidth * TEXT_WIDTH_FILL_MULTIPLIER,
+      ),
+    );
+    const tableCap = Math.max(
+      this.options.maxContentWidth,
+      this.geometry.contentWidthPx * TABLE_WIDTH_FILL_RATIO - chrome,
+    );
+
+    const maxRightCache = new Map<string, number>();
+    const subtreeMaxRight = (blockId: string): number => {
+      const cached = maxRightCache.get(blockId);
+      if (cached !== undefined) return cached;
+      const b = this.blockById[blockId];
+      if (!b) return 0;
+      let maxRight = b.x + b.width;
+      for (const cid of b.childIds) {
+        maxRight = Math.max(maxRight, subtreeMaxRight(cid));
+      }
+      maxRightCache.set(blockId, maxRight);
+      return maxRight;
+    };
+
+    const wantExtra = (blockId: string, maxAvailableContent: number): number => {
+      const b = this.blockById[blockId];
+      const docBlock = this.document.blocks[blockId];
+      if (!b || !docBlock) return 0;
+      const hasTable = blockHasTable(docBlock.content);
+      if (!hasTable && blockHasImage(docBlock.content)) return 0;
+      const maxM = this.measure(docBlock, { kind: 'max-content' });
+      if (maxM.contentWidth <= b.contentWidth + 1) return 0;
+      const cap = hasTable ? tableCap : textCap;
+      const target = Math.min(maxM.contentWidth, maxAvailableContent, cap);
+      return Math.max(0, target - b.contentWidth);
+    };
+
+    const weightOf = (blockId: string): number => {
+      const b = this.blockById[blockId];
+      const docBlock = this.document.blocks[blockId];
+      if (!b || !docBlock) return 1;
+      const crampedTable =
+        blockHasTable(docBlock.content) && b.contentWidth <= this.options.maxContentWidth + 10;
+      return Math.max(1, b.height) * (crampedTable ? TABLE_FILL_WEIGHT_MULTIPLIER : 1);
+    };
+
+    const rightChainDemand = (
+      blockId: string,
+      slack: number,
+    ): { want: number; weight: number } => {
+      const b = this.blockById[blockId];
+      if (!b || slack <= 1) return { want: 0, weight: 0 };
+      const selfWant = wantExtra(blockId, b.contentWidth + slack);
+      const selfWeight = selfWant > 1 ? weightOf(blockId) : 0;
+      const rightChildren = b.childIds.filter(
+        (cid) => this.blockById[cid]?.placement === 'right',
+      );
+      if (rightChildren.length === 0) {
+        return { want: selfWant, weight: selfWeight };
+      }
+      let maxChildWant = 0;
+      let maxChildWeight = 0;
+      const remainingAfterSelf = Math.max(0, slack - selfWant);
+      for (const cid of rightChildren) {
+        const d = rightChainDemand(cid, slack);
+        maxChildWant = Math.max(maxChildWant, d.want);
+        maxChildWeight = Math.max(maxChildWeight, d.weight);
+      }
+      return {
+        want: Math.min(slack, selfWant + Math.min(remainingAfterSelf, maxChildWant)),
+        weight: Math.max(selfWeight, maxChildWeight),
+      };
+    };
+
+    const seen = new Set<string>();
+    const distribute = (blockId: string, inheritedShift: number): void => {
+      if (seen.has(blockId)) return;
+      seen.add(blockId);
+      const b = this.blockById[blockId];
+      if (!b) return;
+      const rightLimit = this.placedRightLimit.get(blockId) ?? this.geometry.contentWidthPx;
+      const hasCallout = b.childIds.some((cid) => this.blockById[cid]?.role === 'callout');
+      const rightChildren: string[] = [];
+      const belowChildren: string[] = [];
+      for (const cid of b.childIds) {
+        if (this.blockById[cid]?.placement === 'right') rightChildren.push(cid);
+        else belowChildren.push(cid);
+      }
+
+      if (rightChildren.length === 0) {
+        if (!hasCallout) {
+          const availableContent = Math.max(0, rightLimit - (b.x + inheritedShift) - chrome);
+          const extra = wantExtra(blockId, availableContent);
+          if (extra > 1) {
+            overrides.set(blockId, b.contentWidth + extra);
+          }
+        }
+        for (const cid of belowChildren) distribute(cid, inheritedShift);
+        return;
+      }
+
+      const maxRight = Math.max(
+        ...rightChildren.map((cid) => subtreeMaxRight(cid) + inheritedShift),
+      );
+      const rowSlack = Math.max(0, rightLimit - maxRight);
+      let deltaSelf = 0;
+      if (rowSlack > 1 && !hasCallout) {
+        const selfWant = wantExtra(blockId, b.contentWidth + rowSlack);
+        let rightWant = 0;
+        let rightWeight = 0;
+        for (const cid of rightChildren) {
+          const d = rightChainDemand(cid, rowSlack);
+          rightWant = Math.max(rightWant, d.want);
+          if (d.want > 1) rightWeight += d.weight;
+        }
+        if (selfWant > 1) {
+          if (rightWant <= 1) {
+            deltaSelf = Math.min(selfWant, rowSlack);
+          } else {
+            const selfW = weightOf(blockId);
+            const share = rowSlack * (selfW / (selfW + Math.max(1, rightWeight)));
+            deltaSelf = Math.min(selfWant, share);
+            if (rowSlack - deltaSelf > rightWant) {
+              deltaSelf = Math.min(selfWant, rowSlack - rightWant);
+            }
+          }
+          if (deltaSelf > 1) {
+            overrides.set(blockId, b.contentWidth + deltaSelf);
+          }
+        }
+      }
+      for (const cid of rightChildren) distribute(cid, inheritedShift + deltaSelf);
+      for (const cid of belowChildren) distribute(cid, inheritedShift);
+    };
+
+    for (const chapter of this.document.chapters) {
+      for (const topId of chapter.topLevelBlockIds) {
+        distribute(topId, 0);
+      }
+    }
+    return overrides;
   }
 
   /**
@@ -528,8 +765,9 @@ class LayoutBuilder {
     }
     this.stack.add(block.id);
 
+    this.placedRightLimit.set(block.id, context.rightLimit);
     const availableWidth = Math.max(0, context.rightLimit - x);
-    const box = this.resolveBlockBox(block, availableWidth);
+    const box = this.resolveBlockBox(block, availableWidth, true);
     const { measurement, width, contentWidth } = box;
 
     if (box.contentTooWide) {
@@ -667,7 +905,9 @@ class LayoutBuilder {
     // child's own card fits; otherwise every direct child moves below the
     // parent at one capped left origin. The two other policies are lab oracles.
     const groupFitsRight = candidates.every((candidate) => candidate.fitsRight);
-    const wrapAll = this.options.wrapPolicy === 'group-left-origin' && !groupFitsRight;
+    const computedWrapAll = this.options.wrapPolicy === 'group-left-origin' && !groupFitsRight;
+    const wrapAll = this.lockedPlacement?.wrapAll.get(block.id) ?? computedWrapAll;
+    this.recordedWrapAll.set(block.id, wrapAll);
     const chrome = 2 * (this.options.cardPadding + this.options.cardBorder);
     const groupCeiling = Math.max(0, context.rightLimit - context.wrapFloor);
     // The wrapped group's width uses the same width rule as `resolveBlockBox`:
@@ -726,7 +966,7 @@ class LayoutBuilder {
     }
     const useCalloutModes =
       this.options.calloutModes && this.options.wrapPolicy === 'group-left-origin';
-    const calloutMode: PageCalloutMode = useCalloutModes
+    const computedCalloutMode: PageCalloutMode = useCalloutModes
       ? this.planCalloutMode({
           x,
           width,
@@ -735,6 +975,9 @@ class LayoutBuilder {
           children: candidates.map((candidate) => candidate.target),
         })
       : 'stacked';
+    const calloutMode: PageCalloutMode =
+      this.lockedPlacement?.calloutMode.get(block.id) ?? computedCalloutMode;
+    this.recordedCalloutMode.set(block.id, calloutMode);
     const childrenBelowInMode = calloutMode === 'A' || calloutMode === 'B2';
     const cardBottom = y + measurement.cardHeight;
 

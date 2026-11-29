@@ -609,12 +609,12 @@ describe('Batch C Page advanced typography and layout', () => {
       });
     const chrome = (Number.parseFloat(css.cardPadding) + Number.parseFloat(css.cardBorder)) * 2;
     assert.ok(
-      cardBox.width <= 360 + chrome + 0.5,
-      `page cards respect the 360 px cap (${cardBox.width.toFixed(1)} <= ${360 + chrome} at scale ${cardBox.scale})`,
+      cardBox.width <= 425 + chrome + 0.5,
+      `page cards stay within the 65% Page width fill cap (${cardBox.width.toFixed(1)} <= ${425 + chrome} at scale ${cardBox.scale})`,
     );
     assert.ok(
       cardBox.width >= 360,
-      `the long card fills the cap (${cardBox.width.toFixed(1)})`,
+      `the long card fills at least the 360 px base measure (${cardBox.width.toFixed(1)})`,
     );
     assert.ok(
       Number(await activePageView().getAttribute('data-page-count')) >= 1,
