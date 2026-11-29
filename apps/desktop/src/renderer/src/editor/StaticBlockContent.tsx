@@ -418,6 +418,7 @@ function renderCodeBlock(
     <div
       key={key}
       className="nf-code-block"
+      data-nf-path={pathKey}
       data-code-block="true"
       data-code-language={label ?? 'plaintext'}
       data-code-state="idle"
@@ -694,6 +695,7 @@ function renderTableCell(
   return (
     <Tag
       key={key}
+      data-nf-path={path.join('.')}
       colSpan={colspan !== undefined && colspan > 1 ? colspan : undefined}
       rowSpan={rowspan !== undefined && rowspan > 1 ? rowspan : undefined}
       style={style}
@@ -749,7 +751,7 @@ function renderNode(
     case 'paragraph': {
       const children = renderNodes(node.children ?? [], path, context);
       return (
-        <p key={key}>
+        <p key={key} data-nf-path={pathKey}>
           {children.length === 0 ? <br className="ProseMirror-trailingBreak" /> : children}
         </p>
       );
@@ -759,7 +761,7 @@ function renderNode(
       const Tag = level <= 1 ? 'h1' : level === 2 ? 'h2' : 'h3';
       const children = renderNodes(node.children ?? [], path, context);
       return (
-        <Tag key={key}>
+        <Tag key={key} data-nf-path={pathKey}>
           {children.length === 0 ? <br className="ProseMirror-trailingBreak" /> : children}
         </Tag>
       );
@@ -775,9 +777,17 @@ function renderNode(
       );
     }
     case 'listItem':
-      return <li key={key}>{renderNodes(node.children ?? [], path, context)}</li>;
+      return (
+        <li key={key} data-nf-path={pathKey}>
+          {renderNodes(node.children ?? [], path, context)}
+        </li>
+      );
     case 'blockquote':
-      return <blockquote key={key}>{renderNodes(node.children ?? [], path, context)}</blockquote>;
+      return (
+        <blockquote key={key} data-nf-path={pathKey}>
+          {renderNodes(node.children ?? [], path, context)}
+        </blockquote>
+      );
     case 'inlineMath':
       return renderFormula(node, false, context, key);
     case 'mathBlock':

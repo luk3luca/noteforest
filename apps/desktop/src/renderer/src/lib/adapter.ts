@@ -284,10 +284,30 @@ export function contentToPM(
   return result;
 }
 
+/**
+ * Table cell defaults are editor bookkeeping, not canonical data. ProseMirror
+ * materialises them on every cell even when the document omitted them; writing
+ * them back would rewrite untouched blocks on save and break undo identity.
+ */
+function canonicalCellAttrs(attrs: Record<string, unknown>): Record<string, unknown> {
+  const next = { ...attrs };
+  if (next['align'] === null || next['align'] === undefined) delete next['align'];
+  if (next['colspan'] === 1) delete next['colspan'];
+  if (next['rowspan'] === 1) delete next['rowspan'];
+  if (next['colwidth'] === null || next['colwidth'] === undefined) delete next['colwidth'];
+  return next;
+}
+
 export function pmToContent(node: PMNode): ContentNode {
   const result: ContentNode = { type: coreNodeType(node.type) };
   if (node.attrs !== undefined) {
-    const attrs = node.type === 'image' ? canonicalImageAttrs(node.attrs) : node.attrs;
+    const isCell = node.type === 'tableCell' || node.type === 'tableHeader';
+    const attrs =
+      node.type === 'image'
+        ? canonicalImageAttrs(node.attrs)
+        : isCell
+          ? canonicalCellAttrs(node.attrs)
+          : node.attrs;
     if (Object.keys(attrs).length > 0) result.attrs = atomicAnchorAttrs(node.type, attrs);
   }
   if (typeof node.text === 'string') result.text = node.text;

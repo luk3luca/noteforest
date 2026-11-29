@@ -1683,6 +1683,15 @@ const BlockCard = memo(function BlockCard({
             const target = event.target instanceof Element ? event.target : null;
             if (target === null || target.closest('.nf-block-prose') === null) return;
             if (target.closest('a') !== null) return;
+            const pathEl = target.closest<HTMLElement>('[data-nf-path]');
+            const path = pathEl?.dataset['nfPath']
+              ?.split('.')
+              .map((part) => Number(part))
+              .filter((part) => Number.isInteger(part) && part >= 0);
+            if (path !== undefined && path.length > 0) {
+              onActivateBlock(blockId, { kind: 'node', path });
+              return;
+            }
             onActivateBlock(blockId, { kind: 'coords', x: event.clientX, y: event.clientY });
           }}
         >

@@ -58,13 +58,13 @@ describe('StaticBlockContent', () => {
     });
 
     expect(html).toContain('<div class="nf-block-prose">');
-    expect(html).toContain('<h1>H1</h1>');
-    expect(html).toContain('<h2>H2</h2>');
-    expect(html).toContain('<h3>H3</h3>');
-    expect(html).toContain('<p>Line 1<br/>Line 2</p>');
-    expect(html).toContain('<ul><li><p>Bullet</p></li></ul>');
-    expect(html).toContain('<ol start="3"><li><p>Third</p></li></ol>');
-    expect(html).toContain('<blockquote><p>Quoted</p></blockquote>');
+    expect(html).toContain('<h1 data-nf-path="0">H1</h1>');
+    expect(html).toContain('<h2 data-nf-path="1">H2</h2>');
+    expect(html).toContain('<h3 data-nf-path="2">H3</h3>');
+    expect(html).toContain('<p data-nf-path="3">Line 1<br/>Line 2</p>');
+    expect(html).toContain('<ul><li data-nf-path="4.0"><p data-nf-path="4.0.0">Bullet</p></li></ul>');
+    expect(html).toContain('<ol start="3"><li data-nf-path="5.0"><p data-nf-path="5.0.0">Third</p></li></ol>');
+    expect(html).toContain('<blockquote data-nf-path="6"><p data-nf-path="6.0">Quoted</p></blockquote>');
     expect(html).toContain('<hr/>');
   });
 
@@ -168,7 +168,7 @@ describe('StaticBlockContent', () => {
       ),
     });
 
-    expect(html).toContain('class="nf-code-block" data-code-block="true" data-code-language="typescript"');
+    expect(html).toContain('class="nf-code-block" data-nf-path="0" data-code-block="true" data-code-language="typescript"');
     expect(html).toContain('data-code-label="true">typescript</span>');
     expect(html).toContain(
       '<pre class="nf-code-pre" data-anchor-kind="code" data-anchor-ids="c-1">',
@@ -212,9 +212,9 @@ describe('StaticBlockContent', () => {
     });
 
     expect(html).toContain('<div class="nf-table-scroll"><table><tbody>');
-    expect(html).toMatch(/<th colspan="2" style="text-align:center"><p>Header<\/p><\/th>/i);
-    expect(html).toMatch(/<td rowspan="2" style="text-align:right"><p>Cell<\/p><\/td>/i);
-    expect(html).toContain('<td><p>Other</p></td>');
+    expect(html).toMatch(/<th data-nf-path="0\.0\.0" colSpan="2" style="text-align:center"><p data-nf-path="0\.0\.0\.0">Header<\/p><\/th>/i);
+    expect(html).toMatch(/<td data-nf-path="0\.1\.0" rowSpan="2" style="text-align:right"><p data-nf-path="0\.1\.0\.0">Cell<\/p><\/td>/i);
+    expect(html).toContain('<td data-nf-path="0.1.1"><p data-nf-path="0.1.1.0">Other</p></td>');
   });
 
   it('renders cropped images, region markers, and missing image placeholders', () => {
