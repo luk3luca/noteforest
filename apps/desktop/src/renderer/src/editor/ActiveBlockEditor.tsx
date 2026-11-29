@@ -118,28 +118,15 @@ function applyInitialPlacement(
     return;
   }
   view.dom.focus({ preventScroll: true });
-  // The static block is swapped for the live editor on activation. Its DOM is
-  // connected before layout settles, so the first posAtCoords can resolve to
-  // the document start instead of the clicked cell/paragraph. Retry a few
-  // frames until the editor reports a real position.
-  const deadline = performance.now() + 1200;
-  const placeAtCoords = (): void => {
-    if (editor.isDestroyed || !view.dom.isConnected) return;
-    const hit = view.posAtCoords({ left: placement.x, top: placement.y });
-    if ((hit === null || hit.pos <= 1) && performance.now() < deadline) {
-      requestAnimationFrame(placeAtCoords);
-      return;
-    }
-    if (hit !== null) {
-      const tr = view.state.tr.setSelection(
-        TextSelection.near(view.state.doc.resolve(hit.pos)),
-      );
-      view.dispatch(tr);
-    } else {
-      editor.commands.focus('end', { scrollIntoView: false });
-    }
-  };
-  placeAtCoords();
+  const hit = view.posAtCoords({ left: placement.x, top: placement.y });
+  if (hit !== null) {
+    const tr = view.state.tr.setSelection(
+      TextSelection.near(view.state.doc.resolve(hit.pos)),
+    );
+    view.dispatch(tr);
+  } else {
+    editor.commands.focus('end', { scrollIntoView: false });
+  }
 }
 
 /**
