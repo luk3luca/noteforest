@@ -338,8 +338,20 @@ export async function renameDocument(title: string): Promise<void> {
   }
   shell().updateTitle(runtime.packagePath, clean);
   await runtime.saveNow();
-  const library = await window.noteforest.scanLibrary();
-  shell().setLibrary(library);
+  const renamed = await window.noteforest.renameDocumentPackage(runtime.packagePath, clean);
+  if (renamed.ok) {
+    const movedTo = renamed.moves[0]?.to;
+    if (movedTo !== undefined) {
+      runtime.adoptPackagePath(movedTo, { library: renamed.library });
+      shell().updateTitle(runtime.packagePath, clean);
+    } else {
+      shell().setLibrary(renamed.library);
+    }
+  } else {
+    toast.warning(renamed.message);
+    const library = await window.noteforest.scanLibrary();
+    shell().setLibrary(library);
+  }
 }
 
 export async function renameChapter(chapterId: string, title: string): Promise<void> {

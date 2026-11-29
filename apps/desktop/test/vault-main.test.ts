@@ -707,4 +707,30 @@ describe('vault scan cache', () => {
     expect(html).not.toContain('ws:');
     expect(html).not.toContain('localhost');
   });
+
+  it('renames a note package folder on disk to match its new title and avoids slug collisions', async () => {
+    const { renameDocumentPackage } = await import('../src/main/vault-ops');
+    await activeLibraryPath();
+    const firstPath = await createNote('Untitled');
+    const secondPath = await createNote('Untitled');
+    expect(path.basename(secondPath)).toBe('untitled-2');
+
+    const renamed = success(await renameDocumentPackage(secondPath, 'DL'));
+    const expectedFirstTarget = path.join(library, 'dl');
+    expect(renamed.moves).toEqual([
+      {
+        from: secondPath,
+        to: expectedFirstTarget,
+        kind: 'note',
+        documentId: expect.any(String),
+      },
+    ]);
+    expect(await fs.stat(expectedFirstTarget)).toBeTruthy();
+
+    // Renaming the first untitled note to "DL" as well allocates "dl-2" without colliding.
+    const renamedCollision = success(await renameDocumentPackage(firstPath, 'DL'));
+    const expectedSecondTarget = path.join(library, 'dl-2');
+    expect(renamedCollision.moves[0]?.to).toBe(expectedSecondTarget);
+    expect(await fs.stat(expectedSecondTarget)).toBeTruthy();
+  });
 });

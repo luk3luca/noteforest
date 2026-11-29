@@ -87,6 +87,8 @@ const api: NoteForestApi = {
     ipcRenderer.invoke('vault:create-folder', input),
   renameVaultFolder: (folderPath: string, name: string): Promise<VaultActionResult> =>
     ipcRenderer.invoke('vault:rename-folder', folderPath, name),
+  renameDocumentPackage: (packagePath: string, title: string): Promise<VaultActionResult> =>
+    ipcRenderer.invoke('vault:rename-document-package', packagePath, title),
   moveVaultEntry: (input: MoveVaultEntryInput): Promise<VaultActionResult> =>
     ipcRenderer.invoke('vault:move', input),
   openDocument: (packagePath: string): Promise<OpenDocumentResult> =>

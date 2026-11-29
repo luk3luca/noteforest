@@ -1047,6 +1047,8 @@ export interface NoteForestApi {
   createVaultFolder(input: CreateVaultFolderInput): Promise<VaultActionResult>;
   /** Rename one library folder in place; descendants are untouched. */
   renameVaultFolder(folderPath: string, name: string): Promise<VaultActionResult>;
+  /** Rename one note package folder on disk to match its new title. */
+  renameDocumentPackage(packagePath: string, title: string): Promise<VaultActionResult>;
   /**
    * Move a folder, note package, or `.md` file into another library folder.
    * The renderer flushes and closes the affected tabs first.

@@ -629,26 +629,27 @@ describe('Document lifecycle', () => {
     const demoPath = (await state()).tabs[0]?.packagePath ?? '';
 
     // A second document materializes from a draft and is renamed from the row
-    // menu. The package folder name stays stable.
+    // menu. The package folder on disk renames to match the new title slug.
     await clickNewNote(2);
     const draftKey = (await state()).tabs[1]?.packagePath ?? '';
     await page.locator('.nf-editor[data-active="true"] .nf-block-prose').first().click();
     await page.keyboard.type('Second note body');
-    const secondPath = await waitTabPathChange(draftKey);
+    let secondPath = await waitTabPathChange(draftKey);
     await h.waitSaved();
-    const folderBefore = secondPath.split('/').at(-1);
 
     await openRowMenu('Untitled');
     await chooseRowMenu('Rename document…');
     await page.locator('.nf-input').fill('Renamed note');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await page.waitForFunction(() =>
-      window.__noteforestTest.state().tabs.some((tab) => tab.title === 'Renamed note'),
+      window.__noteforestTest.state().tabs.some(
+        (tab) => tab.title === 'Renamed note' && tab.packagePath.endsWith('/renamed-note'),
+      ),
     );
     const renamed = await state();
     const tab = renamed.tabs.find((candidate) => candidate.title === 'Renamed note');
-    assert.equal(tab?.packagePath, secondPath, 'the tab path did not change');
-    assert.equal(secondPath.split('/').at(-1), folderBefore, 'the folder name stays stable');
+    secondPath = tab?.packagePath ?? secondPath;
+    assert.ok(secondPath.endsWith('/renamed-note'), 'the folder name follows the new title');
     await page.waitForFunction(
       (path) =>
         window.__noteforestTest.state().library?.documents.some(

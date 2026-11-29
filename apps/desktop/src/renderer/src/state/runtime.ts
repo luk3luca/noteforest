@@ -56,7 +56,7 @@ import type {
   SaveResult,
 } from '../../../shared/api';
 import { draftIdFromKey } from '../../../shared/drafts';
-import { withBody } from '../lib/adapter';
+import { pmToContent, withBody, type PMNode } from '../lib/adapter';
 import {
   contentWithImage,
   contentWithImageAlt,
@@ -1229,6 +1229,97 @@ export class DocumentRuntime {
       },
       { undoFocusBlockId: blockId },
     );
+  }
+
+  /**
+   * Extract a non-empty ProseMirror selection inside `blockId` into a new
+   * direct child block, removing the selected slice from `blockId`.
+   */
+  async extractSelectionToChild(
+    blockId: string,
+    range?: { from: number; to: number },
+  ): Promise<ApplyOutcome> {
+    if (!this.editable) {
+      return { ok: false, message: 'This note is open read-only.' };
+    }
+    const editor = this.editor;
+    if (editor === null) {
+      return { ok: false, message: 'No active editor.' };
+    }
+    const from = range?.from ?? editor.state.selection.from;
+    const to = range?.to ?? editor.state.selection.to;
+    if (from >= to) {
+      return { ok: false, message: 'Select some text first.' };
+    }
+    const blockIdAt = (pos: number): string | null => {
+      const $pos = editor.state.doc.resolve(pos);
+      for (let d = $pos.depth; d > 0; d -= 1) {
+        const node = $pos.node(d);
+        if (node.type.name === 'branchBlock') {
+          const id = node.attrs['blockId'];
+          return typeof id === 'string' ? id : null;
+        }
+      }
+      return null;
+    };
+    if (blockIdAt(from) !== blockId || blockIdAt(to) !== blockId) {
+      return { ok: false, message: 'Selection must stay inside one block.' };
+    }
+    const slice = editor.state.doc.slice(from, to);
+    const sliceJson = (slice.content.toJSON() as PMNode[] | null) ?? [];
+    if (sliceJson.length === 0) {
+      return { ok: false, message: 'Select some text first.' };
+    }
+    const firstNode = editor.state.schema.nodeFromJSON(sliceJson[0]);
+    const childDocPm: PMNode = firstNode.isInline
+      ? { type: 'doc', content: [{ type: 'paragraph', content: sliceJson }] }
+      : { type: 'doc', content: sliceJson };
+    const childContent = pmToContent(childDocPm);
+
+    const parentBlock = this.document.blocks[blockId];
+    if (parentBlock === undefined) {
+      return { ok: false, message: 'This block no longer exists.' };
+    }
+    const nextState = editor.state.apply(editor.state.tr.delete(from, to));
+    const extracted = this.projection.extractBodiesFrom(nextState.doc).get(blockId);
+    if (extracted === undefined) {
+      return { ok: false, message: 'Could not extract the updated parent block.' };
+    }
+    const updatedParentContent = withBody(parentBlock.content, extracted.content);
+
+    return this.session.queue.run(async () => {
+      const edited = await this.runCommandInternal({
+        type: 'block.editContent',
+        blockId,
+        content: updatedParentContent,
+      });
+      if (!edited.ok || edited.document === undefined) {
+        return failedOutcome(edited, 'Could not update the parent block.');
+      }
+      await this.acceptStructural(edited.document, edited.inverse, blockId);
+
+      const created = await this.runCommandInternal({
+        type: 'block.create',
+        content: childContent,
+        placement: { kind: 'child', parentBlockId: blockId },
+      });
+      if (!created.ok || created.document === undefined) {
+        return failedOutcome(created, 'Could not create the child block.');
+      }
+      const createdId = created.created?.blockIds[0] ?? null;
+      await this.acceptStructural(created.document, created.inverse, createdId, {
+        undoFocusBlockId: blockId,
+      });
+      this.reconcileEditor(createdId);
+      if (createdId !== null) {
+        this.focusBlock(createdId);
+        this.selectBlock(createdId);
+      }
+      return {
+        ok: true,
+        ...(createdId === null ? {} : { blockId: createdId }),
+      };
+    });
   }
 
   /** Canonical split caret for the block menu and structural actions. */

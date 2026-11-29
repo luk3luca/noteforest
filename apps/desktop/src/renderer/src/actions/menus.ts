@@ -464,6 +464,25 @@ export function openBlockMenu(
     );
   }
   const collapsed = runtime.collapsed.has(blockId);
+  const extractRange = (() => {
+    if (!editingEnabled || surface !== 'prose' || runtime.editor === null) return null;
+    const sel = runtime.editor.state.selection;
+    if (sel.from >= sel.to) return null;
+    const blockAt = (pos: number): string | null => {
+      const $pos = runtime.editor!.state.doc.resolve(pos);
+      for (let d = $pos.depth; d > 0; d -= 1) {
+        const node = $pos.node(d);
+        if (node.type.name === 'branchBlock') {
+          const id = node.attrs['blockId'];
+          return typeof id === 'string' ? id : null;
+        }
+      }
+      return null;
+    };
+    return blockAt(sel.from) === blockId && blockAt(sel.to) === blockId
+      ? { from: sel.from, to: sel.to }
+      : null;
+  })();
   const caret = runtime.caretLocation();
   const splitCheck =
     caret !== null && caret.blockId === blockId
@@ -688,6 +707,15 @@ export function openBlockMenu(
       shortcut: shortcutHint('add-child'),
       onSelect: () => report(runtime.addChild(blockId)),
     },
+    ...(extractRange !== null
+      ? [
+          {
+            id: 'extract-selection-to-child',
+            label: 'Move selection to child block',
+            onSelect: () => report(runtime.extractSelectionToChild(blockId, extractRange)),
+          },
+        ]
+      : []),
     {
       id: 'add-sibling',
       label: 'Add sibling block',

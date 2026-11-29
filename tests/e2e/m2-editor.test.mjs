@@ -611,6 +611,12 @@ describe('NoteForest M2 editor shell', () => {
     await page.locator('.nf-dialog').getByRole('button', { name: 'Save', exact: true }).click();
     await h.waitSaved();
     assert.equal((await h.state()).tabs[0].title, 'M2 notes');
+    await page.waitForFunction(
+      () => window.__noteforestTest.state().tabs[0]?.packagePath.endsWith('/m2-notes'),
+      undefined,
+      { timeout: 10000 },
+    );
+    firstPath = (await h.state()).tabs[0].packagePath;
 
     // Second document + tab switching.
     await page.locator('[data-library-new="true"]').click();

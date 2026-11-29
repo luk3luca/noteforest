@@ -669,7 +669,8 @@
 }
 
 .nf-prosemirror ::selection {
-  background: var(--accent-soft);
+  background: var(--selection-bg);
+  color: var(--text-1);
 }
 
 .nf-chapter {

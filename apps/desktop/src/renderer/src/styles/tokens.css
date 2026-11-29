@@ -98,6 +98,7 @@ html[data-theme="dark"] {
      `data-code-theme` and the blocks after the theme blocks declare the eight
      roles plus the theme's own surface (B2). */
   --overlay: rgb(0 0 0 / 0.4);
+  --selection-bg: color-mix(in srgb, var(--accent) 38%, transparent);
   --shadow-panel: 0 8px 24px rgb(0 0 0 / 0.35);
   --shadow-overlay: 0 24px 64px rgb(0 0 0 / 0.55);
   /* Batch V toast shadow, kept as its own role so the accepted toast look is
@@ -137,6 +138,7 @@ html[data-theme="light"] {
   --warning-soft: #fff4dc;
   --warning-border: #e6c98a;
   --overlay: rgb(16 20 24 / 0.38);
+  --selection-bg: color-mix(in srgb, var(--accent) 22%, transparent);
   --shadow-panel: 0 8px 24px rgb(16 20 24 / 0.12);
   --shadow-overlay: 0 24px 64px rgb(16 20 24 / 0.2);
   --shadow-toast: 0 12px 32px rgb(16 20 24 / 0.18);
@@ -301,6 +303,6 @@ button:disabled {
 }
 
 ::selection {
-  background: var(--accent-soft);
+  background: var(--selection-bg);
   color: var(--text-1);
 }

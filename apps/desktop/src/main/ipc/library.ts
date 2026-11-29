@@ -39,6 +39,7 @@ import {
   switchLibraryRoot,
 } from '../library.js';
 import { handleFromMainWindow, type MainWindowProvider } from './handle.js';
+import { renameDocumentPackage } from '../vault-ops.js';
 
 /** Native directory picker used by the library open/create/locate flows. */
 async function chooseLibraryDirectory(
@@ -265,6 +266,21 @@ export function registerLibraryIpc(getMainWindow: MainWindowProvider): void {
     }
     return renameVaultFolder(folderPath, typeof name === 'string' ? name : '');
   });
+
+  handleFromMainWindow(
+    getMainWindow,
+    'vault:rename-document-package',
+    (_event, packagePath: unknown, title: unknown) => {
+      if (typeof packagePath !== 'string' || packagePath.length === 0) {
+        return {
+          ok: false as const,
+          code: 'not-found' as const,
+          message: 'No document path was provided.',
+        };
+      }
+      return renameDocumentPackage(packagePath, typeof title === 'string' ? title : '');
+    },
+  );
 
   handleFromMainWindow(getMainWindow, 'vault:move', (_event, input: unknown) => {
     if (typeof input !== 'object' || input === null) {

@@ -358,4 +358,96 @@ describe('structural undo focus & text history isolation', () => {
     expect(runtime.canUndoStructural).toBe(true);
     runtime.dispose();
   });
+
+  it('extracts a selected inline range into a new direct child block', async () => {
+    const { document, firstBlockId } = baseDocument();
+    const withText = executeCommand(document, {
+      type: 'block.editContent',
+      blockId: firstBlockId,
+      content: {
+        type: 'doc',
+        children: [
+          {
+            type: 'paragraph',
+            children: [{ type: 'text', text: 'Keep this and move child text' }],
+          },
+        ],
+      },
+    });
+    if (!withText.ok) throw new Error(withText.message);
+    stubBridge(withText.document);
+    const runtime = new DocumentRuntime(snapshot(withText.document), [], null);
+
+    const schema = getSchema(createEditorExtensions());
+    const initialPm = buildEditorDocument(withText.document, new Set());
+    let state = EditorState.create({
+      doc: schema.nodeFromJSON(initialPm),
+      plugins: [history()],
+    });
+    const editorDouble = {
+      get state() {
+        return state;
+      },
+      get schema() {
+        return state.schema;
+      },
+      get isFocused() {
+        return true;
+      },
+      view: {
+        dispatch(tr: Transaction) {
+          state = state.apply(tr);
+        },
+        dom: { querySelectorAll: () => [] },
+      },
+      can() {
+        return { undo: () => undoDepth(state) > 0, redo: () => false };
+      },
+      commands: {
+        undo: () => undo(state, (tr) => editorDouble.view.dispatch(tr)),
+      },
+      chain() {
+        const chainObj = {
+          focus: () => chainObj,
+          setTextSelection: () => chainObj,
+          setNodeSelection: () => chainObj,
+          scrollIntoView: () => chainObj,
+          run: () => true,
+        };
+        return chainObj;
+      },
+    };
+    runtime.attachEditor(editorDouble as unknown as Editor);
+
+    let textStart = 0;
+    state.doc.descendants((node, pos) => {
+      if (textStart > 0) return false;
+      if (node.isText && node.text?.includes('move child text')) {
+        textStart = pos + node.text.indexOf('move child text');
+        return false;
+      }
+      return true;
+    });
+    expect(textStart).toBeGreaterThan(0);
+
+    const outcome = await runtime.extractSelectionToChild(firstBlockId, {
+      from: textStart,
+      to: textStart + 'move child text'.length,
+    });
+    expect(outcome.ok).toBe(true);
+    const createdId = outcome.blockId ?? '';
+    expect(createdId).not.toBe('');
+
+    const parentContent = JSON.stringify(runtime.document.blocks[firstBlockId]?.content);
+    const childContent = JSON.stringify(runtime.document.blocks[createdId]?.content);
+    expect(parentContent).toContain('Keep this and ');
+    expect(parentContent).not.toContain('move child text');
+    expect(childContent).toContain('move child text');
+    expect(
+      Object.values(runtime.document.branches).some(
+        (b) => b.source.blockId === firstBlockId && b.targetBlockId === createdId && b.role === 'primary',
+      ),
+    ).toBe(true);
+    runtime.dispose();
+  });
 });

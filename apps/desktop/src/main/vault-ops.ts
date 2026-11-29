@@ -2,7 +2,7 @@
 
 import { repository } from './library-helpers.js';
 import { type CreateVaultFolderInput, type LockInfoView, type MoveVaultEntryInput, type RemoveMissingDocumentResult, type SessionTabState, type TrashDocumentResult, type TrashDocumentStatus, type TrashPreflight, type VaultActionResult, type VaultEntryKind, type VaultMoveView } from '../shared/api.js';
-import { VAULT_ASSETS_DIR, VAULT_MARKER_NAME, breakStaleLock, documentJsonPath, isLockStale, isVaultAssetDirName, isVaultBackupName, packageTitle, pathExists, readDocumentLock, readRecentDocuments, recentManifestPath, removeRecentDocument, type VaultDocumentRow, type VaultNode, writeFileAtomic } from '@noteforest/core/node';
+import { VAULT_ASSETS_DIR, VAULT_MARKER_NAME, breakStaleLock, documentJsonPath, isLockStale, isVaultAssetDirName, isVaultBackupName, packageTitle, pathExists, readDocumentLock, readRecentDocuments, recentManifestPath, removeRecentDocument, slugifyTitle, type VaultDocumentRow, type VaultNode, writeFileAtomic } from '@noteforest/core/node';
 import { appSupportDir, isPathInside } from './path-utils.js';
 import { canonicalLibraryPath, isInsideKnownLibrary, knownLibraryPaths, libraryRootForPath, pathIsDirectory } from './library-roots-runtime.js';
 import { enqueueSessionWrite, readSession, writeSessionFile } from './session-store.js';
@@ -997,6 +997,71 @@ export async function renameVaultFolder(
     return vaultFailure('unknown', `Could not rename the folder: ${errorMessage(error)}`);
   }
   const moves = await followMovedPaths(resolved, target, 'folder', root);
+  return { ok: true, library: await scanLibraryAfterChange(root), moves };
+}
+
+/**
+ * Rename one note package folder on disk to match its new document title.
+ * Closes the open store first, renames atomically, updates recents/settings/session,
+ * and reopens the store at the new path so the renderer keeps editing seamlessly.
+ */
+export async function renameDocumentPackage(
+  packagePath: string,
+  title: string,
+): Promise<VaultActionResult> {
+  if (typeof packagePath !== 'string' || packagePath.length === 0) {
+    return vaultFailure('not-found', 'No document path was provided.');
+  }
+  const resolved = path.resolve(packagePath);
+  const root = await libraryRootForPath(resolved);
+  if (root === null) {
+    return vaultFailure('outside-library', 'That document is outside the known libraries.');
+  }
+  const description = await describeVaultEntry(resolved);
+  if (description === null) return vaultFailure('not-found', 'That document no longer exists.');
+  if (description.kind !== 'note') {
+    return vaultFailure('invalid-target', 'Only note packages can be renamed here.');
+  }
+  const desiredSlug = slugifyTitle(title);
+  if (path.basename(resolved) === desiredSlug) {
+    return { ok: true, library: await scanLibrary(), moves: [] };
+  }
+  const wasOpen = repository.get(resolved) !== null;
+  const liveLock = wasOpen ? null : await noteLiveLock(resolved);
+  if (liveLock?.live === true) {
+    return vaultFailure(
+      'locked',
+      `“${description.title}” is open in another NoteForest window or process. Close it before renaming.`,
+    );
+  }
+  const parentDir = path.dirname(resolved);
+  const caseOnly =
+    path.basename(resolved).toLowerCase() === desiredSlug.toLowerCase() &&
+    path.basename(resolved) !== desiredSlug;
+  let target = path.join(parentDir, desiredSlug);
+  if (!caseOnly) {
+    let suffix = 2;
+    while (await pathExists(target)) {
+      target = path.join(parentDir, `${desiredSlug}-${suffix}`);
+      suffix += 1;
+    }
+  }
+
+  if (wasOpen) {
+    await repository.close(resolved, { save: false });
+  }
+  try {
+    await fs.rename(resolved, target);
+  } catch (error) {
+    if (wasOpen) {
+      await repository.open(resolved, { registerRecent: false }).catch(() => undefined);
+    }
+    return vaultFailure('unknown', `Could not rename the document folder: ${errorMessage(error)}`);
+  }
+  const moves = await followMovedPaths(resolved, target, 'note', root, description.documentId);
+  if (wasOpen) {
+    await repository.open(target, { registerRecent: true });
+  }
   return { ok: true, library: await scanLibraryAfterChange(root), moves };
 }
 

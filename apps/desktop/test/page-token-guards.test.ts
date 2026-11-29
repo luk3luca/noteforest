@@ -262,7 +262,7 @@ describe('Page selection ink (plan #7)', () => {
   const SELECTION = '.nf-page-view .nf-page-scope ::selection';
 
   it('leaves the global ::selection on the shell roles', () => {
-    expect(declaration('::selection', 'background')).toBe('var(--accent-soft)');
+    expect(declaration('::selection', 'background')).toBe('var(--selection-bg)');
     expect(declaration('::selection', 'color')).toBe('var(--text-1)');
   });
 

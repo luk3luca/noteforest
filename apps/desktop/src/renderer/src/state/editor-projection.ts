@@ -457,6 +457,10 @@ export class EditorProjection {
     return extractBlockBodies(editor.state.doc);
   }
 
+  extractBodiesFrom(doc: ProseNode): Map<string, BlockBody> {
+    return extractBlockBodies(doc);
+  }
+
   /** Project the current editor bodies through the canonical document and placement. */
   private projectWithBodies(editorDocument: ProseNode): PMNode {
     return projectWithEditorBodies(
