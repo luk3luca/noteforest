@@ -1,7 +1,7 @@
 import type { ContentNode } from '@noteforest/core';
 import type { Editor } from '@tiptap/core';
-import { Fragment, Slice } from '@tiptap/pm/model';
-import { TextSelection } from '@tiptap/pm/state';
+import { Fragment, Slice, type Node as PMNode } from '@tiptap/pm/model';
+import { NodeSelection, TextSelection } from '@tiptap/pm/state';
 import { EditorContent, useEditor } from '@tiptap/react';
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import {
@@ -30,6 +30,22 @@ import { BranchKeymap } from './keymap';
 import { TableToolbar } from './TableToolbar';
 
 const COMMIT_DEBOUNCE_MS = 220;
+
+/** Block nodes whose paste should leave a text caret, not a NodeSelection. */
+const PASTED_BLOCK_NODE_TYPES = new Set(['blockMath', 'codeBlock', 'table']);
+
+/** Find a real text caret near a position that may sit next to atomic nodes. */
+function textCaretNear(doc: PMNode, pos: number): TextSelection | null {
+  const limit = doc.content.size;
+  for (let distance = 0; distance <= 256; distance += 1) {
+    for (const candidate of [pos - distance, pos + distance]) {
+      if (candidate < 0 || candidate > limit) continue;
+      const caret = TextSelection.near(doc.resolve(candidate));
+      if (caret instanceof TextSelection) return caret;
+    }
+  }
+  return null;
+}
 
 export type InitialCaretPlacement =
   | { kind: 'coords'; x: number; y: number }
@@ -62,7 +78,11 @@ function applyInitialPlacement(
     return;
   }
   if (placement.kind === 'end') {
-    view.dispatch(view.state.tr.setSelection(TextSelection.atEnd(view.state.doc)));
+    // `atEnd` can resolve to a NodeSelection when the last block is atomic
+    // (formula, image). Keep a text caret so the next keystroke or paste does
+    // not silently replace that node.
+    const caret = TextSelection.near(view.state.doc.resolve(view.state.doc.content.size), -1);
+    view.dispatch(view.state.tr.setSelection(caret));
     view.dom.focus({ preventScroll: true });
     return;
   }
@@ -237,6 +257,16 @@ export function ActiveBlockEditor({
             void insertImagesFromFiles(runtime, blockId, files);
             return true;
           }
+          // A NodeSelection on an atomic block would be replaced by the pasted
+          // nodes. Convert it to a text caret before the native paste runs.
+          const selected = view.state.selection;
+          if (
+            selected instanceof NodeSelection &&
+            PASTED_BLOCK_NODE_TYPES.has(selected.node.type.name)
+          ) {
+            const caret = textCaretNear(view.state.doc, selected.from);
+            if (caret !== null) view.dispatch(view.state.tr.setSelection(caret));
+          }
           queueMicrotask(() => {
             const current = editorRef.current;
             if (current !== null && !current.isDestroyed) {
@@ -276,6 +306,22 @@ export function ActiveBlockEditor({
       onUpdate: ({ editor: updated, transaction }) => {
         if (!transaction.docChanged) return;
         if (!editableRef.current) return;
+        // Pasting a block node leaves ProseMirror with a NodeSelection on it;
+        // the next paste or keystroke would replace that node instead of
+        // inserting after it. Move to a text caret right after the insertion.
+        const selection = updated.state.selection;
+        if (
+          selection instanceof NodeSelection &&
+          PASTED_BLOCK_NODE_TYPES.has(selection.node.type.name)
+        ) {
+          queueMicrotask(() => {
+            if (updated.isDestroyed) return;
+            const current = updated.state.selection;
+            if (!(current instanceof NodeSelection)) return;
+            const caret = textCaretNear(updated.state.doc, current.from);
+            if (caret !== null) updated.view.dispatch(updated.state.tr.setSelection(caret));
+          });
+        }
         dirtyRef.current = true;
         latestJsonRef.current = updated.getJSON() as PMNode;
         runtime.noteEditorUpdate();
