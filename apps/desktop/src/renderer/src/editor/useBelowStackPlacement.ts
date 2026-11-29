@@ -54,7 +54,7 @@ export function useBelowStackPlacement({
   const widthCache = useRef(new Map<string, number>());
 
   useEffect(() => {
-    if (!active || runtime.editor === null || availableWidth <= 0) return;
+    if (!active || (!runtime.singleBlockMode && runtime.editor === null) || availableWidth <= 0) return;
     const document = runtime.document;
     const index = structureIndexFor(document);
     const next = new Set<string>();
@@ -75,7 +75,14 @@ export function useBelowStackPlacement({
       const direct = index.directChildren(parentId);
       if (direct.length === 0) continue;
       const parent = rects.get(parentId);
-      if (parent === undefined) continue;
+      if (parent === undefined) {
+        for (const branch of direct) {
+          if (appliedRef.current.has(branch.targetBlockId)) {
+            next.add(branch.targetBlockId);
+          }
+        }
+        continue;
+      }
       // Anchored callouts give their parent a bounded lane. The right group
       // starts after max(parent.right, lane.right), so a narrow parent's
       // 240 px lane is part of the width budget instead of being ignored.
@@ -105,7 +112,14 @@ export function useBelowStackPlacement({
           ),
         });
       }
-      if (candidates.length !== direct.length) continue;
+      if (candidates.length !== direct.length) {
+        for (const branch of direct) {
+          if (appliedRef.current.has(branch.targetBlockId)) {
+            next.add(branch.targetBlockId);
+          }
+        }
+        continue;
+      }
       const plan = planDirectChildPlacement({
         parent,
         children: candidates,

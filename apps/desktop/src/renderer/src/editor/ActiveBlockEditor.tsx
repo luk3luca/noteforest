@@ -1,0 +1,347 @@
+import type { ContentNode } from '@noteforest/core';
+import type { Editor } from '@tiptap/core';
+import { Fragment, Slice } from '@tiptap/pm/model';
+import { TextSelection } from '@tiptap/pm/state';
+import { EditorContent, useEditor } from '@tiptap/react';
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
+import {
+  blockBodyContent,
+  knownImageAssets,
+  markCrossDocumentImages,
+  stripAnchorBindings,
+  stripUnbackedImages,
+  type PMNode,
+} from '../lib/adapter';
+import { imageFilesFromDataTransfer } from '../lib/image';
+import { rememberCopiedImages, scheduleImageClipboardRepair } from '../lib/image-clipboard';
+import { insertImagesFromFiles } from '../lib/image-insert';
+import { blockContentFromEditorJson } from '../lib/page-edit';
+import type { DocumentRuntime } from '../state/runtime';
+import {
+  clearEditorBindings,
+  setEditorBindings,
+  setEditorBlockId,
+  type EditorBindings,
+} from './bindings';
+import { setEditorInteractionMode, setEditorSelectedBlock } from './editor-ui';
+import { SelectionToolbar } from './SelectionToolbar';
+import { createSingleBlockExtensions } from './single-block-extensions';
+import { BranchKeymap } from './keymap';
+import { TableToolbar } from './TableToolbar';
+
+const COMMIT_DEBOUNCE_MS = 220;
+
+export type InitialCaretPlacement =
+  | { kind: 'coords'; x: number; y: number }
+  | { kind: 'start' }
+  | { kind: 'end' }
+  | { kind: 'offset'; pos: number };
+
+export interface ActiveBlockEditorProps {
+  runtime: DocumentRuntime;
+  blockId: string;
+  bindings: EditorBindings;
+  editable: boolean;
+  initialPlacement?: InitialCaretPlacement | null;
+  onEditorReady?: (editor: Editor) => void;
+  onEditorDestroy?: (editor: Editor) => void;
+  onContentChange: (blockId: string, content: ContentNode) => void;
+  onBlur?: (blockId: string) => void;
+}
+
+function applyInitialPlacement(
+  editor: Editor,
+  placement: InitialCaretPlacement | null | undefined,
+): void {
+  if (!editor.isEditable || editor.isDestroyed) return;
+  const { view } = editor;
+  if (placement === undefined || placement === null || placement.kind === 'start') {
+    view.dispatch(view.state.tr.setSelection(TextSelection.atStart(view.state.doc)));
+    view.dom.focus({ preventScroll: true });
+    return;
+  }
+  if (placement.kind === 'end') {
+    view.dispatch(view.state.tr.setSelection(TextSelection.atEnd(view.state.doc)));
+    view.dom.focus({ preventScroll: true });
+    return;
+  }
+  if (placement.kind === 'offset') {
+    const maxPos = view.state.doc.content.size;
+    const pos = Math.max(0, Math.min(placement.pos, maxPos));
+    const tr = view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(pos)));
+    view.dispatch(tr);
+    view.dom.focus({ preventScroll: true });
+    return;
+  }
+  view.dom.focus({ preventScroll: true });
+  const hit = view.posAtCoords({ left: placement.x, top: placement.y });
+  if (hit !== null) {
+    const tr = view.state.tr.setSelection(
+      TextSelection.near(view.state.doc.resolve(hit.pos)),
+    );
+    view.dispatch(tr);
+  } else {
+    editor.commands.focus('end', { scrollIntoView: false });
+  }
+}
+
+/**
+ * Single-block TipTap editor mounted only for the currently active block in
+ * Continuous mode. Inactive blocks render through `StaticBlockContent`.
+ */
+export function ActiveBlockEditor({
+  runtime,
+  blockId,
+  bindings,
+  editable,
+  initialPlacement,
+  onEditorReady,
+  onEditorDestroy,
+  onContentChange,
+  onBlur,
+}: ActiveBlockEditorProps): JSX.Element {
+  const block = runtime.document.blocks[blockId];
+  const baseContentRef = useRef<ContentNode>(block?.content ?? { type: 'doc', children: [] });
+  const sessionStartContentRef = useRef<ContentNode>(block?.content ?? { type: 'doc', children: [] });
+  const editorRef = useRef<Editor | null>(null);
+  const bindingsRef = useRef(bindings);
+  bindingsRef.current = bindings;
+  const editableRef = useRef(editable);
+  editableRef.current = editable;
+  const initialPlacementRef = useRef(initialPlacement);
+  initialPlacementRef.current = initialPlacement;
+  const onContentChangeRef = useRef(onContentChange);
+  onContentChangeRef.current = onContentChange;
+  const onBlurRef = useRef(onBlur);
+  onBlurRef.current = onBlur;
+
+  const dirtyRef = useRef(false);
+  const latestJsonRef = useRef<PMNode | null>(null);
+  const commitTimerRef = useRef<number | null>(null);
+
+  const initialContentRef = useRef<{ blockId: string; content: PMNode[] } | null>(null);
+  if (initialContentRef.current === null || initialContentRef.current.blockId !== blockId) {
+    const base = block?.content ?? { type: 'doc', children: [] };
+    baseContentRef.current = base;
+    sessionStartContentRef.current = base;
+    initialContentRef.current = {
+      blockId,
+      content: blockBodyContent(
+        base,
+        knownImageAssets(runtime.document, runtime.assetAvailability),
+      ),
+    };
+  }
+
+  const clearCommitTimer = useCallback((): void => {
+    if (commitTimerRef.current !== null) {
+      window.clearTimeout(commitTimerRef.current);
+      commitTimerRef.current = null;
+    }
+  }, []);
+
+  const flushCommit = useCallback((): void => {
+    clearCommitTimer();
+    if (!dirtyRef.current) return;
+    const currentEditor = editorRef.current;
+    const json =
+      currentEditor !== null && !currentEditor.isDestroyed
+        ? (currentEditor.getJSON() as PMNode)
+        : latestJsonRef.current;
+    if (json === null) return;
+    dirtyRef.current = false;
+    const nextContent = blockContentFromEditorJson(baseContentRef.current, json);
+    baseContentRef.current = nextContent;
+    onContentChangeRef.current(blockId, nextContent);
+  }, [blockId, clearCommitTimer]);
+
+  const scheduleCommit = useCallback((): void => {
+    clearCommitTimer();
+    commitTimerRef.current = window.setTimeout(() => {
+      commitTimerRef.current = null;
+      flushCommit();
+    }, COMMIT_DEBOUNCE_MS);
+  }, [clearCommitTimer, flushCommit]);
+
+  const editor = useEditor(
+    {
+      extensions: [...createSingleBlockExtensions(), BranchKeymap],
+      content: { type: 'doc', content: initialContentRef.current.content },
+      editable,
+      editorProps: {
+        attributes: {
+          class: 'nf-single-block-prosemirror',
+          spellcheck: 'false',
+          'aria-label': 'Block body',
+          role: 'textbox',
+          'aria-multiline': 'true',
+        },
+        transformPasted: (slice, view) => {
+          const stripped = stripAnchorBindings({
+            type: 'doc',
+            content: slice.content.toJSON() as PMNode[],
+          });
+          const backed = stripUnbackedImages(stripped);
+          const crossDocument = markCrossDocumentImages(
+            backed ?? { type: 'doc' },
+            new Set(Object.keys(runtime.document.assets)),
+          );
+          const fragment = Fragment.fromJSON(
+            view.state.schema,
+            crossDocument.content ?? [],
+          );
+          return new Slice(fragment, slice.openStart, slice.openEnd);
+        },
+        handlePaste: (view, event) => {
+          if (!view.editable) return false;
+          const files = imageFilesFromDataTransfer(event.clipboardData);
+          if (files.length > 0) {
+            event.preventDefault();
+            void insertImagesFromFiles(runtime, blockId, files);
+            return true;
+          }
+          queueMicrotask(() => {
+            const current = editorRef.current;
+            if (current !== null && !current.isDestroyed) {
+              scheduleImageClipboardRepair(runtime, current);
+            }
+          });
+          return false;
+        },
+        handleDOMEvents: {
+          copy: () => {
+            const current = editorRef.current;
+            if (current !== null) rememberCopiedImages(current, runtime.packagePath);
+            return false;
+          },
+          cut: () => {
+            const current = editorRef.current;
+            if (current !== null) rememberCopiedImages(current, runtime.packagePath);
+            return false;
+          },
+        },
+        handleDrop: (view, event, _slice, moved) => {
+          if (!view.editable || moved) return false;
+          const files = imageFilesFromDataTransfer(event.dataTransfer);
+          if (files.length === 0) return false;
+          event.preventDefault();
+          void insertImagesFromFiles(runtime, blockId, files);
+          return true;
+        },
+      },
+      onCreate: ({ editor: created }) => {
+        editorRef.current = created;
+        setEditorBlockId(created, blockId);
+        setEditorBindings(created, bindingsRef.current);
+        setEditorInteractionMode(created, editableRef.current ? 'edit' : 'read');
+        setEditorSelectedBlock(created, blockId, editableRef.current);
+      },
+      onUpdate: ({ editor: updated, transaction }) => {
+        if (!transaction.docChanged) return;
+        if (!editableRef.current) return;
+        dirtyRef.current = true;
+        latestJsonRef.current = updated.getJSON() as PMNode;
+        runtime.noteEditorUpdate();
+        scheduleCommit();
+      },
+    },
+    [runtime, blockId],
+  );
+
+  useLayoutEffect(() => {
+    if (editor === null) return undefined;
+    editorRef.current = editor;
+    setEditorBlockId(editor, blockId);
+    setEditorBindings(editor, bindings);
+    setEditorInteractionMode(editor, editable ? 'edit' : 'read');
+    setEditorSelectedBlock(editor, blockId, editable);
+    onEditorReady?.(editor);
+    let focusFrame = 0;
+    if (editableRef.current) {
+      if (editor.view.dom.isConnected) {
+        applyInitialPlacement(editor, initialPlacementRef.current);
+      } else {
+        focusFrame = requestAnimationFrame(() => {
+          focusFrame = 0;
+          if (!editor.isDestroyed && editableRef.current && editor.view.dom.isConnected) {
+            applyInitialPlacement(editor, initialPlacementRef.current);
+          }
+        });
+      }
+    }
+
+    const handleBlur = (): void => {
+      flushCommit();
+    };
+
+    const clearAnchorOnInteraction = (event: Event): void => {
+      if (event.target instanceof Element && event.target.closest('.nf-block-prose') !== null) {
+        runtime.markSelectionExplicit();
+        runtime.clearAnchorSelection();
+      }
+    };
+
+    const editorDom = editor.view.dom;
+    editor.on('blur', handleBlur);
+    editorDom.addEventListener('pointerdown', clearAnchorOnInteraction, true);
+    editorDom.addEventListener('keydown', clearAnchorOnInteraction, true);
+
+    return () => {
+      if (focusFrame !== 0) cancelAnimationFrame(focusFrame);
+      editor.off('blur', handleBlur);
+      editorDom.removeEventListener('pointerdown', clearAnchorOnInteraction, true);
+      editorDom.removeEventListener('keydown', clearAnchorOnInteraction, true);
+      flushCommit();
+      runtime.recordBlockEditUndo(
+        blockId,
+        sessionStartContentRef.current,
+        baseContentRef.current,
+      );
+      sessionStartContentRef.current = baseContentRef.current;
+      clearEditorBindings(editor);
+      onEditorDestroy?.(editor);
+      if (editorRef.current === editor) editorRef.current = null;
+    };
+  }, [editor, runtime, blockId, bindings, editable, flushCommit, onEditorReady, onEditorDestroy]);
+
+  useEffect(() => {
+    if (editor === null || editor.isDestroyed) return;
+    if (editor.isEditable !== editable) {
+      editor.setEditable(editable, false);
+    }
+    setEditorInteractionMode(editor, editable ? 'edit' : 'read');
+    setEditorSelectedBlock(editor, blockId, editable);
+  }, [editor, blockId, editable]);
+
+  // Sync external canonical updates (e.g. structural undo/redo or reload) into
+  // the mounted editor when it is not the origin of the change.
+  const externalContent = block?.content;
+  useEffect(() => {
+    if (editor === null || editor.isDestroyed || externalContent === undefined) return;
+    if (externalContent === baseContentRef.current || dirtyRef.current) return;
+    baseContentRef.current = externalContent;
+    sessionStartContentRef.current = externalContent;
+    editor.commands.setContent(
+      {
+        type: 'doc',
+        content: blockBodyContent(
+          externalContent,
+          knownImageAssets(runtime.document, runtime.assetAvailability),
+        ),
+      },
+      { emitUpdate: false },
+    );
+  }, [editor, externalContent, runtime]);
+
+  return (
+    <>
+      <EditorContent editor={editor} className="nf-block-prose" />
+      {editor === null ? null : (
+        <>
+          <TableToolbar editor={editor} />
+          <SelectionToolbar editor={editor} />
+        </>
+      )}
+    </>
+  );
+}

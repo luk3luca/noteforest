@@ -127,3 +127,22 @@ export function useRuntimeBlockSnapshot(
     () => 0,
   );
 }
+
+/** O(1) per-block collapse subscription: toggling collapse re-renders only this block row. */
+export function useRuntimeBlockCollapsed(
+  runtime: {
+    subscribe: (listener: () => void) => () => void;
+    collapsed: ReadonlySet<string>;
+  } | null,
+  blockId: string,
+): boolean {
+  const subscribe = useCallback(
+    (listener: () => void) => runtime?.subscribe(listener) ?? (() => undefined),
+    [runtime],
+  );
+  return useSyncExternalStore(
+    subscribe,
+    () => runtime?.collapsed.has(blockId) ?? false,
+    () => false,
+  );
+}

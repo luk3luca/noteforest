@@ -468,6 +468,9 @@ export function openBlockMenu(
     if (!editingEnabled || surface !== 'prose' || runtime.editor === null) return null;
     const sel = runtime.editor.state.selection;
     if (sel.from >= sel.to) return null;
+    if (runtime.singleBlockMode) {
+      return runtime.activeEditorBlockId === blockId ? { from: sel.from, to: sel.to } : null;
+    }
     const blockAt = (pos: number): string | null => {
       const $pos = runtime.editor!.state.doc.resolve(pos);
       for (let d = $pos.depth; d > 0; d -= 1) {

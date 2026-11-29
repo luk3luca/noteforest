@@ -19,8 +19,8 @@
 import type { Editor } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { NodeSelection } from '@tiptap/pm/state';
-import katex from 'katex';
 import { toast } from 'sonner';
+import { renderKatexInto } from '../../lib/katex-cache';
 import { formulaTermSelection } from '../../lib/anchor-selection';
 import { writeClipboardText } from '../../lib/clipboard';
 import { formulaCopySource, formulaKindTarget, type FormulaKind } from '../../lib/formula-clipboard';
@@ -42,37 +42,6 @@ import {
 } from '../../lib/editor-context-menu';
 
 const COPIED_FEEDBACK_MS = 1000;
-const KATEX_HTML_CACHE_LIMIT = 2000;
-const katexHtmlCache = new Map<string, string>();
-
-function renderKatex(element: HTMLElement, latex: string, block: boolean): void {
-  if (latex.trim().length === 0) {
-    element.replaceChildren();
-    return;
-  }
-  const key = `${block ? 'B' : 'I'}:${latex}`;
-  let html = katexHtmlCache.get(key);
-  if (html === undefined) {
-    try {
-      html = katex.renderToString(latex, {
-        displayMode: block,
-        throwOnError: false,
-        output: 'html',
-        strict: 'ignore',
-        trust: false,
-      });
-    } catch {
-      element.textContent = latex;
-      return;
-    }
-    if (katexHtmlCache.size >= KATEX_HTML_CACHE_LIMIT) {
-      const oldest = katexHtmlCache.keys().next().value;
-      if (oldest !== undefined) katexHtmlCache.delete(oldest);
-    }
-    katexHtmlCache.set(key, html);
-  }
-  element.innerHTML = html;
-}
 
 export interface FormulaNodeViewOptions {
   editor: Editor;
@@ -195,7 +164,7 @@ export class FormulaNodeView {
     else delete this.dom.dataset['anchorIds'];
     this.dom.classList.toggle('nf-formula-anchor', anchorIds.length > 0);
     this.dom.classList.toggle('nf-formula-node-editing', this.editing);
-    if (!this.editing) renderKatex(this.renderHost, latex, this.block);
+    if (!this.editing) renderKatexInto(this.renderHost, latex, this.block);
   }
 
   private latex(): string {
@@ -252,7 +221,7 @@ export class FormulaNodeView {
       textarea.setSelectionRange(end, end);
       const preview = this.preview;
       if (preview !== null) {
-        renderKatex(preview, unwrapFormulaSource(textarea.value), this.block);
+        renderKatexInto(preview, unwrapFormulaSource(textarea.value), this.block);
       }
       this.syncTerm();
       this.repositionPagePanel();
@@ -382,7 +351,7 @@ export class FormulaNodeView {
     const redoStack: DraftSnapshot[] = [];
     const syncPreviewAndTerm = (): void => {
       if (this.preview !== null) {
-        renderKatex(this.preview, unwrapFormulaSource(textarea.value), this.block);
+        renderKatexInto(this.preview, unwrapFormulaSource(textarea.value), this.block);
       }
       this.syncTerm();
     };

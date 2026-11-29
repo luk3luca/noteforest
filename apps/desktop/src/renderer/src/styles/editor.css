@@ -796,7 +796,9 @@
 
 /* TipTap's React node view inserts the real contentDOM as a child. */
 .nf-block-inner[data-collapsed="true"] > div > .react-renderer.node-calloutLane,
-.nf-block-inner[data-collapsed="true"] > div > .react-renderer.node-branchChildren {
+.nf-block-inner[data-collapsed="true"] > div > .react-renderer.node-branchChildren,
+.nf-block-inner[data-collapsed="true"] > .nf-block-inner-content > .nf-callout-lane,
+.nf-block-inner[data-collapsed="true"] > .nf-block-inner-content > .nf-branch-children {
   display: none;
 }
 
@@ -1959,13 +1961,19 @@ body.nf-dragging-block .nf-gutter-handle {
 }
 
 .nf-branch-children-inner {
-  display: block;
+  display: flex;
+  flex-direction: column;
+  gap: var(--nf-child-row-gap);
 }
 
 .nf-branch-children-inner > div {
   display: flex;
   flex-direction: column;
   gap: var(--nf-child-row-gap);
+}
+
+.nf-branch-children-inner > .nf-block-node {
+  display: contents;
 }
 
 /* ----------------------------------------------------------- below stack */
@@ -1994,7 +2002,10 @@ body.nf-dragging-block .nf-gutter-handle {
    compounded on each resize until a chapter was millions of pixels tall. A
    nested node that does have a right group sets its own value again from
    BranchChildrenView. */
-.nf-block-inner > div > .react-renderer {
+.nf-block-inner > div > .react-renderer,
+.nf-block-inner-content > .nf-block-body,
+.nf-block-inner-content > .nf-callout-lane,
+.nf-block-inner-content > .nf-branch-children {
   --nf-right-group-height: 0px;
 }
 
@@ -2006,20 +2017,26 @@ body.nf-dragging-block .nf-gutter-handle {
 .nf-block-inner[data-callouts="true"]
   > div
   > .react-renderer.node-blockBody
+  > .nf-block-body,
+.nf-block-inner[data-callouts="true"]
+  > .nf-block-inner-content
   > .nf-block-body {
   z-index: var(--nf-z-card);
 }
 
-.nf-block-inner[data-callouts="true"] > div > .react-renderer.node-calloutLane {
+.nf-block-inner[data-callouts="true"] > div > .react-renderer.node-calloutLane,
+.nf-block-inner[data-callouts="true"] > .nf-block-inner-content > .nf-callout-lane {
   position: relative;
   z-index: var(--nf-z-lane);
 }
 
-.nf-block-inner[data-callouts="true"] > div > .react-renderer.node-branchChildren {
+.nf-block-inner[data-callouts="true"] > div > .react-renderer.node-branchChildren,
+.nf-block-inner[data-callouts="true"] > .nf-block-inner-content > .nf-branch-children {
   z-index: var(--nf-z-right-group);
 }
 
-.nf-block-inner[data-callouts="true"] > div > .react-renderer.node-calloutLane {
+.nf-block-inner[data-callouts="true"] > div > .react-renderer.node-calloutLane,
+.nf-block-inner[data-callouts="true"] > .nf-block-inner-content > .nf-callout-lane {
   width: 100%;
 }
 
@@ -2028,11 +2045,15 @@ body.nf-dragging-block .nf-gutter-handle {
 .nf-block-inner[data-callouts="true"]
   > div
   > .react-renderer.node-blockBody
+  > .nf-block-body,
+.nf-block-inner[data-callouts="true"]
+  > .nf-block-inner-content
   > .nf-block-body {
   width: max-content;
 }
 
-.nf-block-inner[data-callouts="true"] > div > .react-renderer.node-branchChildren {
+.nf-block-inner[data-callouts="true"] > div > .react-renderer.node-branchChildren,
+.nf-block-inner[data-callouts="true"] > .nf-block-inner-content > .nf-branch-children {
   position: absolute;
   top: 0;
   /* Only the lane's excess past the parent pushes the right group. The lane
@@ -2042,14 +2063,22 @@ body.nf-dragging-block .nf-gutter-handle {
   display: block;
 }
 
+.nf-block-inner[data-collapsed="true"] > .nf-block-inner-content > .nf-callout-lane,
+.nf-block-inner[data-collapsed="true"] > .nf-block-inner-content > .nf-branch-children {
+  display: none;
+}
+
 /* Keep collapse authoritative over the below-stack layout rules above. */
 .nf-block-inner[data-collapsed="true"] > div > .react-renderer.node-calloutLane,
-.nf-block-inner[data-collapsed="true"] > div > .react-renderer.node-branchChildren {
+.nf-block-inner[data-collapsed="true"] > div > .react-renderer.node-branchChildren,
+.nf-block-inner[data-collapsed="true"] > .nf-block-inner-content > .nf-callout-lane,
+.nf-block-inner[data-collapsed="true"] > .nf-block-inner-content > .nf-branch-children {
   display: none;
 }
 
 .nf-block-inner[data-callouts="true"] > div > .react-renderer.node-branchChildren,
-.nf-block-inner[data-callouts="true"] > div > .react-renderer.node-branchChildren > .nf-branch-children {
+.nf-block-inner[data-callouts="true"] > div > .react-renderer.node-branchChildren > .nf-branch-children,
+.nf-block-inner[data-callouts="true"] > .nf-block-inner-content > .nf-branch-children {
   margin-left: 0;
 }
 
@@ -2064,7 +2093,9 @@ body.nf-dragging-block .nf-gutter-handle {
 }
 
 .nf-callout-lane-inner {
-  display: block;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   width: 100%;
 }
 
@@ -2074,7 +2105,8 @@ body.nf-dragging-block .nf-gutter-handle {
   gap: 8px;
 }
 
-.nf-callout-lane-inner > div > .react-renderer.node-branchBlock {
+.nf-callout-lane-inner > div > .react-renderer.node-branchBlock,
+.nf-callout-lane-inner > .nf-block-node {
   display: contents;
 }
 

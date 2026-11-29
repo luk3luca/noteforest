@@ -48,6 +48,22 @@ export function getEditorBindings(editor: Editor): EditorBindings | null {
   return bindings.get(editor) ?? null;
 }
 
+const editorBlockIds = new WeakMap<Editor, string>();
+
+/** Associate a single-block editor instance with its canonical block id. */
+export function setEditorBlockId(editor: Editor, blockId: string | null): void {
+  if (blockId === null) {
+    editorBlockIds.delete(editor);
+  } else {
+    editorBlockIds.set(editor, blockId);
+  }
+}
+
+/** Return the canonical block id bound to a single-block editor, or null. */
+export function getEditorBlockId(editor: Editor): string | null {
+  return editorBlockIds.get(editor) ?? null;
+}
+
 let dragBlockId: string | null = null;
 
 export function getDragBlockId(): string | null {

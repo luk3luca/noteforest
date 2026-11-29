@@ -18,6 +18,7 @@ import type {
 import { codeAnchorSelectorForBinding } from '@noteforest/core';
 import type { Editor } from '@tiptap/core';
 import { NodeSelection } from '@tiptap/pm/state';
+import { getEditorBlockId } from '../editor/bindings';
 import { pmToContent, type PMNode } from './adapter';
 
 export type TextAnchorBinding = Extract<AnchorBinding, { kind: 'text' }>;
@@ -209,36 +210,20 @@ export function textSelectionAnchor(editor: Editor): TextSelectionResult {
   const selection = editor.state.selection;
   if (selection.empty) return failure('empty');
 
-  const $from = editor.state.doc.resolve(selection.from);
-  let bodyDepth = -1;
-  for (let depth = $from.depth; depth > 0; depth -= 1) {
-    if ($from.node(depth).type.name === 'blockBody') {
-      bodyDepth = depth;
-      break;
-    }
-  }
-  if (bodyDepth < 0) return failure('no-block');
+  const located = blockAndBodyAt(editor, selection.from);
+  if (located === null) return failure('no-block');
 
-  const body = $from.node(bodyDepth);
-  const bodyStart = $from.before(bodyDepth) + 1;
-  const bodyEnd = bodyStart + body.content.size;
-  if (selection.from < bodyStart || selection.to > bodyEnd) {
+  if (selection.from < located.bodyStart || selection.to > located.bodyEnd) {
     return failure('crosses-block');
   }
 
-  const blockNode = $from.node(bodyDepth - 1);
-  const blockId = blockNode.attrs['blockId'];
-  if (blockNode.type.name !== 'branchBlock' || typeof blockId !== 'string') {
-    return failure('no-block');
-  }
-
   const mapped = textBindingInBody(
-    body.toJSON() as PMNode,
-    selection.from - bodyStart,
-    selection.to - bodyStart,
+    located.body,
+    selection.from - located.bodyStart,
+    selection.to - located.bodyStart,
   );
   if (!mapped.ok) return mapped;
-  return { ok: true, selection: { kind: 'text', blockId, binding: mapped.binding } };
+  return { ok: true, selection: { kind: 'text', blockId: located.blockId, binding: mapped.binding } };
 }
 
 function isFormulaNodeType(type: string): boolean {
@@ -390,7 +375,7 @@ export function formulaTermBinding(
 function blockAndBodyAt(
   editor: Editor,
   position: number,
-): { blockId: string; body: PMNode; bodyStart: number; bodyDepth: number } | null {
+): { blockId: string; body: PMNode; bodyStart: number; bodyEnd: number; bodyDepth: number } | null {
   const $from = editor.state.doc.resolve(position);
   let bodyDepth = -1;
   for (let depth = $from.depth; depth > 0; depth -= 1) {
@@ -399,15 +384,29 @@ function blockAndBodyAt(
       break;
     }
   }
-  if (bodyDepth < 0) return null;
-  const blockNode = $from.node(bodyDepth - 1);
-  const blockId = blockNode.attrs['blockId'];
-  if (blockNode.type.name !== 'branchBlock' || typeof blockId !== 'string') return null;
+  if (bodyDepth >= 0) {
+    const blockNode = $from.node(bodyDepth - 1);
+    const blockId = blockNode.attrs['blockId'];
+    if (blockNode.type.name !== 'branchBlock' || typeof blockId !== 'string') return null;
+    const bodyNode = $from.node(bodyDepth);
+    const bodyStart = $from.before(bodyDepth) + 1;
+    return {
+      blockId,
+      body: bodyNode.toJSON() as PMNode,
+      bodyStart,
+      bodyEnd: bodyStart + bodyNode.content.size,
+      bodyDepth,
+    };
+  }
+  const blockId = getEditorBlockId(editor);
+  if (blockId === null) return null;
+  const doc = editor.state.doc;
   return {
     blockId,
-    body: $from.node(bodyDepth).toJSON() as PMNode,
-    bodyStart: $from.before(bodyDepth) + 1,
-    bodyDepth,
+    body: doc.toJSON() as PMNode,
+    bodyStart: 0,
+    bodyEnd: doc.content.size,
+    bodyDepth: 0,
   };
 }
 
@@ -636,21 +635,9 @@ function findCaretInBody(
 export function blockCaretLocation(editor: Editor): BlockCaretLocation | null {
   const selection = editor.state.selection;
   if (!selection.empty || selection instanceof NodeSelection) return null;
-  const $from = editor.state.doc.resolve(selection.from);
-  let bodyDepth = -1;
-  for (let depth = $from.depth; depth > 0; depth -= 1) {
-    if ($from.node(depth).type.name === 'blockBody') {
-      bodyDepth = depth;
-      break;
-    }
-  }
-  if (bodyDepth < 0) return null;
-  const blockNode = $from.node(bodyDepth - 1);
-  const blockId = blockNode.attrs['blockId'];
-  if (blockNode.type.name !== 'branchBlock' || typeof blockId !== 'string') return null;
-  const body = $from.node(bodyDepth);
-  const bodyStart = $from.before(bodyDepth) + 1;
-  const bodyOffset = selection.from - bodyStart;
+  const located = blockAndBodyAt(editor, selection.from);
+  if (located === null) return null;
+  const bodyOffset = selection.from - located.bodyStart;
   const best = {
     inside: null as CaretMatch | null,
     left: null as CaretMatch | null,
@@ -659,8 +646,8 @@ export function blockCaretLocation(editor: Editor): BlockCaretLocation | null {
   // The body node is not part of its own content coordinate space: starting at
   // -1 makes its first child occupy offset 0, matching ProseMirror positions
   // relative to `bodyStart` above.
-  findCaretInBody(body.toJSON() as PMNode, [], -1, bodyOffset, best);
+  findCaretInBody(located.body, [], -1, bodyOffset, best);
   const match = best.inside ?? best.left ?? best.right;
   if (match === null || match.nodePath.length === 0) return null;
-  return { blockId, nodePath: match.nodePath, offset: match.offset };
+  return { blockId: located.blockId, nodePath: match.nodePath, offset: match.offset };
 }

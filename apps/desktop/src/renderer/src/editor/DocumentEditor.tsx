@@ -1,22 +1,27 @@
-import { EditorContent, useEditor } from '@tiptap/react';
-import { Fragment, Slice } from '@tiptap/pm/model';
-import { EditorState, NodeSelection } from '@tiptap/pm/state';
-import type { EditorView } from '@tiptap/pm/view';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react';
+import type { ContentNode } from '@noteforest/core';
+import type { Editor } from '@tiptap/core';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type MouseEvent,
+  type RefObject,
+} from 'react';
 import { toast } from 'sonner';
-import { buildEditorDocument, markCrossDocumentImages, stripAnchorBindings, stripUnbackedImages, type PMNode } from '../lib/adapter';
 import {
   continuousCssVariables,
   continuousEdgeStyle,
 } from '@noteforest/layout';
 import { branchSelectionAnchor } from '../lib/anchor-selection';
-import { imageFilesFromDataTransfer } from '../lib/image';
-import { rememberCopiedImages, scheduleImageClipboardRepair } from '../lib/image-clipboard';
-import { insertImagesFromFiles } from '../lib/image-insert';
+import { indentTarget, outdentTarget } from '../lib/indent';
 import {
   ancestorPath,
   edgePairs,
-  linkedAnchorIds,
   referenceEdgePairs,
   subtreeIds,
   visibleBlockIds,
@@ -24,22 +29,14 @@ import {
 import { contentBounds, fitZoom } from '../lib/placement';
 import { canReparentBlock, canReorderSibling } from '../lib/reorder';
 import { GEOMETRY } from '../lib/geometry';
-import { createEditorExtensions } from './extensions';
-import { findHighlightKey } from './find-decorations';
-import { BranchKeymap } from './keymap';
 import { EdgeLayer } from './edges/EdgeLayer';
 import { useBlockRects } from './edges/useBlockRects';
 import { useBelowStackPlacement } from './useBelowStackPlacement';
-import { SelectionToolbar } from './SelectionToolbar';
-import { TableToolbar } from './TableToolbar';
-import { clearEditorBindings, getDragBlockId, setDragBlockId, setEditorBindings, type EditorBindings } from './bindings';
-import {
-  clearEditorImageAuthoring,
-  setEditorInteractionMode,
-  setEditorSelectedBlock,
-} from './editor-ui';
+import { getDragBlockId, setDragBlockId, type EditorBindings } from './bindings';
+import type { InitialCaretPlacement } from './ActiveBlockEditor';
+import { ContinuousTreeView } from './ContinuousTreeView';
+import { clearEditorChapterFocus, useEditorFocusChapterId } from './editor-ui';
 import type { DocumentRuntime } from '../state/runtime';
-import { blockIdAtSelection, clearTextHistory } from '../state/editor-projection';
 import { useShell, currentFindResult, findSurfaceActive } from '../state/shell';
 import { useSettingsStore } from '../state/settings';
 import type { InteractionMode } from '../../../shared/view-state';
@@ -98,33 +95,6 @@ function useCanvasWidth(
   return width;
 }
 
-/** Block that owns a document position (paste/drop image targeting). */
-function blockIdAtPosition(state: EditorState, position: number): string | null {
-  let $position;
-  try {
-    $position = state.doc.resolve(position);
-  } catch {
-    return null;
-  }
-  for (let depth = $position.depth; depth > 0; depth -= 1) {
-    const node = $position.node(depth);
-    if (node.type.name === 'branchBlock') {
-      const id = node.attrs['blockId'];
-      return typeof id === 'string' ? id : null;
-    }
-  }
-  return null;
-}
-
-function blockIdAtViewSelection(view: EditorView): string | null {
-  const selection = view.state.selection;
-  if (selection instanceof NodeSelection && selection.node.type.name === 'branchBlock') {
-    const id = selection.node.attrs['blockId'];
-    return typeof id === 'string' ? id : null;
-  }
-  return blockIdAtPosition(view.state, selection.from);
-}
-
 /**
  * Document-local notices only (R4). Read-only/stale-lock state is the shell
  * `DocumentStatusPanel`; save failure and the draft materialization failure are
@@ -178,6 +148,13 @@ function ContinuousEmptyDocument({
 
 export function DocumentEditor({ runtime, active }: DocumentEditorProps): JSX.Element {
   useRuntime(runtime.packagePath);
+  useEffect(() => {
+    runtime.setSingleBlockMode(true);
+    return () => {
+      runtime.attachBlockEditor(null, null);
+      runtime.setSingleBlockMode(false);
+    };
+  }, [runtime]);
   // Continuous has no pages and owns no page model. PageView mounts its own
   // resolved settings/model only while the Page layout is active.
   const layout = useShell(
@@ -213,6 +190,90 @@ export function DocumentEditor({ runtime, active }: DocumentEditorProps): JSX.El
     <ContinuousEmptyDocument runtime={runtime} editingEnabled={editingEnabled} />
   );
 
+  const handleSurfaceKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLDivElement>): void => {
+      if (!active || !continuousVisible) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (target !== null && target.closest('.nf-single-block-prosemirror') !== null) {
+        return;
+      }
+      if (
+        target !== null &&
+        target.closest('input, textarea, select, [contenteditable="true"]') !== null
+      ) {
+        return;
+      }
+      const blockId = runtime.selectedBlockId;
+      if (blockId === null || runtime.document.blocks[blockId] === undefined) return;
+
+      if (event.key === 'Escape') {
+        runtime.clearAnchorSelection();
+        return;
+      }
+      if ((event.metaKey || event.ctrlKey) && event.key === '.') {
+        event.preventDefault();
+        void runtime.toggleCollapse(blockId);
+        return;
+      }
+      if (!editingEnabled) return;
+
+      if (event.key === 'Enter' && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
+        if (target !== null && target.closest('button, a') !== null) return;
+        event.preventDefault();
+        runtime.focusBlock(blockId, { at: 'end' });
+        return;
+      }
+      if (event.key === 'Enter' && event.ctrlKey && !event.metaKey && !event.altKey) {
+        event.preventDefault();
+        void runtime.addChild(blockId).then((outcome) => {
+          if (!outcome.ok) toast.error(outcome.message ?? 'Could not add child block.');
+        });
+        return;
+      }
+      if (
+        event.key === 'Enter' &&
+        ((event.metaKey && !event.ctrlKey && !event.altKey) ||
+          (event.altKey && !event.metaKey && !event.ctrlKey))
+      ) {
+        event.preventDefault();
+        if (event.shiftKey && event.metaKey) {
+          void runtime.addChild(blockId).then((outcome) => {
+            if (!outcome.ok) toast.error(outcome.message ?? 'Could not add child block.');
+          });
+        } else {
+          void runtime.addSibling(blockId).then((outcome) => {
+            if (!outcome.ok) toast.error(outcome.message ?? 'Could not add sibling block.');
+          });
+        }
+        return;
+      }
+      if (event.key === 'Tab') {
+        if (target !== null && target.closest('button, a') !== null) return;
+        event.preventDefault();
+        if (event.shiftKey) {
+          const check = outdentTarget(runtime.document, blockId);
+          if (!check.ok) {
+            toast.info(check.reason);
+            return;
+          }
+          void runtime.outdent(blockId).then((outcome) => {
+            if (!outcome.ok) toast.error(outcome.message ?? 'Could not outdent block.');
+          });
+        } else {
+          const check = indentTarget(runtime.document, blockId);
+          if (!check.ok) {
+            toast.info(check.reason);
+            return;
+          }
+          void runtime.indent(blockId).then((outcome) => {
+            if (!outcome.ok) toast.error(outcome.message ?? 'Could not indent block.');
+          });
+        }
+      }
+    },
+    [active, continuousVisible, runtime, editingEnabled],
+  );
+
   return (
     <div
       className="nf-editor"
@@ -230,6 +291,7 @@ export function DocumentEditor({ runtime, active }: DocumentEditorProps): JSX.El
         className="nf-continuous-surface"
         data-continuous-surface="true"
         style={continuousVisible ? continuousSurfaceStyle : { display: 'none' }}
+        onKeyDown={handleSurfaceKeyDown}
       >
         {continuous}
       </div>
@@ -260,169 +322,56 @@ function EditorSurface({
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const restoredRef = useRef(false);
-  const visibleRef = useRef(visible);
-  visibleRef.current = visible;
-  const interactionModeRef = useRef(interactionMode);
-  interactionModeRef.current = interactionMode;
+  const activeEditorRef = useRef<Editor | null>(null);
+  const [activeEditBlockId, setActiveEditBlockId] = useState<string | null>(() => {
+    if (!visible || !editingEnabled) return null;
+    const req = runtime.focusRequest;
+    if (req !== null && !req.select && runtime.document.blocks[req.blockId] !== undefined) {
+      return req.blockId;
+    }
+    if (active && runtime.restore === null) {
+      const blockIds = Object.keys(runtime.document.blocks);
+      if (blockIds.length === 1) {
+        const only = runtime.document.blocks[blockIds[0] ?? ''];
+        if (only !== undefined && !JSON.stringify(only.content).includes('"text"')) {
+          return only.id;
+        }
+      }
+    }
+    return null;
+  });
+  const activeEditBlockIdRef = useRef<string | null>(null);
+  activeEditBlockIdRef.current = activeEditBlockId;
+  const [initialPlacement, setInitialPlacement] = useState<InitialCaretPlacement | null>(() => {
+    const req = runtime.focusRequest;
+    if (req !== null && !req.select && runtime.document.blocks[req.blockId] !== undefined) {
+      return { kind: req.placement ?? 'end' };
+    }
+    return { kind: 'start' };
+  });
+  const [visibleRangeVersion, setVisibleRangeVersion] = useState(0);
+
   const continuousSettings = useSettingsStore((state) => state.app.continuous);
   const continuousEdge = useMemo(
     () => continuousEdgeStyle(continuousSettings),
     [continuousSettings],
   );
-  /** Whether the editor owned focus when Read mode started. */
-  const focusedBeforeRead = useRef(false);
   const previousInteractionMode = useRef(interactionMode);
   const visibleBeforeInteraction = useRef(visible);
 
-  const editor = useEditor(
-    {
-      extensions: [...createEditorExtensions(), BranchKeymap],
-      content: buildEditorDocument(
-        runtime.document,
-        runtime.collapsed,
-        new Set(),
-        runtime.assetAvailability,
-        runtime.anchorIndex,
-      ),
-      editable: runtime.status === 'editable' && visible && interactionMode === 'edit',
-      editorProps: {
-        attributes: {
-          class: 'nf-prosemirror',
-          spellcheck: 'false',
-          'aria-label': 'Document body',
-          role: 'textbox',
-          'aria-multiline': 'true',
-        },
-        // ADR-0005 copy/paste rule: the source keeps its anchors, the pasted
-        // inline/atomic copy loses the binding instead of duplicating an ID.
-        // An image from another document becomes a placeholder until its bytes
-        // are copied into this package; it never carries a foreign assetId.
-        transformPasted: (slice, view) => {
-          const stripped = stripAnchorBindings({
-            type: 'doc',
-            content: slice.content.toJSON() as PMNode[],
-          });
-          const backed = stripUnbackedImages(stripped);
-          const crossDocument = markCrossDocumentImages(
-            backed ?? { type: 'doc' },
-            new Set(Object.keys(runtime.document.assets)),
-          );
-          const fragment = Fragment.fromJSON(
-            view.state.schema,
-            crossDocument.content ?? [],
-          );
-          return new Slice(fragment, slice.openStart, slice.openEnd);
-        },
-        // Image paste/drop copies bytes into the package first; the editable
-        // buffer never receives a remote URL or a data: source. Returning true
-        // suppresses the default HTML paste before the async import completes.
-        handlePaste: (view, event) => {
-          // Read mode keeps the surface mounted but must never import or
-          // insert content through paste.
-          if (!view.editable) return false;
-          const files = imageFilesFromDataTransfer(event.clipboardData);
-          if (files.length > 0) {
-            event.preventDefault();
-            void insertImagesFromFiles(runtime, blockIdAtViewSelection(view), files);
-            return true;
-          }
-          // Let ProseMirror insert the canonical slice; the microtask runs
-          // after the default paste and imports any cross-document image bytes.
-          queueMicrotask(() => scheduleImageClipboardRepair(runtime, editor));
-          return false;
-        },
-        handleDOMEvents: {
-          copy: () => {
-            // Capture the source package before the clipboard loses context.
-            rememberCopiedImages(editor, runtime.packagePath);
-            return false;
-          },
-          // A cut is a copy followed by a delete: remember the source package
-          // before ProseMirror removes the selection, or a cross-document cut
-          // would paste an image placeholder with no bytes to import.
-          cut: () => {
-            rememberCopiedImages(editor, runtime.packagePath);
-            return false;
-          },
-        },
-        handleDrop: (view, event, _slice, moved) => {
-          if (!view.editable) return false;
-          if (moved) return false;
-          const files = imageFilesFromDataTransfer(event.dataTransfer);
-          if (files.length === 0) return false;
-          event.preventDefault();
-          const coordinates = view.posAtCoords({ left: event.clientX, top: event.clientY });
-          const blockId =
-            coordinates === null ? null : blockIdAtPosition(view.state, coordinates.pos);
-          void insertImagesFromFiles(runtime, blockId, files);
-          return true;
-        },
-      },
-      onUpdate: ({ transaction }) => {
-        // A hidden surface (page layout) or Read mode must not turn a
-        // programmatic rebuild or an editable toggle into a text-history entry.
-        // `docChanged` is the real-edit signal: `setEditable` and other
-        // non-document transactions must not dirty (or materialize) a draft.
-        if (!transaction.docChanged) return;
-        if (visibleRef.current && interactionModeRef.current === 'edit') {
-          runtime.noteEditorUpdate();
-        }
-      },
-    },
-    // The runtime instance is the editor identity. A draft→package path swap
-    // must not recreate the TipTap editor (selection, scroll, and text history
-    // would be lost); handlers read the current path at call time.
-    [runtime],
-  );
-
   useEffect(() => {
-    if (editor === null) return undefined;
     const mountedAt = performance.now();
-    runtime.attachEditor(editor);
-    // A fresh editor can begin with a no-op text-history entry produced by the
-    // initial projection. Clear it once the mount transactions settle, before
-    // the user can type, so the first undo stays tied to the first real edit.
-    let initialHistoryCleared = false;
-    const clearInitialHistory = (): void => {
-      if (initialHistoryCleared) return;
-      initialHistoryCleared = true;
-      if (!visibleRef.current) return;
-      clearTextHistory(
-        {
-          state: () => editor.state,
-          dispatch: (transaction) => editor.view.dispatch(transaction),
-        },
-        { force: true },
-      );
-    };
-    editor.on('selectionUpdate', clearInitialHistory);
-    const initialHistoryFrame = requestAnimationFrame(clearInitialHistory);
-    const initialHistoryTimer = window.setTimeout(clearInitialHistory, 0);
-    const syncSelection = (): void => {
-      // The page layout keeps the continuous editor mounted for scroll/undo
-      // continuity, but a structural command may rebuild its hidden
-      // ProseMirror buffer. That must not overwrite the block the user
-      // selected on the page.
-      if (!visibleRef.current) return;
-      const blockId = blockIdAtSelection(editor);
-      const selection = editor.state.selection;
-      // Any node selection (a block, a formula) is the selected-but-not-editing
-      // state that reveals the anchor marker buttons. The prose owns the caret
-      // only for a text selection.
-      const nodeSelected = selection instanceof NodeSelection;
-      // A block is "editing" while its prose owns the caret. A block/node
-      // selection or a blurred editor is the selected-but-not-editing state
-      // that reveals the anchor marker buttons.
-      setEditorSelectedBlock(editor, blockId, editor.isFocused && !nodeSelected);
-      runtime.syncEditorBlockSelection(blockId);
-    };
-    const bindings: EditorBindings = {
+    recordPerf('mount', performance.now() - mountedAt);
+  }, [runtime]);
+
+  const bindings = useMemo<EditorBindings>(
+    () => ({
       runtime,
       openBlockMenu,
       openReferenceMenu,
       openChapterMenu,
       openLinkDialog: () => {
-        const href = String(editor.getAttributes('link')['href'] ?? '');
+        const href = String(activeEditorRef.current?.getAttributes('link')['href'] ?? '');
         useShell.getState().openDialog({ kind: 'link', href });
       },
       focusRelative: (blockId: string, direction: -1 | 1) => {
@@ -463,7 +412,9 @@ function EditorSurface({
       dragSource: () => getDragBlockId(),
       requestDelete: (blockId: string) => requestBlockDelete(runtime, blockId),
       branchFromSelection: () => {
-        const selection = branchSelectionAnchor(editor);
+        const currentEditor = activeEditorRef.current;
+        if (currentEditor === null) return;
+        const selection = branchSelectionAnchor(currentEditor);
         if (!selection.ok) {
           if (selection.reason !== 'empty') toast.error(selection.message);
           return;
@@ -488,46 +439,61 @@ function EditorSurface({
         if (kind === 'error') toast.error(message);
         else toast.info(message);
       },
-    };
-    setEditorBindings(editor, bindings);
-    editor.on('selectionUpdate', syncSelection);
-    editor.on('focus', syncSelection);
-    editor.on('blur', syncSelection);
-    // A real pointer or key in a block's prose is an explicit block interaction
-    // and owns the selection: clear the anchor before the selection sync
-    // reports the block, so the source/target case cannot keep both selected.
-    // Anchor affordances (marker buttons, callout quotes) are outside the prose
-    // and keep their cycle behavior.
-    const clearAnchorOnInteraction = (event: Event): void => {
-      if (event.target instanceof Element && event.target.closest('.nf-block-prose') !== null) {
-        runtime.markSelectionExplicit();
-        runtime.clearAnchorSelection();
-      }
-    };
-    const editorDom = editor.view.dom;
-    editorDom.addEventListener('pointerdown', clearAnchorOnInteraction, true);
-    editorDom.addEventListener('keydown', clearAnchorOnInteraction, true);
-    syncSelection();
-    recordPerf('mount', performance.now() - mountedAt);
-    return () => {
-      editor.off('selectionUpdate', clearInitialHistory);
-      cancelAnimationFrame(initialHistoryFrame);
-      window.clearTimeout(initialHistoryTimer);
-      editor.off('selectionUpdate', syncSelection);
-      editor.off('focus', syncSelection);
-      editor.off('blur', syncSelection);
-      editorDom.removeEventListener('pointerdown', clearAnchorOnInteraction, true);
-      editorDom.removeEventListener('keydown', clearAnchorOnInteraction, true);
-      clearEditorBindings(editor);
-      runtime.attachEditor(null);
-    };
-  }, [editor, runtime]);
+    }),
+    [runtime],
+  );
 
-  // Find: the shared query and current hit are pushed into the editor as plugin
-  // state (decorations only). Either presentation of the find surface keeps the
-  // marks — the canvas-header cluster or the sidebar Search view — and closing the
-  // last one clears them. A hit with no text node (a stored quote, a label, a
-  // chapter title) clears the word marks but still selects the block.
+  const handleActivateBlock = useCallback(
+    (blockId: string, placement: InitialCaretPlacement) => {
+      if (!editingEnabled) return;
+      runtime.markSelectionExplicit();
+      runtime.selectBlock(blockId);
+      setInitialPlacement(placement);
+      setActiveEditBlockId(blockId);
+    },
+    [editingEnabled, runtime],
+  );
+
+  const handleDeactivateBlock = useCallback((blockId: string) => {
+    setActiveEditBlockId((current) => (current === blockId ? null : current));
+  }, []);
+
+  const handleEditorReady = useCallback(
+    (editor: Editor) => {
+      activeEditorRef.current = editor;
+      runtime.attachBlockEditor(activeEditBlockIdRef.current, editor);
+    },
+    [runtime],
+  );
+
+  const handleEditorDestroy = useCallback(
+    (editor: Editor) => {
+      if (activeEditorRef.current === editor) {
+        activeEditorRef.current = null;
+        runtime.attachBlockEditor(null, null);
+      }
+    },
+    [runtime],
+  );
+
+  const handleContentChange = useCallback(
+    (blockId: string, content: ContentNode) => {
+      runtime.commitActiveBlockContent(blockId, content);
+    },
+    [runtime],
+  );
+
+  const handleVisibleRangeChange = useCallback(() => {
+    setVisibleRangeVersion((version) => version + 1);
+  }, []);
+
+  const handleActivateAnchor = useCallback(
+    (blockId: string, anchorId: string) => {
+      runtime.activateAnchor(blockId, anchorId);
+    },
+    [runtime],
+  );
+
   const findActive = useShell(findSurfaceActive);
   const findQuery = useShell((state) => state.findQuery);
   const findWholeWord = useShell((state) => state.findWholeWord);
@@ -538,81 +504,49 @@ function EditorSurface({
       ? findCurrent.occurrence
       : -1;
 
-  useEffect(() => {
-    if (editor === null) return;
-    const highlight =
+  const findHighlight = useMemo(
+    () =>
       active && visible && findActive && findQuery.length > 0
         ? {
             query: findQuery,
             wholeWord: findWholeWord,
-            blockId: findCurrentBlockId,
-            occurrence: findCurrentOccurrence,
+            currentBlockId: findCurrentBlockId,
+            currentOccurrence: findCurrentOccurrence,
           }
-        : null;
-    editor.view.dispatch(editor.state.tr.setMeta(findHighlightKey, highlight));
-  }, [
-    editor,
-    active,
-    visible,
-    findActive,
-    findQuery,
-    findWholeWord,
-    findCurrentBlockId,
-    findCurrentOccurrence,
-  ]);
+        : null,
+    [
+      active,
+      visible,
+      findActive,
+      findQuery,
+      findWholeWord,
+      findCurrentBlockId,
+      findCurrentOccurrence,
+    ],
+  );
 
-  // The continuous editor is the authoring surface. Read mode keeps the same
-  // ProseMirror state mounted and only flips editability: selection, scroll,
-  // links, anchors, copy, focus and outline navigation stay available and no
-  // document transaction is created. The page layout hides the whole surface.
   useEffect(() => {
-    if (editor === null) return;
+    if (!visible || !editingEnabled) {
+      setActiveEditBlockId(null);
+    }
+  }, [visible, editingEnabled]);
+
+  useEffect(() => {
+    if (activeEditBlockId !== null && runtime.document.blocks[activeEditBlockId] === undefined) {
+      setActiveEditBlockId(null);
+    }
+  }, [activeEditBlockId, runtime.document, runtime.version]);
+
+  // Continuous Read/Edit keeps the same scroll position.
+  useEffect(() => {
     const changed = previousInteractionMode.current !== interactionMode;
     previousInteractionMode.current = interactionMode;
     const wasVisible = visibleBeforeInteraction.current;
     visibleBeforeInteraction.current = visible;
-    // A contenteditable toggle can make Chromium scroll the caret back into
-    // view. Continuous Read/Edit is the same continuous scroll position, so
-    // capture and restore it around the toggle (never for a layout switch;
-    // the hidden/show transition owns its own restore).
     const restoreContinuousScroll =
       changed && visible && wasVisible ? scrollRef.current?.scrollTop ?? null : null;
-    if (changed && interactionMode === 'read' && visible) {
-      // Only a Continuous Edit -> Continuous Read toggle owns focus
-      // restoration. A layout switch also changes the mode, but the page
-      // layout owns selection there and the return path restores it.
-      focusedBeforeRead.current =
-        editor.isFocused || editor.view.dom.contains(document.activeElement);
-    }
-    const editable =
-      runtime.status === 'editable' && visible && interactionMode === 'edit';
-    // `setEditable` only updates view props; suppress its synthetic update
-    // event so a mode switch can never become a text-history operation.
-    if (editor.isEditable !== editable) editor.setEditable(editable, false);
-    setEditorInteractionMode(editor, interactionMode);
-    if (interactionMode === 'read') clearEditorImageAuthoring(editor);
-    // A non-editable textbox is exposed as read-only, not as a broken editor.
-    editor.view.dom.setAttribute(
-      'aria-label',
-      interactionMode === 'read' ? 'Document body, read mode' : 'Document body',
-    );
-    if (interactionMode === 'read') editor.view.dom.setAttribute('aria-readonly', 'true');
-    else editor.view.dom.removeAttribute('aria-readonly');
-    if (changed && interactionMode === 'edit') {
-      // Focus restoration belongs to a Continuous Read/Edit toggle only. A
-      // layout return has its own selected-block and scroll restore path.
-      const shouldRestoreFocus = focusedBeforeRead.current && wasVisible;
-      focusedBeforeRead.current = false;
-      const active = document.activeElement;
-      // Do not steal focus from a sidebar tree, dialog, or menu the user moved
-      // to while reading. The body (or the editor itself) means focus was lost
-      // only because the surface stopped being editable.
-      if (
-        shouldRestoreFocus &&
-        (active === null || active === document.body || editor.view.dom.contains(active))
-      ) {
-        editor.view.focus();
-      }
+    if (interactionMode === 'read') {
+      setActiveEditBlockId(null);
     }
     if (restoreContinuousScroll !== null) {
       const scrollTop = restoreContinuousScroll;
@@ -622,24 +556,19 @@ function EditorSurface({
         }
       };
       restore();
-      // Chromium may apply its caret scroll after the editable toggle; repeat
-      // once after the next paint so the same continuous position is stable.
       requestAnimationFrame(() => {
         restore();
         requestAnimationFrame(restore);
       });
     }
-  }, [editor, runtime.status, visible, interactionMode]);
+  }, [visible, interactionMode]);
 
   const previousVisible = useRef(visible);
   useEffect(() => {
     if (previousVisible.current === visible) return;
     previousVisible.current = visible;
     if (!visible) {
-      // The last visible scroll event already recorded the session position.
-      // Recording again here would overwrite it with 0: display:none resets
-      // the scroll box before this effect runs.
-      editor?.commands.blur();
+      setActiveEditBlockId(null);
       return;
     }
     const selected = runtime.selectedBlockId;
@@ -648,16 +577,13 @@ function EditorSurface({
       if (selected !== null && runtime.document.blocks[selected] !== undefined) {
         runtime.focusBlock(selected, { scroll: false });
       }
-      // Focus can scroll the hidden-then-shown box; restore after it.
       if (scrollRef.current !== null) scrollRef.current.scrollTop = scrollTop;
     });
-    // Only a layout transition should restore; a selection change while the
-    // continuous editor is visible keeps the live caret.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, editor, runtime.packagePath]);
+  }, [visible, runtime.packagePath]);
 
   useEffect(() => {
-    if (editor === null || restoredRef.current || !visible) return;
+    if (restoredRef.current || !visible) return;
     restoredRef.current = true;
     const point = runtime.restore;
     if (point !== null) {
@@ -675,12 +601,47 @@ function EditorSurface({
     const empty = !JSON.stringify(only.content).includes('"text"');
     if (!empty) return;
     runtime.focusBlock(only.id);
-    editor.commands.focus();
-  }, [editor, runtime, active, visible]);
+  }, [runtime, active, visible]);
+
+  const focusRequest = runtime.focusRequest;
+  useEffect(() => {
+    if (focusRequest === null || !visible) return;
+    const { blockId, placement, select, scroll, seq } = focusRequest;
+    if (runtime.document.blocks[blockId] === undefined) {
+      runtime.clearFocusRequest(seq);
+      return;
+    }
+    if (editingEnabled && !select) {
+      setInitialPlacement({ kind: placement ?? 'end' });
+      setActiveEditBlockId(blockId);
+    } else {
+      runtime.selectBlock(blockId);
+      if (select) setActiveEditBlockId(null);
+    }
+    runtime.clearFocusRequest(seq);
+    if (scroll !== false) {
+      const topLevelId = ancestorPath(runtime.document, blockId)[0] ?? blockId;
+      requestAnimationFrame(() => {
+        const root = contentRef.current;
+        if (root === null) return;
+        const target =
+          root.querySelector<HTMLElement>(`[data-block-card="${blockId}"]`) ??
+          root.querySelector<HTMLElement>(`[data-virtual-block-id="${topLevelId}"]`);
+        target?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      });
+    }
+  }, [focusRequest, visible, editingEnabled, runtime]);
 
   // The mount-time editor selection is not a user selection: it must not mute
   // the tree's resting accent edges. Only an explicit action owns the path.
   const selectedId = runtime.selectionExplicit ? runtime.selectedBlockId : null;
+  const focusChapterId = useEditorFocusChapterId(runtime);
+  const handleClearChapterFocus = useCallback(
+    (chapterId: string) => {
+      clearEditorChapterFocus(runtime, chapterId);
+    },
+    [runtime],
+  );
   const view = useShell((state) => state.viewByDoc[runtime.packagePath]);
   const zoom = view?.zoom ?? 1;
   const focusBlockId = view?.focusBlockId ?? null;
@@ -689,7 +650,12 @@ function EditorSurface({
       new Set(selectedId === null ? [] : ancestorPath(runtime.document, selectedId)),
     [runtime.document, selectedId, runtime.version],
   );
-  const rects = useBlockRects(contentRef, runtime.version, editor !== null && active && visible, zoom);
+  const rects = useBlockRects(
+    contentRef,
+    runtime.version + visibleRangeVersion * 0.0001,
+    active && visible,
+    zoom,
+  );
   const canvasWidth = useCanvasWidth(
     contentRef,
     active && visible,
@@ -934,42 +900,7 @@ function EditorSurface({
         });
       chapter.style.display = visible ? '' : 'none';
     }
-  }, [focusSet, runtime.version, editor]);
-
-  // Idle anchors (OD-2) keep their canonical binding and record so undo can
-  // restore the exact branch, but a branchless anchor must not leave a stale
-  // underline, dot, marker button or overlay. This is DOM view state only.
-  useLayoutEffect(() => {
-    const root = editor?.view.dom;
-    if (root === undefined || root === null) return;
-    const linked = linkedAnchorIds(runtime.document);
-    const update = (element: Element, attribute: string): void => {
-      const ids = (element.getAttribute(attribute) ?? '')
-        .split(',')
-        .map((value) => value.trim())
-        .filter((value) => value.length > 0);
-      if (ids.length > 0 && ids.every((id) => !linked.has(id))) {
-        element.setAttribute('data-anchor-idle', 'true');
-      } else {
-        element.removeAttribute('data-anchor-idle');
-      }
-    };
-    for (const element of root.querySelectorAll('[data-anchor-ids]')) {
-      update(element, 'data-anchor-ids');
-    }
-    for (const element of root.querySelectorAll('[data-anchor-term-ids]')) {
-      update(element, 'data-anchor-term-ids');
-    }
-    for (const element of root.querySelectorAll('[data-code-anchor-range]')) {
-      update(element, 'data-code-anchor-range');
-    }
-    for (const element of root.querySelectorAll('[data-code-anchor-id]')) {
-      update(element, 'data-code-anchor-id');
-    }
-    for (const element of root.querySelectorAll('[data-anchor-marker-id]')) {
-      update(element, 'data-anchor-marker-id');
-    }
-  }, [editor, runtime.document, runtime.version]);
+  }, [focusSet, runtime.version, visibleRangeVersion]);
 
   useEffect(() => {
     if (focusBlockId !== null && runtime.document.blocks[focusBlockId] === undefined) {
@@ -1011,20 +942,58 @@ function EditorSurface({
     return () => window.removeEventListener('nf:fit-width', handler);
   }, [active, visible, fitWidth]);
 
+  const handleCanvasMouseDown = useCallback((event: MouseEvent<HTMLDivElement>) => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (target === null) return;
+    if (
+      target.closest('[data-block-card]') === null &&
+      target.closest('.nf-chapter-head') === null &&
+      target.closest('.nf-chapter-footer') === null &&
+      target.closest('.nf-canvas-footer') === null
+    ) {
+      setActiveEditBlockId(null);
+    }
+  }, []);
+
   return (
     <>
       {active && visible ? <CanvasHeader /> : null}
       <div
         className="nf-editor-scroll"
         ref={scrollRef}
+        tabIndex={-1}
         onScroll={(event) => {
           if (!active || !visible) return;
           recordScroll(runtime.packagePath, event.currentTarget.scrollTop);
         }}
       >
         <div className="nf-canvas" style={{ zoom }} data-zoom={Math.round(zoom * 100)}>
-          <div className="nf-canvas-content" ref={contentRef}>
-            <EditorContent editor={editor} />
+          <div
+            className="nf-canvas-content"
+            ref={contentRef}
+            onMouseDown={handleCanvasMouseDown}
+          >
+            <ContinuousTreeView
+              runtime={runtime}
+              bindings={bindings}
+              readOnly={!editingEnabled}
+              activeEditBlockId={activeEditBlockId}
+              initialPlacement={initialPlacement}
+              belowChildIds={belowChildIds}
+              selectedBlockId={selectedId}
+              selectedAnchor={runtime.selectedAnchor}
+              focusChapterId={focusChapterId}
+              scrollContainerRef={scrollRef}
+              onVisibleRangeChange={handleVisibleRangeChange}
+              findHighlight={findHighlight}
+              onActivateAnchor={handleActivateAnchor}
+              onActivateBlock={handleActivateBlock}
+              onDeactivateBlock={handleDeactivateBlock}
+              onEditorReady={handleEditorReady}
+              onEditorDestroy={handleEditorDestroy}
+              onContentChange={handleContentChange}
+              onClearChapterFocus={handleClearChapterFocus}
+            />
             <EdgeLayer
               edges={edges}
               referenceEdges={referenceEdges}
@@ -1051,12 +1020,6 @@ function EditorSurface({
           </div>
         </div>
       </div>
-      {editor === null || interactionMode === 'read' ? null : (
-        <>
-          <TableToolbar editor={editor} />
-          <SelectionToolbar editor={editor} />
-        </>
-      )}
     </>
   );
 }

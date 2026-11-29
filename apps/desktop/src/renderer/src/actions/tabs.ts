@@ -277,6 +277,7 @@ export async function createChapter(): Promise<ApplyOutcome | null> {
     return { ok: false, message: 'The chapter wasn’t created.' };
   }
   await runtime.saveNow();
+  setEditorChapterFocus(runtime, chapterId);
   if (runtime.editor !== null) {
     setEditorChapterFocus(runtime.editor, chapterId);
   }
