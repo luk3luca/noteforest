@@ -433,6 +433,17 @@ export function openBlockMenu(
     options.target === undefined || options.target === null
       ? 'card'
       : classifyEditorContextTarget(options.target);
+  if (!editingEnabled && surface === 'prose') {
+    const snapshot = captureTextTarget(options.target ?? null);
+    if (snapshot !== null) {
+      shell().openContextMenu(
+        anchor.x,
+        anchor.y,
+        textMenuEntries(snapshot, { readOnly: true }),
+      );
+      return;
+    }
+  }
   const children = directChildIds(runtime.document, blockId);
   const branch = incomingBranch(runtime.document, blockId);
   const indent = indentTarget(runtime.document, blockId);

@@ -124,7 +124,7 @@ export interface ContinuousTreeViewProps {
   findHighlight?: ContinuousFindHighlight | null;
   onActivateAnchor?: (blockId: string, anchorId: string) => void;
   onActivateBlock: (blockId: string, placement: InitialCaretPlacement) => void;
-  onDeactivateBlock?: (blockId: string) => void;
+  onDeactivateBlock?: (blockId: string, caretPos?: number) => void;
   onEditorReady: (editor: Editor) => void;
   onEditorDestroy: (editor: Editor) => void;
   onContentChange: (blockId: string, content: ContentNode) => void;
@@ -153,7 +153,7 @@ interface ChapterSectionProps {
   findCurrentPath: ReadonlySet<string>;
   onActivateAnchor?: (blockId: string, anchorId: string) => void;
   onActivateBlock: (blockId: string, placement: InitialCaretPlacement) => void;
-  onDeactivateBlock?: (blockId: string) => void;
+  onDeactivateBlock?: (blockId: string, caretPos?: number) => void;
   onEditorReady: (editor: Editor) => void;
   onEditorDestroy: (editor: Editor) => void;
   onContentChange: (blockId: string, content: ContentNode) => void;
@@ -780,7 +780,7 @@ interface BlockCardProps {
   findHighlight?: ContinuousFindHighlight | null;
   onActivateAnchor?: (blockId: string, anchorId: string) => void;
   onActivateBlock: (blockId: string, placement: InitialCaretPlacement) => void;
-  onDeactivateBlock?: (blockId: string) => void;
+  onDeactivateBlock?: (blockId: string, caretPos?: number) => void;
   onEditorReady: (editor: Editor) => void;
   onEditorDestroy: (editor: Editor) => void;
   onContentChange: (blockId: string, content: ContentNode) => void;
@@ -1679,7 +1679,12 @@ const BlockCard = memo(function BlockCard({
         <div
           style={{ display: 'contents' }}
           onClick={(event) => {
-            if (readOnly || !runtime.editable) return;
+            if (readOnly || !runtime.editable) {
+              // Read-only is not inert: a click still selects the block, but
+              // never mounts an editor.
+              runtime.focusBlock(blockId, { select: true, scroll: false });
+              return;
+            }
             const target = event.target instanceof Element ? event.target : null;
             if (target === null || target.closest('.nf-block-prose') === null) return;
             if (target.closest('a') !== null) return;
@@ -1891,7 +1896,7 @@ interface BlockNodeRowProps {
   findHighlight?: ContinuousFindHighlight | null;
   onActivateAnchor?: (blockId: string, anchorId: string) => void;
   onActivateBlock: (blockId: string, placement: InitialCaretPlacement) => void;
-  onDeactivateBlock?: (blockId: string) => void;
+  onDeactivateBlock?: (blockId: string, caretPos?: number) => void;
   onEditorReady: (editor: Editor) => void;
   onEditorDestroy: (editor: Editor) => void;
   onContentChange: (blockId: string, content: ContentNode) => void;

@@ -22,6 +22,7 @@ import { indentTarget, outdentTarget } from '../lib/indent';
 import {
   ancestorPath,
   edgePairs,
+  linkedAnchorIds,
   referenceEdgePairs,
   subtreeIds,
   visibleBlockIds,
@@ -208,6 +209,14 @@ export function DocumentEditor({ runtime, active }: DocumentEditorProps): JSX.El
 
       if (event.key === 'Escape') {
         runtime.clearAnchorSelection();
+        // Escape leaves block editing, except while a node-view source editor
+        // owns the key (it has its own Esc rule).
+        if (
+          target === null ||
+          target.closest('input, textarea, [data-formula-source], [data-code-language-input]') === null
+        ) {
+          setActiveEditBlockId(null);
+        }
         return;
       }
       if ((event.metaKey || event.ctrlKey) && event.key === '.') {
@@ -258,6 +267,7 @@ export function DocumentEditor({ runtime, active }: DocumentEditorProps): JSX.El
           }
           void runtime.outdent(blockId).then((outcome) => {
             if (!outcome.ok) toast.error(outcome.message ?? 'Could not outdent block.');
+            else if (outcome.notice !== undefined) toast.info(outcome.notice);
           });
         } else {
           const check = indentTarget(runtime.document, blockId);
@@ -267,6 +277,7 @@ export function DocumentEditor({ runtime, active }: DocumentEditorProps): JSX.El
           }
           void runtime.indent(blockId).then((outcome) => {
             if (!outcome.ok) toast.error(outcome.message ?? 'Could not indent block.');
+            else if (outcome.notice !== undefined) toast.info(outcome.notice);
           });
         }
       }
@@ -454,7 +465,9 @@ function EditorSurface({
     [editingEnabled, runtime],
   );
 
-  const handleDeactivateBlock = useCallback((blockId: string) => {
+  const editRestoreRef = useRef<{ blockId: string; caretPos: number } | null>(null);
+  const handleDeactivateBlock = useCallback((blockId: string, caretPos?: number) => {
+    if (caretPos !== undefined) editRestoreRef.current = { blockId, caretPos };
     setActiveEditBlockId((current) => (current === blockId ? null : current));
   }, []);
 
@@ -486,6 +499,35 @@ function EditorSurface({
   const handleVisibleRangeChange = useCallback(() => {
     setVisibleRangeVersion((version) => version + 1);
   }, []);
+
+  // An anchor with no live outgoing branch keeps its binding for undo, but
+  // loses every visual marker. Static and active block bodies share this root,
+  // so one pass covers both after any document or virtual-range change.
+  useLayoutEffect(() => {
+    const root = contentRef.current;
+    if (root === null) return;
+    const linked = linkedAnchorIds(runtime.document);
+    const markIdle = (element: Element, attribute: string): void => {
+      const ids = (element.getAttribute(attribute) ?? '')
+        .split(',')
+        .map((value) => value.trim())
+        .filter((value) => value.length > 0);
+      if (ids.length > 0 && ids.every((id) => !linked.has(id))) {
+        element.setAttribute('data-anchor-idle', 'true');
+      } else {
+        element.removeAttribute('data-anchor-idle');
+      }
+    };
+    for (const selector of [
+      '[data-anchor-ids]',
+      '[data-anchor-term-ids]',
+      '[data-code-anchor-range]',
+      '[data-code-anchor-id]',
+      '[data-anchor-marker-id]',
+    ]) {
+      for (const element of root.querySelectorAll(selector)) markIdle(element, selector.slice(1, -1));
+    }
+  }, [runtime, runtime.version, runtime.document, visibleRangeVersion, activeEditBlockId]);
 
   const handleActivateAnchor = useCallback(
     (blockId: string, anchorId: string) => {
@@ -547,6 +589,15 @@ function EditorSurface({
       changed && visible && wasVisible ? scrollRef.current?.scrollTop ?? null : null;
     if (interactionMode === 'read') {
       setActiveEditBlockId(null);
+    } else if (changed && editingEnabled && editRestoreRef.current !== null) {
+      // Read mounts zero editors. Returning to Edit remounts the one that was
+      // active and restores its ProseMirror caret position.
+      const restore = editRestoreRef.current;
+      editRestoreRef.current = null;
+      if (runtime.document.blocks[restore.blockId] !== undefined) {
+        setInitialPlacement({ kind: 'offset', pos: restore.caretPos });
+        setActiveEditBlockId(restore.blockId);
+      }
     }
     if (restoreContinuousScroll !== null) {
       const scrollTop = restoreContinuousScroll;
@@ -561,7 +612,7 @@ function EditorSurface({
         requestAnimationFrame(restore);
       });
     }
-  }, [visible, interactionMode]);
+  }, [visible, interactionMode, editingEnabled, runtime]);
 
   const previousVisible = useRef(visible);
   useEffect(() => {
@@ -615,7 +666,15 @@ function EditorSurface({
       setInitialPlacement({ kind: placement ?? 'end' });
       setActiveEditBlockId(blockId);
     } else {
+      // A deferred select must not undo an anchor selection the caller just
+      // installed (e.g. "Show in note" from health). Restore it after the
+      // explicit block selection.
+      const pendingAnchor =
+        runtime.selectedAnchor?.blockId === blockId ? runtime.selectedAnchor : null;
       runtime.selectBlock(blockId);
+      if (pendingAnchor !== null) {
+        runtime.selectAnchor(pendingAnchor.blockId, pendingAnchor.anchorId, pendingAnchor.branchId);
+      }
       if (select) setActiveEditBlockId(null);
     }
     runtime.clearFocusRequest(seq);

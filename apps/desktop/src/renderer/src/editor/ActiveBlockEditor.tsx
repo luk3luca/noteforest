@@ -63,7 +63,7 @@ export interface ActiveBlockEditorProps {
   onEditorReady?: (editor: Editor) => void;
   onEditorDestroy?: (editor: Editor) => void;
   onContentChange: (blockId: string, content: ContentNode) => void;
-  onBlur?: (blockId: string) => void;
+  onBlur?: (blockId: string, caretPos?: number) => void;
 }
 
 function applyInitialPlacement(
@@ -263,6 +263,19 @@ export function ActiveBlockEditor({
           return false;
         },
         handleDOMEvents: {
+          keydown: (_view, event) => {
+            if (event.key !== 'Escape') return false;
+            const target = event.target;
+            if (
+              target instanceof Element &&
+              target.closest('input, textarea, [data-formula-source], [data-code-language-input]')
+            ) {
+              return false;
+            }
+            // Escape leaves block editing; the node view may own its own Esc.
+            onBlurRef.current?.(blockId, editorRef.current?.state.selection.from);
+            return false;
+          },
           copy: () => {
             const current = editorRef.current;
             if (current !== null) rememberCopiedImages(current, runtime.packagePath);
@@ -369,10 +382,11 @@ export function ActiveBlockEditor({
       );
       sessionStartContentRef.current = baseContentRef.current;
       clearEditorBindings(editor);
+      onBlur?.(blockId, editor.state.selection.from);
       onEditorDestroy?.(editor);
       if (editorRef.current === editor) editorRef.current = null;
     };
-  }, [editor, runtime, blockId, bindings, editable, flushCommit, onEditorReady, onEditorDestroy]);
+  }, [editor, runtime, blockId, bindings, editable, flushCommit, onEditorReady, onEditorDestroy, onBlur]);
 
   useEffect(() => {
     if (editor === null || editor.isDestroyed) return;

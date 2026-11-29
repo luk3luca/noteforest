@@ -2281,6 +2281,9 @@ export class DocumentRuntime {
 
   focusBlock(blockId: string, options: { select?: boolean; scroll?: boolean; at?: 'start' | 'end' } = {}): void {
     if (this.singleBlockMode) {
+      // Navigation must reveal the target: the old projection expanded
+      // collapsed ancestors itself, the single-block path has to do it here.
+      this.expandAncestors(blockId);
       this.selectedBlockId = blockId;
       setEditorSelectedBlock(this, blockId, options.select !== true);
       this.focusRequest = {

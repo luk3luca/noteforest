@@ -218,7 +218,7 @@ function renderTextWithHits(text: string, hits: readonly FindHitRange[] | undefi
       parts.push(
         <span
           key={`hit-${index}-${start}`}
-          className="nf-find-hit"
+          className={hit.current ? 'nf-find-hit nf-find-hit-current' : 'nf-find-hit'}
           data-find-current={hit.current ? 'true' : undefined}
         >
           {points.slice(start, end).join('')}
@@ -379,8 +379,9 @@ function renderCodeLineWithHits(
     }
     if (localEnd > localStart) {
       const matched = linePoints.slice(localStart, localEnd).join('');
+      const hitClass = hit.current ? 'nf-find-hit nf-find-hit-current' : 'nf-find-hit';
       const currentAttr = hit.current ? ' data-find-current="true"' : '';
-      html += `<span class="nf-find-hit"${currentAttr}>${escapeHtml(matched)}</span>`;
+      html += `<span class="${hitClass}"${currentAttr}>${escapeHtml(matched)}</span>`;
     }
     cursor = localEnd;
   }
