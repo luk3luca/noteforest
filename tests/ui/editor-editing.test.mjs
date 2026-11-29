@@ -40,18 +40,26 @@ async function domCaretBlockId() {
 /**
  * Click a block body and put the caret at the very start of its first line.
  * The click lands before the first character (the editor's native Home key is
- * not bound on macOS, so it cannot be used here). The DOM probe also covers an
- * empty block, where `caretLocation()` is null by contract (there is no text
- * leaf to map).
+ * not bound on macOS, so it cannot be used here). With the single active editor,
+ * the first click only activates the static block and places the caret at the
+ * end of the clicked node; the second click lands in the mounted editor itself.
+ * The DOM probe also covers an empty block, where `caretLocation()` is null by
+ * contract (there is no text leaf to map).
  */
 async function placeCaretAtStart(blockId) {
   const card = page.locator(
     `.nf-editor[data-active="true"] [data-block-card="${blockId}"]`,
   );
-  await card.locator('.nf-block-prose p').first().click({ position: { x: 2, y: 8 } });
+  await card.locator('.nf-block-prose p').first().click();
+  await card.locator('.nf-single-block-prosemirror').waitFor();
+  await card.locator('.nf-single-block-prosemirror p').first().click({ position: { x: 2, y: 8 } });
   await h.waitSelected(blockId);
   await page.waitForFunction(
     (expected) => {
+      const location = window.__noteforestTest.caretLocation();
+      if (location !== null) return location.blockId === expected && location.offset === 0;
+      // An empty block has no text leaf to map, so the browser caret is the
+      // only probe available there.
       const selection = window.getSelection();
       if (selection === null || selection.rangeCount === 0) return false;
       const node = selection.getRangeAt(0).startContainer;
@@ -312,7 +320,10 @@ async function bodyChildren(blockId) {
     const root = document.querySelector(
       `.nf-editor[data-active="true"] [data-block-card="${block}"] .nf-block-prose`,
     );
-    const container = root?.querySelector('[data-node-view-content-react]') ?? root;
+    const container =
+      root?.querySelector('.nf-single-block-prosemirror') ??
+      root?.querySelector('[data-node-view-content-react]') ??
+      root;
     if (container === null) return [];
     return [...container.children].map((element) => element.tagName.toLowerCase());
   }, blockId);
@@ -830,6 +841,14 @@ async function focusBlock(blockId) {
 }
 
 async function moveCaretRight(characters) {
+  // The menu's Edit block places the caret at the end of the body; the count
+  // below is relative to the start of the text, so go there first.
+  await page.keyboard.press('Meta+ArrowLeft');
+  await page.waitForFunction(
+    () => window.__noteforestTest.caretLocation()?.offset === 0,
+    undefined,
+    { timeout: 10000 },
+  );
   for (let index = 0; index < characters; index += 1) {
     await page.keyboard.press('ArrowRight');
   }
@@ -1038,7 +1057,12 @@ async function linkReference(sourceId, targetId) {
 }
 
 async function selectBlock(blockId) {
-  await page.locator(`.nf-editor[data-active="true"] [data-block-card="${blockId}"]`).click();
+  // Only a click on the prose activates a block; the card itself can take the
+  // click on its chrome, which leaves the selection unchanged.
+  await page
+    .locator(`.nf-editor[data-active="true"] [data-block-card="${blockId}"] .nf-block-prose`)
+    .first()
+    .click();
   await h.waitSelected(blockId);
 }
 

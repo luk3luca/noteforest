@@ -392,10 +392,16 @@ describe('command surface parity', () => {
     await launch('parity-hidden');
     await ui.seedDemo();
     const packagePath = (await shellState()).activeTab;
+    // Continuous no longer opens with a selected block: make an explicit
+    // selection through a static prose paragraph before testing its removal.
+    const firstCard = h.activeEditor().locator('[data-block-card]').first();
+    const firstCardId = await firstCard.getAttribute('data-block-card');
+    await firstCard.locator('.nf-block-prose p').first().click();
+    await h.waitSelected(firstCardId);
     const selected = (await shellState()).runtimes.find(
       (runtime) => runtime.packagePath === packagePath,
     ).selectedBlockId;
-    assert.notEqual(selected, null, 'the seeded note has a selected block');
+    assert.notEqual(selected, null, 'the note has a selected block');
 
     // Page Escape clears the selection; back in Continuous Edit the reference
     // verb has nothing to link to (D4).
@@ -449,7 +455,7 @@ describe('command surface parity', () => {
     // In Continuous ⌘↑ is block navigation, not a page step.
     assert.deepEqual(await commandState('page-previous'), { kind: 'hidden' });
     const pageBefore = (await activeView()).currentPage ?? 0;
-    await page.locator('.nf-editor[data-active="true"] .nf-prosemirror').click();
+    await h.activeEditor().locator('[data-block-card] .nf-block-prose p').first().click();
     await page.keyboard.press('Meta+ArrowUp');
     await settle();
     assert.equal((await activeView()).currentPage ?? 0, pageBefore);

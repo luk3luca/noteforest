@@ -66,6 +66,20 @@ function imageAnchors(structure, blockId) {
 }
 
 async function startAuthoring(blockId, label) {
+  // Authoring chrome lives on the one active block's image node view. A branch
+  // leaves that block inactive, so activate it again before opening the menu.
+  await h.waitSaved();
+  const card = page.locator(`[data-block-card="${blockId}"]`);
+  if ((await card.locator('.nf-single-block-prosemirror').count()) === 0) {
+    await card.scrollIntoViewIfNeeded();
+    await card.locator('.nf-block-prose').first().click({ position: { x: 2, y: 2 } });
+    await page.waitForSelector(`[data-block-card="${blockId}"] .nf-single-block-prosemirror`, {
+      timeout: 10000,
+    });
+  }
+  await page.waitForSelector(`[data-block-card="${blockId}"] [data-image-action="menu"]`, {
+    timeout: 10000,
+  });
   await ui.openBlockMenuFromGutter(blockId);
   await ui.chooseMenuItem(label);
   await page.waitForSelector(
@@ -115,6 +129,10 @@ async function commitPending(blockId, kind) {
   );
   await button.waitFor({ state: 'visible', timeout: 10000 });
   await button.click();
+  await page.waitForSelector(`[data-block-card="${blockId}"] [data-image-draw-layer]`, {
+    state: 'detached',
+    timeout: 10000,
+  });
 }
 
 async function waitForImageAnchorCount(blockId, count) {

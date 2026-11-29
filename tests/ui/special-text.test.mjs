@@ -62,12 +62,20 @@ async function focusProse(blockId) {
   await prose.scrollIntoViewIfNeeded();
   await prose.click();
   // The click is ready when ProseMirror reports this block as selected; a
-  // browser-selection check alone can race the editor's selection sync.
+  // browser-selection check alone can race the editor's selection sync. The
+  // single active editor then mounts asynchronously, and the caret binding is
+  // attached in a later commit: wait for it before typing into the block.
   await page.waitForFunction(
     (id) => {
       const current = window.__noteforestTest.state();
       const runtime = current.runtimes.find((item) => item.packagePath === current.activeTab);
-      return runtime?.selectedBlockId === id;
+      if (runtime?.selectedBlockId !== id) return false;
+      const editor = document.querySelector(
+        `[data-block-card="${id}"] .nf-single-block-prosemirror`,
+      );
+      if (editor === null) return false;
+      const location = window.__noteforestTest.caretLocation();
+      return location === null || location.blockId === id;
     },
     blockId,
     { timeout: 5000 },
@@ -77,6 +85,29 @@ async function focusProse(blockId) {
 async function typeInBlank(blockId, text) {
   await focusProse(blockId);
   await page.keyboard.type(text);
+}
+
+/**
+ * Mount the single active editor for a block before interacting with an atom
+ * (formula, code, table cell) inside it. Inactive blocks render static prose,
+ * whose clicks cannot move the ProseMirror selection.
+ */
+async function activateBlock(blockId) {
+  const prose = card(blockId).locator('.nf-block-prose').first();
+  await prose.scrollIntoViewIfNeeded();
+  await prose.click();
+  await page.waitForFunction(
+    (id) => {
+      const editor = document.querySelector(
+        `[data-block-card="${id}"] .nf-single-block-prosemirror`,
+      );
+      if (editor === null) return false;
+      const location = window.__noteforestTest.caretLocation();
+      return location === null || location.blockId === id;
+    },
+    blockId,
+    { timeout: 5000 },
+  );
 }
 
 function paragraphs(blockId) {
@@ -124,7 +155,7 @@ async function proseCaretInfo(blockId) {
   return page.evaluate((block) => {
     const prose = document.querySelector(`[data-block-card="${block}"] .nf-block-prose`);
     if (prose === null) return null;
-    const container = prose.querySelector('[data-node-view-content-react]') ?? prose;
+    const container = prose.querySelector('.nf-single-block-prosemirror') ?? prose;
     const tagOf = (element) =>
       element.tagName === 'TABLE' || element.querySelector(':scope > table') !== null
         ? 'table'
@@ -534,6 +565,10 @@ describe('NoteForest special text editing', () => {
       undefined,
       { timeout: 5000 },
     );
+    // Read unmounted the active editor; reactivate the block and put the caret
+    // back inside the code mark before expecting its live-preview widgets.
+    await activateBlock(blockId);
+    await card(blockId).locator('.nf-block-prose code').first().click();
     await page.waitForFunction(
       (block) =>
         document.querySelectorAll(`[data-block-card="${block}"] .nf-inline-code-delim`)
@@ -774,6 +809,13 @@ describe('NoteForest special text editing', () => {
       secondId,
       { timeout: 5000 },
     );
+    // The selection changes before the next block's editor is mounted and
+    // bound; wait for the binding or ⌘↑ would navigate from the old block.
+    await page.waitForFunction(
+      (id) => window.__noteforestTest.caretLocation()?.blockId === id,
+      secondId,
+      { timeout: 5000 },
+    );
     await page.keyboard.press('Meta+ArrowUp');
     await page.waitForFunction(
       (expected) => {
@@ -836,6 +878,7 @@ describe('NoteForest special text editing', () => {
     const afterId = 'st-arrow-after';
     await blankBlock(afterId);
     await typeInBlank(afterId, 'omega');
+    await activateBlock(formulaId);
     await card(formulaId).locator('[data-type="inline-math"]').first().click();
     await page.waitForFunction(
       (block) =>
@@ -869,6 +912,7 @@ describe('NoteForest special text editing', () => {
     const blockMathAfterId = 'st-arrow-block-formula-after';
     await blankBlock(blockMathAfterId);
     await typeInBlank(blockMathAfterId, 'omega');
+    await activateBlock(blockMathId);
     await card(blockMathId).locator('[data-type="block-math"]').first().click();
     await page.waitForFunction(
       (block) =>
@@ -1015,7 +1059,9 @@ describe('NoteForest special text editing', () => {
     );
 
     // Single click selects the whole formula (anchor workflow), double click
-    // edits the source in place.
+    // edits the source in place. Another block became active above, so the
+    // formula block has to be mounted first.
+    await activateBlock(blockMathId);
     const formula = card(blockMathId).locator('[data-type="block-math"]').first();
     await formula.click();
     await page.waitForFunction(
@@ -1106,8 +1152,9 @@ describe('NoteForest special text editing', () => {
     await form.waitFor();
     await form.locator('input').fill('https://example.com');
 
-    // Clicking outside collapses the selection and hides the bubble.
-    await card(blockId).locator('.nf-block-prose p').first().click();
+    // Clicking outside collapses the selection and hides the bubble. Click at
+    // the paragraph start, clear of the floating bubble over the selected word.
+    await card(blockId).locator('.nf-block-prose p').first().click({ position: { x: 2, y: 8 } });
     await page.waitForSelector('.nf-bubble-link', { state: 'detached' });
     await selectLink();
     assert.equal(await page.locator('.nf-bubble-link').count(), 0);
@@ -1186,6 +1233,8 @@ describe('NoteForest special text editing', () => {
     await page.keyboard.press('Meta+Shift+Enter');
     await h.waitCanonicalBlockCount(9);
     await h.waitBlockCount(9);
+    // The anchored child takes the active editor; remount the source block.
+    await activateBlock(blockId);
     await formula.click();
     await page.waitForFunction(
       (block) =>
@@ -1284,6 +1333,7 @@ describe('NoteForest special text editing', () => {
 
     // Reopen the source: the term-highlight layer is mounted but hidden so it
     // cannot overlay the textarea, and the textarea owns the focus.
+    await activateBlock(blockId);
     await formula.dblclick();
     await source.waitFor();
     await page.waitForFunction(
@@ -1359,6 +1409,11 @@ describe('NoteForest special text editing', () => {
     await h.setWindowSize(1440, 900);
     await seedDemo();
 
+    // The picker inserts into the active editor, so occupy one block first.
+    // Scope every table query to it: the seeded demo also contains a table.
+    const tableBlockId = 'st-table-host';
+    await blankBlock(tableBlockId);
+    await focusProse(tableBlockId);
     // Insert picker through the existing command; the size is remembered.
     await page.keyboard.press('Meta+k');
     await page.locator('.nf-palette-input').fill('Insert table');
@@ -1367,7 +1422,7 @@ describe('NoteForest special text editing', () => {
     await picker.waitFor();
     assert.equal(await picker.locator('[data-table-size]').count(), 100);
     await picker.locator('[data-table-size="3:4"]').click();
-    const table = page.locator('.nf-editor[data-active="true"] .nf-block-prose table').first();
+    const table = card(tableBlockId).locator('.nf-block-prose table').first();
     await table.waitFor();
     assert.equal(await table.locator('tbody > tr').count(), 3);
     assert.equal(await table.locator('tr').first().locator('th').count(), 4);
@@ -1390,7 +1445,7 @@ describe('NoteForest special text editing', () => {
     await table.locator('th').first().click();
     const toolbar = page.locator('[data-testid="table-toolbar"]');
     await toolbar.waitFor();
-    const rows = () => page.locator('.nf-editor[data-active="true"] .nf-block-prose table').first().locator('tr');
+    const rows = () => card(tableBlockId).locator('.nf-block-prose table').first().locator('tr');
     await toolbar.locator('[data-action="row-below"]').click();
     assert.equal(await rows().count(), 4);
     // Delete a body row, not the header: the caret is still in the header cell.
@@ -1404,11 +1459,12 @@ describe('NoteForest special text editing', () => {
     assert.equal(await rows().first().locator('th').count(), 4);
     await toolbar.locator('[data-action="align-center"]').click();
     await page.waitForFunction(
-      () =>
+      (block) =>
         document
-          .querySelector('.nf-editor[data-active="true"] .nf-block-prose table th')
+          .querySelector(`[data-block-card="${block}"] .nf-block-prose table th`)
           ?.getAttribute('style')
           ?.includes('center') === true,
+      tableBlockId,
     );
     await h.screenshot(artifactsPath('special-text', 'table-toolbar-1440x900.png'), {
       width: 1440,
@@ -1417,12 +1473,6 @@ describe('NoteForest special text editing', () => {
 
     // Paragraph above/below: one paragraph in the same block body, the caret
     // moves into it, and one undo removes exactly that paragraph.
-    const tableCard = page
-      .locator('.nf-editor[data-active="true"] [data-block-card]')
-      .filter({ has: page.locator('.nf-block-prose table') })
-      .first();
-    const tableBlockId = await tableCard.getAttribute('data-block-card');
-    assert.equal(typeof tableBlockId, 'string');
     const baseChildren = (await proseCaretInfo(tableBlockId)).children;
     const baseParagraphs = baseChildren.filter((tag) => tag === 'p').length;
     const cell = table.locator('tbody > tr').nth(1).locator('td').last();
@@ -1432,7 +1482,7 @@ describe('NoteForest special text editing', () => {
     await page.waitForFunction(
       ({ block, expected }) => {
         const prose = document.querySelector(`[data-block-card="${block}"] .nf-block-prose`);
-        const container = prose?.querySelector('[data-node-view-content-react]') ?? prose;
+        const container = prose?.querySelector('.nf-single-block-prosemirror') ?? prose;
         return container !== null && container.querySelectorAll(':scope > p').length === expected;
       },
       { block: tableBlockId, expected: baseParagraphs + 1 },
@@ -1446,7 +1496,7 @@ describe('NoteForest special text editing', () => {
     await page.waitForFunction(
       ({ block, expected }) => {
         const prose = document.querySelector(`[data-block-card="${block}"] .nf-block-prose`);
-        const container = prose?.querySelector('[data-node-view-content-react]') ?? prose;
+        const container = prose?.querySelector('.nf-single-block-prosemirror') ?? prose;
         return container !== null && container.querySelectorAll(':scope > p').length === expected;
       },
       { block: tableBlockId, expected: baseParagraphs },
@@ -1459,7 +1509,7 @@ describe('NoteForest special text editing', () => {
     await page.waitForFunction(
       ({ block, expected }) => {
         const prose = document.querySelector(`[data-block-card="${block}"] .nf-block-prose`);
-        const container = prose?.querySelector('[data-node-view-content-react]') ?? prose;
+        const container = prose?.querySelector('.nf-single-block-prosemirror') ?? prose;
         return container !== null && container.querySelectorAll(':scope > p').length === expected;
       },
       { block: tableBlockId, expected: baseParagraphs + 1 },
@@ -1477,7 +1527,7 @@ describe('NoteForest special text editing', () => {
     await page.waitForFunction(
       ({ block, expected }) => {
         const prose = document.querySelector(`[data-block-card="${block}"] .nf-block-prose`);
-        const container = prose?.querySelector('[data-node-view-content-react]') ?? prose;
+        const container = prose?.querySelector('.nf-single-block-prosemirror') ?? prose;
         return container !== null && container.querySelectorAll(':scope > p').length === expected;
       },
       { block: tableBlockId, expected: baseParagraphs },
@@ -1492,13 +1542,13 @@ describe('NoteForest special text editing', () => {
     await page.keyboard.press('Enter');
     await page.keyboard.type('b');
     await page.waitForFunction(
-      () => {
+      (block) => {
         const cell = document.querySelector(
-          '.nf-editor[data-active="true"] .nf-block-prose table tbody tr:nth-child(2) td',
+          `[data-block-card="${block}"] .nf-block-prose table tbody tr:nth-child(2) td`,
         );
         return cell?.innerHTML.includes('a<br>b') === true;
       },
-      undefined,
+      tableBlockId,
       { timeout: 5000 },
     );
 
@@ -1509,13 +1559,13 @@ describe('NoteForest special text editing', () => {
     await waitCaretSettled();
     await page.keyboard.press('Tab');
     await page.waitForFunction(
-      (expected) => {
+      ({ block, expected }) => {
         const current = document.querySelector(
-          '.nf-editor[data-active="true"] .nf-block-prose table',
+          `[data-block-card="${block}"] .nf-block-prose table`,
         );
         return current !== null && current.querySelectorAll('tr').length === expected;
       },
-      beforeTabRows + 1,
+      { block: tableBlockId, expected: beforeTabRows + 1 },
       { timeout: 5000 },
     );
 
@@ -1605,7 +1655,7 @@ describe('NoteForest special text editing', () => {
     await page.waitForFunction(
       (block) => {
         const prose = document.querySelector(`[data-block-card="${block}"] .nf-block-prose`);
-        const container = prose?.querySelector('[data-node-view-content-react]') ?? prose;
+        const container = prose?.querySelector('.nf-single-block-prosemirror') ?? prose;
         const last = container?.lastElementChild ?? null;
         return last?.tagName === 'P' && last.textContent === 'ZZ';
       },
@@ -1922,7 +1972,7 @@ describe('NoteForest special text editing', () => {
     await page.waitForFunction(
       (block) => {
         const prose = document.querySelector(`[data-block-card="${block}"] .nf-block-prose`);
-        const container = prose?.querySelector('[data-node-view-content-react]') ?? prose;
+        const container = prose?.querySelector('.nf-single-block-prosemirror') ?? prose;
         const children = [...(container?.children ?? [])];
         const index = children.findIndex((child) => child.tagName === 'H1');
         return index >= 0 && children[index + 1]?.tagName === 'P';
@@ -2165,6 +2215,7 @@ describe('NoteForest special text editing', () => {
     assert.ok(barBefore !== null, 'the management bar has a rect');
     await headerRow.locator('th').nth(1).click();
     await waitCaretSettled();
+    await toolbar.waitFor();
     const barAfter = await toolbar.boundingBox();
     assert.ok(barAfter !== null, 'the management bar stays visible on the next cell');
     const roundedBar = (box) => ({

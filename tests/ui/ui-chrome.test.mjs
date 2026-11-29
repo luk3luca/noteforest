@@ -166,8 +166,10 @@ describe('Batch A UI rework', () => {
     assert.equal(await page.locator('[data-close-active-tab]').count(), 0);
 
     // Undo enables after an edit and is disabled in Read mode with a reason.
-    const prose = h.activeEditor().locator('.nf-prosemirror');
-    await prose.click();
+    // Continuous mounts one editor only on the active block; clicking a static
+    // prose paragraph activates it before the typing/undo assertion.
+    await h.activeEditor().locator('[data-block-card] .nf-block-prose p').first().click();
+    await h.activeEditor().locator('.nf-single-block-prosemirror').waitFor();
     await page.keyboard.type('x');
     await h.waitSaved();
     assert.equal(await page.locator('[data-header-undo]').isDisabled(), false);
@@ -390,6 +392,12 @@ describe('Batch A UI rework', () => {
       .locator('.nf-editor[data-active="true"] [data-block-card] .nf-block-prose p')
       .first();
     await prose.click({ position: { x: 2, y: 6 } });
+    // The click activates a static block; its TipTap editor mounts on the next
+    // paint. The static click coordinates do not map into the new editor DOM, so
+    // place the caret at the start of the live paragraph before extending it.
+    const liveProse = page.locator('.nf-single-block-prosemirror p').first();
+    await liveProse.waitFor();
+    await liveProse.click({ position: { x: 2, y: 6 } });
     await page.keyboard.press('Home');
     await page.keyboard.down('Shift');
     for (let index = 0; index < 6; index += 1) await page.keyboard.press('ArrowRight');
