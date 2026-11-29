@@ -22,6 +22,7 @@
  */
 
 import type { Editor } from '@tiptap/core';
+import { notifyEditorCommitSync } from '../editor/bindings';
 import type {
   AnchorBinding,
   AnchorIndex,
@@ -57,6 +58,8 @@ import type {
 } from '../../../shared/api';
 import { draftIdFromKey } from '../../../shared/drafts';
 import { pmToContent, withBody, type PMNode } from '../lib/adapter';
+import { blockContentFromEditorJson } from '../lib/page-edit';
+import { recordPerf } from '../lib/perf';
 import {
   contentWithImage,
   contentWithImageAlt,
@@ -95,6 +98,36 @@ export { withBlockLevel } from './editor-projection';
 export interface RestorePoint {
   scrollTop: number;
   selectedBlockId: string | null;
+}
+
+export interface FocusBlockRequest {
+  blockId: string;
+  placement?: 'start' | 'end';
+  select?: boolean;
+  scroll?: boolean;
+  seq: number;
+}
+
+function setFirstTextBlockLevel(
+  content: ContentNode,
+  level: 1 | 2 | 3 | null,
+): ContentNode | null {
+  const children = content.children ?? [];
+  if (children.length === 0) return null;
+  const first = children[0];
+  if (first === undefined) return null;
+  if (first.type !== 'paragraph' && first.type !== 'heading') return null;
+  const nextFirst: ContentNode =
+    level === null
+      ? { ...first, type: 'paragraph' }
+      : { ...first, type: 'heading', attrs: { ...first.attrs, level } };
+  if (level === null) {
+    delete (nextFirst as { attrs?: JsonObject }).attrs;
+  }
+  return {
+    ...content,
+    children: [nextFirst, ...children.slice(1)],
+  };
 }
 
 export interface ApplyOutcome {
@@ -220,7 +253,20 @@ export class DocumentRuntime {
    * (`useBelowStackPlacement`). View-only placement data: the block menu reads
    * it for the manual-break row-leader rule and nothing writes it to canonical.
    */
-  private belowStackIds: ReadonlySet<string> = new Set();
+  belowChildIds: ReadonlySet<string> = new Set();
+
+  /** Single-block active-editor mode (SAE) for large-note virtualization. */
+  singleBlockMode = false;
+
+  activeEditorBlockId: string | null = null;
+
+  focusRequest: FocusBlockRequest | null = null;
+
+  private focusSeq = 0;
+
+  private anchorIndexOverride: AnchorIndex | null = null;
+
+  private readonly pendingSingleBlockCommits = new Set<string>();
 
   constructor(
     snapshot: OpenDocumentSnapshot,
@@ -242,6 +288,7 @@ export class DocumentRuntime {
       isEditable: () => this.editable,
       commitEditor: () => this.commitContentInternal(),
       bumpVersion: () => {
+        this.anchorIndexOverride = null;
         this.version += 1;
       },
       notify: () => this.notify(),
@@ -422,7 +469,7 @@ export class DocumentRuntime {
 
   /** The session's one anchor-resolution index, read by every surface. */
   get anchorIndex(): AnchorIndex {
-    return this.session.anchorIndex;
+    return this.anchorIndexOverride ?? this.session.anchorIndex;
   }
 
   /** Image assets observed missing/changed in this open session. */
@@ -524,6 +571,11 @@ export class DocumentRuntime {
     this.session.markTextHistory();
   }
 
+  /** Non-consuming check for a pending restore point. */
+  get hasRestore(): boolean {
+    return this.restorePoint !== null;
+  }
+
   get restore(): RestorePoint | null {
     const point = this.restorePoint;
     this.restorePoint = null;
@@ -595,6 +647,8 @@ export class DocumentRuntime {
     this.readOnlyReason = snapshot.readOnlyReason;
     this.lock = snapshot.lock;
     this.replaceAvailability(snapshot.assetAvailability);
+    this.anchorIndexOverride = null;
+    this.pendingSingleBlockCommits.clear();
     this.session.reset(snapshot.document);
     this.validateSelectedAnchor();
     this.version += 1;
@@ -607,6 +661,56 @@ export class DocumentRuntime {
 
   attachEditor(editor: Editor | null): void {
     this.projection.attach(editor);
+  }
+
+  setSingleBlockMode(enabled: boolean): void {
+    if (this.singleBlockMode === enabled) return;
+    this.singleBlockMode = enabled;
+    if (!enabled) {
+      this.activeEditorBlockId = null;
+      this.focusRequest = null;
+    }
+    this.notify();
+  }
+
+  clearFocusRequest(seq: number): void {
+    if (this.focusRequest === null || this.focusRequest.seq !== seq) return;
+    this.focusRequest = null;
+  }
+
+  attachBlockEditor(blockId: string | null, editor: Editor | null): void {
+    this.activeEditorBlockId = blockId;
+    this.projection.attach(editor);
+    if (blockId === null && editor === null) {
+      setEditorSelectedBlock(this, this.selectedBlockId, false);
+      return;
+    }
+    if (blockId !== null) this.selectedBlockId = blockId;
+    setEditorSelectedBlock(this, blockId, editor !== null);
+    if (editor !== null) {
+      setEditorSelectedBlock(editor, blockId, true);
+    }
+  }
+
+  commitActiveBlockContent(blockId: string, content: ContentNode): void {
+    if (!this.editable || this.saves.isDisposed) return;
+    const prev = this.document.blocks[blockId];
+    if (prev === undefined) return;
+    if (JSON.stringify(prev.content) === JSON.stringify(content)) return;
+    const nextDocument: Document = {
+      ...this.document,
+      blocks: {
+        ...this.document.blocks,
+        [blockId]: { ...prev, content },
+      },
+    };
+    this.session.replaceDocument(nextDocument);
+    this.anchorIndexOverride = this.anchorIndex.update(nextDocument);
+    this.pendingSingleBlockCommits.add(blockId);
+    this.saves.noteStructuralChange();
+    this.version += 1;
+    this.notify();
+    this.scheduleSave();
   }
 
   noteEditorUpdate(): void {
@@ -637,8 +741,40 @@ export class DocumentRuntime {
     });
   }
 
-  private async commitContentInternal(): Promise<boolean> {
-    if (!this.editable || this.saves.isDisposed || this.editor === null) return true;
+  private async commitContentInternal(options?: {
+    recordUndoBeforeStructural?: boolean;
+  }): Promise<boolean> {
+    if (!this.editable || this.saves.isDisposed) return true;
+    if (this.singleBlockMode) {
+      const changes: ContentChange[] = [];
+      const activeId = this.activeEditorBlockId;
+      if (this.editor !== null && activeId !== null) {
+        const block = this.document.blocks[activeId];
+        if (block !== undefined) {
+          const merged = blockContentFromEditorJson(
+            block.content,
+            this.editor.getJSON() as PMNode,
+          );
+          if (this.session.contentChanged(activeId, merged)) {
+            changes.push({ blockId: activeId, content: merged });
+          }
+          notifyEditorCommitSync(this.editor, merged, {
+            recordUndo: options?.recordUndoBeforeStructural === true,
+          });
+          this.pendingSingleBlockCommits.delete(activeId);
+        }
+      }
+      for (const pendingId of this.pendingSingleBlockCommits) {
+        const block = this.document.blocks[pendingId];
+        if (block !== undefined) {
+          changes.push({ blockId: pendingId, content: block.content });
+        }
+      }
+      this.pendingSingleBlockCommits.clear();
+      if (changes.length === 0) return true;
+      return this.session.commitContent(changes);
+    }
+    if (this.editor === null) return true;
     // A text selection can span block boundaries; deleting it can remove whole
     // branchBlocks from the ProseMirror buffer. The canonical document is the
     // source of truth, so restore it instead of committing an emptied canvas.
@@ -753,6 +889,9 @@ export class DocumentRuntime {
    * `queue.run`; committing text first keeps the command's base revision exact.
    */
   private async runCommandInternal(command: DocumentCommand): Promise<ApplyResult> {
+    if (this.singleBlockMode) {
+      await this.commitContentInternal({ recordUndoBeforeStructural: true });
+    }
     const result = await this.session.execute(command);
     if (result.ok && result.document !== undefined) {
       this.mergeAvailability(result.assetAvailability, result.document);
@@ -1121,6 +1260,19 @@ export class DocumentRuntime {
       rebuild: false,
       undoFocusBlockId: options.undoFocusBlockId,
     });
+    if (this.singleBlockMode) {
+      this.selectedBlockId = createdId;
+      setEditorSelectedBlock(this, createdId, true);
+      this.focusRequest = {
+        blockId: createdId,
+        placement: 'end',
+        scroll: true,
+        seq: ++this.focusSeq,
+      };
+      this.version += 1;
+      this.notify();
+      return { ok: true, blockId: createdId };
+    }
     let inserted = false;
     try {
       inserted = this.projection.insertCreatedBlock(createdId);
@@ -1202,7 +1354,20 @@ export class DocumentRuntime {
       await this.acceptStructural(result.document, result.inverse, blockId, {
         undoFocusBlockId: selection.blockId,
       });
-      this.reconcileEditor(blockId);
+      if (this.singleBlockMode && blockId !== null) {
+        this.selectedBlockId = blockId;
+        setEditorSelectedBlock(this, blockId, true);
+        this.focusRequest = {
+          blockId,
+          placement: 'end',
+          scroll: true,
+          seq: ++this.focusSeq,
+        };
+        this.version += 1;
+        this.notify();
+      } else {
+        this.reconcileEditor(blockId);
+      }
       return {
         ok: true,
         ...(blockId === null ? {} : { blockId }),
@@ -1251,18 +1416,22 @@ export class DocumentRuntime {
     if (from >= to) {
       return { ok: false, message: 'Select some text first.' };
     }
-    const blockIdAt = (pos: number): string | null => {
-      const $pos = editor.state.doc.resolve(pos);
-      for (let d = $pos.depth; d > 0; d -= 1) {
-        const node = $pos.node(d);
-        if (node.type.name === 'branchBlock') {
-          const id = node.attrs['blockId'];
-          return typeof id === 'string' ? id : null;
+    if (!this.singleBlockMode) {
+      const blockIdAt = (pos: number): string | null => {
+        const $pos = editor.state.doc.resolve(pos);
+        for (let d = $pos.depth; d > 0; d -= 1) {
+          const node = $pos.node(d);
+          if (node.type.name === 'branchBlock') {
+            const id = node.attrs['blockId'];
+            return typeof id === 'string' ? id : null;
+          }
         }
+        return null;
+      };
+      if (blockIdAt(from) !== blockId || blockIdAt(to) !== blockId) {
+        return { ok: false, message: 'Selection must stay inside one block.' };
       }
-      return null;
-    };
-    if (blockIdAt(from) !== blockId || blockIdAt(to) !== blockId) {
+    } else if (this.activeEditorBlockId !== blockId) {
       return { ok: false, message: 'Selection must stay inside one block.' };
     }
     const slice = editor.state.doc.slice(from, to);
@@ -1281,11 +1450,19 @@ export class DocumentRuntime {
       return { ok: false, message: 'This block no longer exists.' };
     }
     const nextState = editor.state.apply(editor.state.tr.delete(from, to));
-    const extracted = this.projection.extractBodiesFrom(nextState.doc).get(blockId);
-    if (extracted === undefined) {
-      return { ok: false, message: 'Could not extract the updated parent block.' };
+    let updatedParentContent: ContentNode;
+    if (this.singleBlockMode) {
+      updatedParentContent = blockContentFromEditorJson(
+        parentBlock.content,
+        nextState.doc.toJSON() as PMNode,
+      );
+    } else {
+      const extracted = this.projection.extractBodiesFrom(nextState.doc).get(blockId);
+      if (extracted === undefined) {
+        return { ok: false, message: 'Could not extract the updated parent block.' };
+      }
+      updatedParentContent = withBody(parentBlock.content, extracted.content);
     }
-    const updatedParentContent = withBody(parentBlock.content, extracted.content);
 
     return this.session.queue.run(async () => {
       const edited = await this.runCommandInternal({
@@ -1800,7 +1977,20 @@ export class DocumentRuntime {
       await this.acceptStructural(result.document, result.inverse, blockId, {
         undoFocusBlockId: selection.blockId,
       });
-      this.reconcileEditor(blockId);
+      if (this.singleBlockMode && blockId !== null) {
+        this.selectedBlockId = blockId;
+        setEditorSelectedBlock(this, blockId, true);
+        this.focusRequest = {
+          blockId,
+          placement: 'end',
+          scroll: true,
+          seq: ++this.focusSeq,
+        };
+        this.version += 1;
+        this.notify();
+      } else {
+        this.reconcileEditor(blockId);
+      }
       return { ok: true, anchorId };
     });
   }
@@ -1960,6 +2150,19 @@ export class DocumentRuntime {
    * canvas-only nodes, and surface a quiet recovery notice.
    */
   reconcileEditor(focusBlockId: string | null = null): boolean {
+    if (this.singleBlockMode) {
+      if (focusBlockId !== null) {
+        this.focusRequest = {
+          blockId: focusBlockId,
+          placement: 'end',
+          scroll: false,
+          seq: ++this.focusSeq,
+        };
+      }
+      this.version += 1;
+      this.notify();
+      return false;
+    }
     if (!this.projection.reconcile(focusBlockId)) return false;
     this.notify();
     return true;
@@ -1980,13 +2183,18 @@ export class DocumentRuntime {
    * editor was idle.
    */
   applyChildPlacement(belowChildIds: ReadonlySet<string>): void {
-    this.belowStackIds = new Set(belowChildIds);
+    this.belowChildIds = new Set(belowChildIds);
+    if (this.singleBlockMode) {
+      this.version += 1;
+      this.notify();
+      return;
+    }
     this.projection.applyChildPlacement(belowChildIds);
   }
 
   /** The Continuous measured below stack, read-only (manual-break rule). */
   get childPlacementBelowIds(): ReadonlySet<string> {
-    return this.belowStackIds;
+    return this.belowChildIds;
   }
 
   /**
@@ -1997,7 +2205,44 @@ export class DocumentRuntime {
     focusBlockId: string | null = null,
     options: RebuildOptions = {},
   ): void {
+    if (this.singleBlockMode) {
+      if (focusBlockId !== null) {
+        this.selectedBlockId = focusBlockId;
+        setEditorSelectedBlock(this, focusBlockId, true);
+        this.focusRequest = {
+          blockId: focusBlockId,
+          placement: 'end',
+          scroll: false,
+          seq: ++this.focusSeq,
+        };
+      }
+      this.version += 1;
+      this.notify();
+      return;
+    }
     this.projection.rebuild(focusBlockId, options);
+  }
+
+  /**
+   * Record a completed single-block editing session on the structural undo
+   * stack so cross-block ⌘Z undoes previous blocks' edits in chronological order.
+   */
+  recordBlockEditUndo(
+    blockId: string,
+    previousContent: ContentNode,
+    currentContent: ContentNode,
+  ): void {
+    if (!this.singleBlockMode || !this.editable) return;
+    if (this.document.blocks[blockId] === undefined) return;
+    if (JSON.stringify(previousContent) === JSON.stringify(currentContent)) return;
+    this.session.acceptStructural(
+      this.document,
+      { type: 'block.editContent', blockId, content: previousContent },
+      { focusBlockId: blockId },
+    );
+    this.scheduleSave();
+    this.version += 1;
+    this.notify();
   }
 
   /**
@@ -2006,6 +2251,24 @@ export class DocumentRuntime {
    * always be escaped even when focus is in the palette.
    */
   setBlockType(blockId: string, level: 1 | 2 | 3 | null): boolean {
+    if (this.singleBlockMode) {
+      if (this.editor !== null && this.activeEditorBlockId === blockId) {
+        const selection = TextSelection.atStart(this.editor.state.doc);
+        const chain = this.editor.chain().focus().setTextSelection(selection.from);
+        if (level === null) chain.setParagraph().run();
+        else chain.setHeading({ level }).run();
+        return true;
+      }
+      const block = this.document.blocks[blockId];
+      if (block === undefined) return false;
+      const nextContent = setFirstTextBlockLevel(block.content, level);
+      if (nextContent === null) return false;
+      void this.applyStructural(
+        { type: 'block.editContent', blockId, content: nextContent },
+        { focusBlockId: blockId },
+      );
+      return true;
+    }
     const editor = this.editor;
     if (editor === null) return false;
     let blockPosition: number | null = null;
@@ -2027,6 +2290,23 @@ export class DocumentRuntime {
   }
 
   focusBlock(blockId: string, options: { select?: boolean; scroll?: boolean; at?: 'start' | 'end' } = {}): void {
+    if (this.singleBlockMode) {
+      // Navigation must reveal the target: the old projection expanded
+      // collapsed ancestors itself, the single-block path has to do it here.
+      this.expandAncestors(blockId);
+      this.selectedBlockId = blockId;
+      setEditorSelectedBlock(this, blockId, options.select !== true);
+      this.focusRequest = {
+        blockId,
+        placement: options.at ?? 'end',
+        ...(options.select === undefined ? {} : { select: options.select }),
+        ...(options.scroll === undefined ? {} : { scroll: options.scroll }),
+        seq: ++this.focusSeq,
+      };
+      this.version += 1;
+      this.notify();
+      return;
+    }
     this.projection.focusBlock(blockId, options);
   }
 
@@ -2038,26 +2318,28 @@ export class DocumentRuntime {
     if (ancestors.length === 0) return false;
     const expanded = new Set(ancestors);
     for (const id of expanded) this.collapsed.delete(id);
-    const editor = this.editor;
-    if (editor !== null) {
-      const transaction = editor.state.tr;
-      let changed = false;
-      editor.state.doc.descendants((node, position) => {
-        if (node.type.name !== 'branchBlock') return true;
-        const id = node.attrs['blockId'];
-        if (typeof id !== 'string' || !expanded.has(id)) return true;
-        transaction.setNodeMarkup(position, undefined, { ...node.attrs, collapsed: false });
-        const body = node.firstChild;
-        if (body?.type.name === 'blockBody') {
-          transaction.setNodeMarkup(position + 1, undefined, { ...body.attrs, collapsed: false });
+    if (!this.singleBlockMode) {
+      const editor = this.editor;
+      if (editor !== null) {
+        const transaction = editor.state.tr;
+        let changed = false;
+        editor.state.doc.descendants((node, position) => {
+          if (node.type.name !== 'branchBlock') return true;
+          const id = node.attrs['blockId'];
+          if (typeof id !== 'string' || !expanded.has(id)) return true;
+          transaction.setNodeMarkup(position, undefined, { ...node.attrs, collapsed: false });
+          const body = node.firstChild;
+          if (body?.type.name === 'blockBody') {
+            transaction.setNodeMarkup(position + 1, undefined, { ...body.attrs, collapsed: false });
+          }
+          changed = true;
+          return true;
+        });
+        if (changed) {
+          transaction.setMeta('addToHistory', false);
+          transaction.setMeta('preventUpdate', true);
+          editor.view.dispatch(transaction);
         }
-        changed = true;
-        return true;
-      });
-      if (changed) {
-        transaction.setMeta('addToHistory', false);
-        transaction.setMeta('preventUpdate', true);
-        editor.view.dispatch(transaction);
       }
     }
     this.version += 1;
@@ -2081,6 +2363,7 @@ export class DocumentRuntime {
     // hold keeps the anchor until a real editor interaction clears it (pointer
     // or keyboard) or an explicit selectBlock replaces the selection.
     this.anchorFocusHold = true;
+    setEditorSelectedAnchor(this, selection);
     if (this.editor !== null) setEditorSelectedAnchor(this.editor, selection);
     this.notify();
   }
@@ -2099,6 +2382,7 @@ export class DocumentRuntime {
       branch.source.anchorId === selection.anchorId;
     if (valid) return;
     this.selectedAnchor = null;
+    setEditorSelectedAnchor(this, null);
     if (this.editor !== null) setEditorSelectedAnchor(this.editor, null);
   }
 
@@ -2106,6 +2390,7 @@ export class DocumentRuntime {
     this.anchorFocusHold = false;
     if (this.selectedAnchor === null) return;
     this.selectedAnchor = null;
+    setEditorSelectedAnchor(this, null);
     if (this.editor !== null) setEditorSelectedAnchor(this.editor, null);
     this.notify();
   }
@@ -2162,6 +2447,7 @@ export class DocumentRuntime {
   activateAnchor(blockId: string, anchorId: string): EditorAnchorSelection | null {
     if (this.selectedBlockId !== blockId) {
       this.selectedBlockId = blockId;
+      setEditorSelectedBlock(this, blockId, false);
       if (this.editor !== null) setEditorSelectedBlock(this.editor, blockId, false);
     }
     this.selectionExplicit = true;
@@ -2181,6 +2467,11 @@ export class DocumentRuntime {
     let changed = false;
     if (this.selectedBlockId !== blockId) {
       this.selectedBlockId = blockId;
+      setEditorSelectedBlock(
+        this,
+        blockId,
+        blockId !== null && this.activeEditorBlockId === blockId && this.editor !== null,
+      );
       changed = true;
     }
     if (explicit || blockId === null) this.selectionExplicit = explicit && blockId !== null;
@@ -2191,6 +2482,7 @@ export class DocumentRuntime {
     this.anchorFocusHold = false;
     if (this.selectedAnchor !== null) {
       this.selectedAnchor = null;
+      setEditorSelectedAnchor(this, null);
       if (this.editor !== null) setEditorSelectedAnchor(this.editor, null);
       changed = true;
     }
@@ -2212,6 +2504,11 @@ export class DocumentRuntime {
     ) {
       if (this.selectedBlockId !== blockId) {
         this.selectedBlockId = blockId;
+        setEditorSelectedBlock(
+          this,
+          blockId,
+          blockId !== null && this.activeEditorBlockId === blockId && this.editor !== null,
+        );
         this.notify();
       }
       return;
@@ -2223,21 +2520,23 @@ export class DocumentRuntime {
     const collapsed = !this.collapsed.has(blockId);
     if (collapsed) this.collapsed.add(blockId);
     else this.collapsed.delete(blockId);
-    const editor = this.editor;
-    if (editor !== null) {
-      const transaction = editor.state.tr;
-      editor.state.doc.descendants((node, position) => {
-        if (node.type.name !== 'branchBlock' || node.attrs['blockId'] !== blockId) return true;
-        transaction.setNodeMarkup(position, undefined, { ...node.attrs, collapsed });
-        const body = node.firstChild;
-        if (body?.type.name === 'blockBody') {
-          transaction.setNodeMarkup(position + 1, undefined, { ...body.attrs, collapsed });
-        }
-        return false;
-      });
-      transaction.setMeta('addToHistory', false);
-      transaction.setMeta('preventUpdate', true);
-      editor.view.dispatch(transaction);
+    if (!this.singleBlockMode) {
+      const editor = this.editor;
+      if (editor !== null) {
+        const transaction = editor.state.tr;
+        editor.state.doc.descendants((node, position) => {
+          if (node.type.name !== 'branchBlock' || node.attrs['blockId'] !== blockId) return true;
+          transaction.setNodeMarkup(position, undefined, { ...node.attrs, collapsed });
+          const body = node.firstChild;
+          if (body?.type.name === 'blockBody') {
+            transaction.setNodeMarkup(position + 1, undefined, { ...body.attrs, collapsed });
+          }
+          return false;
+        });
+        transaction.setMeta('addToHistory', false);
+        transaction.setMeta('preventUpdate', true);
+        editor.view.dispatch(transaction);
+      }
     }
     this.version += 1;
     this.notify();
@@ -2474,7 +2773,10 @@ export class DocumentRuntime {
           ? entry.focusBlockId
           : null;
       const target = preferred ?? this.projection.resolveFocusContext(focus);
-      if (target !== null) this.selectedBlockId = target;
+      if (target !== null) {
+        this.selectedBlockId = target;
+        setEditorSelectedBlock(this, target, this.activeEditorBlockId === target && this.editor !== null);
+      }
       this.rebuildEditor(target, { restore: focus, resetHistory: true });
       this.reconcileEditor(target);
       this.notify();
@@ -2518,7 +2820,10 @@ export class DocumentRuntime {
           ? entry.focusBlockId
           : null;
       const target = preferred ?? this.projection.resolveFocusContext(focus);
-      if (target !== null) this.selectedBlockId = target;
+      if (target !== null) {
+        this.selectedBlockId = target;
+        setEditorSelectedBlock(this, target, this.activeEditorBlockId === target && this.editor !== null);
+      }
       this.rebuildEditor(target, { restore: focus, resetHistory: true });
       this.reconcileEditor(target);
       this.notify();
@@ -2529,7 +2834,7 @@ export class DocumentRuntime {
 
   /** Test/diagnostic hook: rebuild the editor after a real structural change. */
   benchmarkFullReflow(count = 8): void {
-    if (this.editor === null) return;
+    if (!this.singleBlockMode && this.editor === null) return;
     const original = this.document;
     for (let index = 0; index < count; index += 1) {
       const chapters = original.chapters.map((chapter, chapterIndex) =>
@@ -2544,10 +2849,22 @@ export class DocumentRuntime {
           : chapter,
       );
       this.session.replaceDocument({ ...original, chapters });
-      this.rebuildEditor(null);
+      if (this.singleBlockMode) {
+        const start = performance.now();
+        this.version += 1;
+        this.notify();
+        recordPerf('reflow', performance.now() - start);
+      } else {
+        this.rebuildEditor(null);
+      }
     }
     this.session.replaceDocument(original);
-    this.rebuildEditor(null);
+    if (this.singleBlockMode) {
+      this.version += 1;
+      this.notify();
+    } else {
+      this.rebuildEditor(null);
+    }
   }
 
   dispose(): void {

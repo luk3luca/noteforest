@@ -120,7 +120,14 @@ export function TableToolbar({ editor }: { editor: Editor }): JSX.Element {
   const getReferencedVirtualElement = useCallback(() => {
     if (!editor.isActive('table')) return null;
     const { view, state } = editor;
-    const at = view.domAtPos(state.selection.from);
+    let at: ReturnType<typeof view.domAtPos>;
+    try {
+      // A tab switch or layout change can unmount the editor between a
+      // transaction and the floating toolbar's position read.
+      at = view.domAtPos(state.selection.from);
+    } catch {
+      return null;
+    }
     const node = at.node instanceof Element ? at.node : at.node.parentElement;
     const table = node?.closest('table') ?? null;
     if (table === null) return null;

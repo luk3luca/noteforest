@@ -1666,8 +1666,11 @@ describe('V0 visual shell', () => {
       { timeout: 10000 },
     );
     assert.equal(
-      await page.locator('.nf-editor[data-active="true"] .nf-prosemirror').getAttribute('contenteditable'),
-      'false',
+      await page
+        .locator('.nf-editor[data-active="true"] .nf-single-block-prosemirror[contenteditable="true"]')
+        .count(),
+      0,
+      'Continuous Read mounts no editable block',
     );
     await page.locator('[data-view-interaction="edit"]').click();
     await page.waitForFunction(

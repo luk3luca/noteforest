@@ -17,12 +17,11 @@ import {
   type PointerEvent,
 } from 'react';
 import { getEditorBindings, setDragBlockId } from '../bindings';
-import { useRuntimeDocumentBlocks, useRuntimeVersion } from '../useRuntimeVersion';
+import { useRuntimeBlockSnapshot, useRuntimeVersion } from '../useRuntimeVersion';
 import {
   clearEditorChapterFocus,
-  useEditorBlockSelected,
+  useEditorBlockMode,
   useEditorChapterFocus,
-  useEditorEditing,
   useEditorInteractionMode,
   useEditorSelectedAnchor,
 } from '../editor-ui';
@@ -622,9 +621,10 @@ export function BlockBodyView({ node, editor }: NodeViewProps): JSX.Element {
   const calloutBranchId = stringAttr(node.attrs['calloutBranchId']);
   const bindings = getEditorBindings(editor);
   const readOnly = useEditorInteractionMode(editor) === 'read';
-  const runtimeBlocks = useRuntimeDocumentBlocks(bindings?.runtime ?? null);
-  const active = useEditorBlockSelected(editor, blockId);
-  const editing = useEditorEditing(editor);
+  const runtimeBlocks = useRuntimeBlockSnapshot(bindings?.runtime ?? null, blockId);
+  const blockMode = useEditorBlockMode(editor, blockId);
+  const active = blockMode !== 'none';
+  const editing = blockMode === 'editing';
   const selectedAnchor = useEditorSelectedAnchor(editor, blockId);
   const selectedAnchorId = selectedAnchor?.anchorId ?? null;
   const parentAnchor = useEditorSelectedAnchor(editor, calloutParentId);

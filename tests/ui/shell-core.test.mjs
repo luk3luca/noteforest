@@ -472,6 +472,21 @@ async function launch(overrides = {}) {
   page = await ui.launch(overrides);
 }
 
+/** Wait until the block's own TipTap editor is mounted and focused. */
+async function waitActiveBlockEditor(blockId) {
+  await page.waitForFunction(
+    (id) => {
+      const card = document.querySelector(
+        `.nf-editor[data-active="true"] [data-block-card="${id}"]`,
+      );
+      const editor = card?.querySelector('.nf-single-block-prosemirror');
+      return editor !== null && editor !== undefined && document.activeElement === editor;
+    },
+    blockId,
+    { timeout: 10000 },
+  );
+}
+
 /** Branch-port and add-child geometry for every visible block that has children. */
 async function portGeometry() {
   return page.evaluate(() => {
@@ -545,6 +560,27 @@ describe('NoteForest M2 shell, layout, and accessibility', () => {
     await launch(isolated('session'));
     await page.evaluate(() => window.__noteforestTest.seed('demo'));
     await page.waitForSelector('.nf-editor[data-active="true"] [data-block-card]');
+    // The demo fits in a 900 px window; add filler blocks so there is a real
+    // scroll offset to restore after relaunch.
+    const chapterId = (await ui.structure()).chapters[0].id;
+    for (let index = 0; index < 8; index += 1) {
+      await ui.applyCommand({
+        type: 'block.create',
+        blockId: `session-filler-${index}`,
+        content: {
+          type: 'doc',
+          children: [
+            { type: 'paragraph', children: [{ type: 'text', text: `Filler ${index}` }] },
+          ],
+        },
+        placement: { kind: 'top-level', chapterId },
+      });
+    }
+    await page.waitForFunction(
+      () => Object.keys(window.__noteforestTest.structure().blocks).length >= 15,
+      undefined,
+      { timeout: 10000 },
+    );
     await h.waitSaved();
     const scope = h.activeEditor();
     // Scroll to the real end of the canvas: the floating-shell canvas is
@@ -852,7 +888,22 @@ describe('NoteForest M2 shell, layout, and accessibility', () => {
     await h.waitLayout({ blocks: 5, arrows: 3 });
     await page.keyboard.press('Control+Enter');
     await h.waitBlockCount(6);
+    // The child gets its own TipTap editor. Typing before that editor mounts and
+    // takes focus is lost, so wait for the empty live editor to be focused.
+    await page.waitForFunction(
+      () => {
+        const editor = document.querySelector(
+          '.nf-editor[data-active="true"] .nf-single-block-prosemirror',
+        );
+        return (
+          editor !== null && editor.textContent?.trim() === '' && document.activeElement === editor
+        );
+      },
+      undefined,
+      { timeout: 10000 },
+    );
     await page.keyboard.type('Parent-relative child');
+    await h.waitEditorText('Parent-relative child');
     await h.waitLayout({ blocks: 6, arrows: 4 });
     const withSecondParent = await h.layoutSnapshot();
     const secondParent = withSecondParent.cards.find(
@@ -885,12 +936,20 @@ describe('NoteForest M2 shell, layout, and accessibility', () => {
     // needs horizontal scroll at 1440.
     const deepCard = h.activeEditor().locator('[data-depth="3"]').first();
     const deepId = await deepCard.getAttribute('data-block-card');
-    await deepCard.click();
+    await deepCard.locator('.nf-block-prose p').first().click();
     assert.ok(deepId !== null);
     await h.waitSelected(deepId);
+    // Selection is set before the clicked block's live editor mounts. Wait for
+    // that editor before pressing the child shortcut, otherwise the key lands
+    // in the previously active block and the chain grows from the wrong parent.
+    await waitActiveBlockEditor(deepId);
     for (let index = 0; index < 4; index += 1) {
+      const beforeIds = new Set(Object.keys((await ui.structure()).blocks));
       await page.keyboard.press('Control+Enter');
       await h.waitBlockCount(7 + index);
+      const createdId = Object.keys((await ui.structure()).blocks).find((id) => !beforeIds.has(id));
+      assert.ok(createdId !== undefined, 'the child shortcut created a block');
+      await waitActiveBlockEditor(createdId);
     }
     await h.waitLayout({ blocks: 10 });
     const deep = await h.layoutSnapshot();

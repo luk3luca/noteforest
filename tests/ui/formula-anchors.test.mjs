@@ -242,7 +242,13 @@ describe('NoteForest M3c1 whole-formula anchors', () => {
       `[data-callout-row="true"][data-anchor-id="${anchorId}"]`,
     ).first();
     await reloadedCallout.locator('.nf-callout-quote').click();
+    // Markers belong to the selected, non-editing block. The callout focuses
+    // the parent into Edit, so blur the single active editor first.
+    await page.keyboard.press('Escape');
     await page.waitForSelector(`[data-anchor-marker-id="${anchorId}"]`);
+    // Blur clears the anchor selection; the marker button is the way to select
+    // it again while the block stays non-editing.
+    await page.locator(`[data-anchor-marker-id="${anchorId}"]`).click();
     await page.waitForFunction(
       ({ blockId, anchorId: expected }) => {
         const card = document.querySelector(
@@ -664,6 +670,14 @@ async function launch(overrides = {}) {
 }
 
 async function branchFromTerm(blockId, formulaIndex, start, length) {
+  // A branch focuses its new child, so the source block is no longer the one
+  // live editor. Activate it before opening a node-view formula dialog.
+  const card = page.locator(`[data-block-card="${blockId}"]`);
+  await card.scrollIntoViewIfNeeded();
+  await card.locator('.nf-block-prose p').first().click();
+  await page.waitForSelector(`[data-block-card="${blockId}"] .nf-single-block-prosemirror`, {
+    timeout: 10000,
+  });
   const textarea = await openTermDialog(blockId, formulaIndex);
   await selectRange(textarea, start, length);
   const button = page.locator('[data-testid="branch-from-term"]');
@@ -993,6 +1007,9 @@ describe('NoteForest M3c2b formula term geometry', () => {
       .locator(`[data-callout-row="true"][data-anchor-id="${xAnchorId}"] .nf-callout-quote`)
       .click();
     await waitForMarker(parentId, xAnchorId);
+    // The callout focuses the source into selection, but focus no longer keeps
+    // the anchor selected; its marker button is the way to select it.
+    await page.locator(`[data-block-card="${parentId}"] [data-anchor-marker-id="${xAnchorId}"]`).click();
     await page.waitForFunction(
       ({ blockId, anchorId }) => {
         const card = document.querySelector(`[data-block-card="${blockId}"]`);

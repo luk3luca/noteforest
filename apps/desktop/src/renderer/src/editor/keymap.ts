@@ -2,7 +2,7 @@ import { Extension } from '@tiptap/core';
 import type { Editor } from '@tiptap/core';
 import { NodeSelection } from '@tiptap/pm/state';
 import type { ResolvedPos } from '@tiptap/pm/model';
-import { getEditorBindings } from './bindings';
+import { getEditorBindings, getEditorBlockId } from './bindings';
 import { toggleLastHighlight } from './highlight-mark';
 import { backspaceAction } from '../lib/backspace';
 import {
@@ -51,19 +51,19 @@ function currentBlockId(editor: Editor): string | null {
       return typeof node.attrs['blockId'] === 'string' ? node.attrs['blockId'] : null;
     }
   }
-  return null;
+  return getEditorBlockId(editor);
 }
 
-/** Depth of the nearest `blockBody` ancestor of a position, or -1. */
-function blockBodyDepthAt($pos: ResolvedPos): number {
+/** Depth of the nearest `blockBody` ancestor of a position, or `0` for a flat single-block doc, or `-1`. */
+function blockBodyDepthAt($pos: ResolvedPos, allowDocRoot = false): number {
   for (let depth = $pos.depth; depth > 0; depth -= 1) {
     if ($pos.node(depth).type.name === 'blockBody') return depth;
   }
-  return -1;
+  return allowDocRoot ? 0 : -1;
 }
 
 function blockBodyDepth(editor: Editor): number | null {
-  const depth = blockBodyDepthAt(editor.state.selection.$from);
+  const depth = blockBodyDepthAt(editor.state.selection.$from, getEditorBlockId(editor) !== null);
   return depth < 0 ? null : depth;
 }
 
@@ -202,6 +202,7 @@ export const BranchKeymap = Extension.create({
         return false;
       }
       const editor = this.editor;
+      const singleBlockDoc = getEditorBlockId(editor) !== null;
       const selection = editor.state.selection;
       // A selected node is not a caret: from a formula at the block end the
       // native key leaves the block. Code blocks and tables own their keys; an
@@ -211,7 +212,7 @@ export const BranchKeymap = Extension.create({
         if (atomicBlockAt(selection.$from) || nodeName === 'codeBlock' || nodeName === 'table') {
           return false;
         }
-        const depth = blockBodyDepthAt(selection.$from);
+        const depth = blockBodyDepthAt(selection.$from, singleBlockDoc);
         if (depth < 0) return false;
         const action = arrowBoundaryAction({
           key,
@@ -250,7 +251,7 @@ export const BranchKeymap = Extension.create({
           // A DOM point that does not map to the document keeps the state.
         }
       }
-      const depth = blockBodyDepthAt($from);
+      const depth = blockBodyDepthAt($from, singleBlockDoc);
       if (depth < 0) return false;
       const body = $from.node(depth);
       const atomic = atomicBlockAt($from);

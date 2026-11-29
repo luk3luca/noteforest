@@ -461,7 +461,9 @@ export function createHarness({ tempRoot }) {
   async function rapidKeySequence(sequence) {
     await page.evaluate(
       (events) => {
-        const target = document.querySelector('.nf-editor[data-active="true"] .nf-prosemirror');
+        const target =
+          document.querySelector('.nf-editor[data-active="true"] .nf-single-block-prosemirror') ??
+          document.querySelector('.nf-editor[data-active="true"] .nf-prosemirror[contenteditable]');
         if (target === null) throw new Error('no active editor');
         for (const event of events) {
           target.dispatchEvent(

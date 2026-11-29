@@ -15,7 +15,7 @@ import {
   validateAnchorSelector,
 } from '@noteforest/core';
 import type { Anchor, ImageAnchorSelector } from '@noteforest/core';
-import { getEditorBindings } from '../bindings';
+import { getEditorBindings, getEditorBlockId } from '../bindings';
 import { useRuntimeVersion } from '../useRuntimeVersion';
 import {
   clearEditorImageAuthoring,
@@ -69,12 +69,20 @@ function imageLocation(editor: Editor, position: number | undefined): ImageLocat
         break;
       }
     }
-    if (bodyDepth < 1) return null;
-    const blockNode = $position.node(bodyDepth - 1);
-    const blockId = blockNode.attrs['blockId'];
-    if (blockNode.type.name !== 'branchBlock' || typeof blockId !== 'string') return null;
+    if (bodyDepth >= 1) {
+      const blockNode = $position.node(bodyDepth - 1);
+      const blockId = blockNode.attrs['blockId'];
+      if (blockNode.type.name !== 'branchBlock' || typeof blockId !== 'string') return null;
+      const path: number[] = [];
+      for (let depth = bodyDepth; depth <= $position.depth; depth += 1) {
+        path.push($position.index(depth));
+      }
+      return { blockId, path };
+    }
+    const blockId = getEditorBlockId(editor);
+    if (blockId === null) return null;
     const path: number[] = [];
-    for (let depth = bodyDepth; depth <= $position.depth; depth += 1) {
+    for (let depth = 0; depth <= $position.depth; depth += 1) {
       path.push($position.index(depth));
     }
     return { blockId, path };

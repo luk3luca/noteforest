@@ -148,7 +148,31 @@ export function captureTextTarget(target: Element | null): TextTargetSnapshot | 
     };
   }
   const host = editableHost(target);
-  if (host === null) return null;
+  if (host === null) {
+    // Static prose in Read mode is not editable, but Copy and Select All are
+    // still meaningful text commands. Build a read-only snapshot from the DOM.
+    const staticProse = target.closest<HTMLElement>('.nf-block-prose');
+    if (staticProse === null) return null;
+    const staticSelection = window.getSelection();
+    let staticRange: Range | null = null;
+    if (staticSelection !== null && staticSelection.rangeCount > 0) {
+      const candidate = staticSelection.getRangeAt(0);
+      if (staticProse.contains(candidate.commonAncestorContainer)) {
+        staticRange = candidate.cloneRange();
+      }
+    }
+    return {
+      element: staticProse,
+      kind: 'contenteditable',
+      editable: false,
+      hasSelection: staticRange !== null && !staticRange.collapsed,
+      selectionStart: null,
+      selectionEnd: null,
+      range: staticRange,
+      scope: selectAllScope(target) ?? staticProse,
+      selectedText: staticRange?.toString() ?? '',
+    };
+  }
   const selection = window.getSelection();
   let range: Range | null = null;
   if (selection !== null && selection.rangeCount > 0) {

@@ -1899,10 +1899,15 @@ describe('M3e anchor repair and health', () => {
       .first();
     assert.equal((await prose.textContent())?.trim(), 'Delta omega');
     await prose.click({ position: { x: 2, y: 8 } });
-    await page.keyboard.press('Home');
-    for (let index = 0; index < 6; index += 1) await page.keyboard.press('ArrowRight');
+    await page.waitForSelector(
+      `[data-block-card="${ids.brokenText.source}"] .nf-single-block-prosemirror`,
+      { timeout: 10000 },
+    );
+    // Walk back from the block end so the selection does not depend on the
+    // async single-editor caret placement after the activation click.
+    await page.keyboard.press('Meta+ArrowRight');
     await page.keyboard.down('Shift');
-    for (let index = 0; index < 5; index += 1) await page.keyboard.press('ArrowRight');
+    for (let index = 0; index < 5; index += 1) await page.keyboard.press('ArrowLeft');
     await page.keyboard.up('Shift');
     await page
       .locator(
@@ -2061,10 +2066,16 @@ describe('M3h3 live anchor health and idle removal', () => {
     // command. Wait only for the live warning: no click or forced render.
     const prose = sourceCard.locator('.nf-block-prose p').first();
     await prose.click({ position: { x: 2, y: 8 } });
-    await page.keyboard.press('Home');
-    for (let index = 0; index < 6; index += 1) await page.keyboard.press('ArrowRight');
+    await page.waitForSelector(
+      `[data-block-card="${ids.live.source}"] .nf-single-block-prosemirror`,
+      { timeout: 10000 },
+    );
+    // Walk back from the block end so the selection does not depend on the
+    // async single-editor caret placement after the activation click.
+    await page.keyboard.press('Meta+ArrowRight');
+    for (let index = 0; index < 5; index += 1) await page.keyboard.press('ArrowLeft');
     await page.keyboard.down('Shift');
-    for (let index = 0; index < 9; index += 1) await page.keyboard.press('ArrowRight');
+    for (let index = 0; index < 9; index += 1) await page.keyboard.press('ArrowLeft');
     await page.keyboard.up('Shift');
     await page
       .locator('[data-testid="selection-toolbar"]')

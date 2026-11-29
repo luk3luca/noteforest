@@ -314,6 +314,8 @@ export const CalloutLaneNode = Node.create({
 export interface EditorExtensionOptions {
   /** Placeholder copy; the Page Edit overlay names its block instead. */
   placeholder?: string;
+  /** Whether StarterKit appends a trailing paragraph after non-paragraph tail nodes. */
+  trailingNode?: boolean;
 }
 
 export function createEditorExtensions(options: EditorExtensionOptions = {}) {
@@ -322,6 +324,7 @@ export function createEditorExtensions(options: EditorExtensionOptions = {}) {
       codeBlock: false,
       link: false,
       heading: { levels: [1, 2, 3] },
+      ...(options.trailingNode === false ? { trailingNode: false } : {}),
     }),
     Link.configure({
       openOnClick: false,

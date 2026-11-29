@@ -61,6 +61,14 @@ function card(blockId) {
   return page.locator(`.nf-editor[data-active="true"] [data-block-card="${blockId}"]`).first();
 }
 
+/** Mount the single active editor before expecting editor-owned surfaces. */
+async function activateProse(blockId) {
+  const prose = card(blockId).locator('.nf-block-prose').first();
+  await prose.scrollIntoViewIfNeeded();
+  await prose.click();
+  await card(blockId).locator('.nf-single-block-prosemirror').waitFor();
+}
+
 async function menuEntryIds() {
   return page
     .locator('.nf-menu [data-menu-entry]')
@@ -82,16 +90,13 @@ async function escapeMenu() {
  * Select one block as an object through the real gutter pointerdown. The
  * gutter of the first card can sit under the fixed canvas header, so the
  * synthetic pointer keeps the test independent of the hit-testing offset while
- * still running the product handler that sets the branchBlock node selection
- * and focuses the editor.
+ * still running the product handler.
  *
- * The product focus is the contract: keyboard structural commands (Tab,
- * Shift+Tab) only run while the editor owns the caret, so the normal path
- * asserts `document.activeElement` inside `.ProseMirror`. The explicit
- * `.focus()` below is a documented hidden-window fallback only: a hidden E2E
- * window can report `document.hasFocus() === false`, and then the product focus
- * call has nowhere to land. If the window does report focus, the missing editor
- * focus is a regression and the assertion fails.
+ * Since ADR-0008 the gutter selects the block as an object and deliberately
+ * unmounts the single active editor (`select: true`). There is no
+ * `.ProseMirror-selectednode` and no editor focus to assert; the Continuous
+ * surface handles Tab/Shift+Tab for the selected block. The observable contract
+ * is therefore the runtime selection.
  */
 async function selectBlock(blockId) {
   await page.locator(`[data-block-actions="${blockId}"]`).evaluate((button) => {
@@ -99,35 +104,20 @@ async function selectBlock(blockId) {
     document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0 }));
   });
   await page.waitForFunction(
-    () => document.querySelectorAll('.ProseMirror-selectednode').length > 0,
-    undefined,
+    (expected) => {
+      const state = window.__noteforestTest.state();
+      const runtime = state.runtimes.find((item) => item.packagePath === state.activeTab);
+      return runtime?.selectedBlockId === expected;
+    },
+    blockId,
     { timeout: 5000 },
   );
-  const focused = await page
-    .waitForFunction(
-      () => document.activeElement?.closest('.ProseMirror') !== null,
-      undefined,
-      { timeout: 3000 },
-    )
-    .then(
-      () => true,
-      () => false,
-    );
-  if (!focused) {
-    assert.equal(
-      await page.evaluate(() => document.hasFocus()),
-      false,
-      'the gutter pointerdown focuses the editor in a focused window',
-    );
-    await page
-      .locator('.nf-editor[data-active="true"] .ProseMirror')
-      .evaluate((element) => element.focus());
-    await page.waitForFunction(
-      () => document.activeElement?.closest('.ProseMirror') !== null,
-      undefined,
-      { timeout: 5000 },
-    );
-  }
+  // Keyboard structural commands are handled by the Continuous surface, so a
+  // key event needs a target inside it. The gutter selection leaves focus on
+  // the body, where Tab would just move to the next shell control.
+  await page.locator('.nf-editor[data-active="true"] .nf-editor-scroll').evaluate((element) => {
+    element.focus();
+  });
 }
 
 function proseDocument() {
@@ -261,6 +251,7 @@ describe('Editor surfaces: contextual menu, Page formula, mode parity, indent', 
         false,
       );
     });
+    await activateProse('prose-block');
     await card('prose-block').locator('.nf-block-prose').first().click({ button: 'right' });
     await page.locator('.nf-menu').waitFor();
     assert.equal(await page.locator('.nf-menu').count(), 1, 'exactly one menu is visible');
@@ -316,6 +307,8 @@ describe('Editor surfaces: contextual menu, Page formula, mode parity, indent', 
     await escapeMenu();
 
     // Table cell: text + table commands, never block structure or insertion.
+    await card('table-block').locator('td').first().click();
+    await card('table-block').locator('.nf-single-block-prosemirror').waitFor();
     await card('table-block').locator('td').first().click({ button: 'right' });
     await page.locator('.nf-menu').waitFor();
     assert.equal(await page.locator('.nf-menu').count(), 1);
@@ -517,8 +510,10 @@ describe('Editor surfaces: contextual menu, Page formula, mode parity, indent', 
     await prose.click({ button: 'right' });
     await page.locator('.nf-menu').waitFor();
     await openMenuItem(await menuEntryIds(), 'text-select-all');
+    // The live editor's Select All spans the paragraph's structural line
+    // breaks; the selected text itself is still the whole block body.
     assert.equal(
-      await page.evaluate(() => window.getSelection()?.toString() ?? ''),
+      (await page.evaluate(() => window.getSelection()?.toString() ?? '')).trim(),
       'The eigenvalue is stable under a similar matrix.',
       'Select All selects the right-clicked block text',
     );
@@ -740,13 +735,14 @@ describe('Editor surfaces: contextual menu, Page formula, mode parity, indent', 
     );
     await page.screenshot({ path: resolve(screenshotDir, 'mode-parity-page-edit.png') });
 
-    // Page Edit -> Continuous keeps Edit.
+    // Page Edit -> Continuous keeps Edit. The editable surface is the mounted
+    // active block, not the Continuous tree wrapper.
     await page.keyboard.press('Meta+2');
     await waitMode('continuous', 'edit');
     assert.equal(
-      await page.locator('.nf-editor[data-active="true"] .nf-prosemirror').getAttribute(
-        'contenteditable',
-      ),
+      await page
+        .locator('.nf-editor[data-active="true"] .nf-single-block-prosemirror')
+        .getAttribute('contenteditable'),
       'true',
     );
 
@@ -1063,8 +1059,6 @@ describe('Editor surfaces: contextual menu, Page formula, mode parity, indent', 
 
     const anchored = await ui.createAnchoredChild('prose-block', 'eigenvalue');
     await page.waitForSelector(`[data-block-card="${anchored.blockId}"]`);
-    const anchoredCard = card(anchored.blockId);
-    await anchoredCard.locator('.nf-block-prose').first().click();
     await selectBlock(anchored.blockId);
     await page.keyboard.press('Shift+Tab');
     await page

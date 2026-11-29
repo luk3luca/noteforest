@@ -949,9 +949,32 @@ describe('NoteForest M2 editor shell', () => {
     }
     assert.deepEqual(
       controlPath,
-      ['chapter', 'handle', 'add-child', 'add-sibling', 'port'],
-      'the card controls are reachable in focus order',
+      ['add-child', 'add-sibling', 'port'],
+      'the card action controls are reachable in focus order after prose',
     );
+    const reversePath = [];
+    await rootCard.locator('.nf-block-prose').first().click();
+    for (let index = 0; index < 4; index += 1) {
+      await page.keyboard.press('Shift+Tab');
+      const current = await page.evaluate(() => {
+        const element = document.activeElement;
+        return {
+          chapter: element?.classList.contains('nf-chapter-title') === true,
+          handle: element?.hasAttribute('data-block-actions') === true,
+        };
+      });
+      if (current.handle) reversePath.push('handle');
+      else if (current.chapter) {
+        reversePath.push('chapter');
+        break;
+      }
+    }
+    assert.deepEqual(
+      reversePath,
+      ['handle', 'chapter'],
+      'the drag handle and chapter title are reachable in reverse focus order',
+    );
+    await page.locator(`[data-branch-port="${rootId}"]`).focus();
 
     // Activate the branch port with Space: collapse, then expand.
     assert.equal(

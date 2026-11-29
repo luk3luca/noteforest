@@ -30,6 +30,8 @@ import { printPageModelSnapshot } from './page/print-model-registry';
 import { clearPrintTestSurface, mountPrintTestSurface } from './print/test-surface';
 import { perfSnapshot, summarize } from './lib/perf';
 import { openDetailsDialog, withDetailsOptions } from './lib/toast-details';
+import { buildEditorDocument, type PMNode } from './lib/adapter';
+import { blockContentFromEditorJson } from './lib/page-edit';
 
 declare global {
   interface Window {
@@ -285,6 +287,7 @@ export function createTestSurface(): NonNullable<Window['__noteforestTest']> {
       );
       return runtime?.caretLocation() ?? null;
     },
+
     flushSession: () => window.noteforest.saveSession(buildSession()),
     /** Test-only: the same save action without the gated command surface. */
     saveNow: () => saveActive(),
@@ -451,6 +454,9 @@ export function createTestSurface(): NonNullable<Window['__noteforestTest']> {
     },
     editorCheck: () => {
       return allRuntimes().map((item) => {
+        if (item.editor === null && item.singleBlockMode) {
+          return { packagePath: item.packagePath, ok: true };
+        }
         try {
           item.editor?.state.doc.check();
           return { packagePath: item.packagePath, ok: true };
@@ -463,7 +469,39 @@ export function createTestSurface(): NonNullable<Window['__noteforestTest']> {
         }
       });
     },
-    editorJson: () => allRuntimes().map((item) => ({ packagePath: item.packagePath, json: item.editor?.getJSON() ?? null })),
+    editorJson: () =>
+      allRuntimes().map((item) => {
+        if (!item.singleBlockMode) {
+          return { packagePath: item.packagePath, json: item.editor?.getJSON() ?? null };
+        }
+        let doc = item.document;
+        if (item.editor !== null && item.activeEditorBlockId !== null) {
+          const base = doc.blocks[item.activeEditorBlockId];
+          if (base !== undefined) {
+            const live = blockContentFromEditorJson(
+              base.content,
+              item.editor.getJSON() as PMNode,
+            );
+            doc = {
+              ...doc,
+              blocks: {
+                ...doc.blocks,
+                [base.id]: { ...base, content: live },
+              },
+            };
+          }
+        }
+        return {
+          packagePath: item.packagePath,
+          json: buildEditorDocument(
+            doc,
+            item.collapsed,
+            item.belowChildIds,
+            item.assetAvailability,
+            item.anchorIndex,
+          ),
+        };
+      }),
     benchmarkReflow: (count = 8) => {
       const runtime = allRuntimes()[0];
       if (runtime === undefined) return [];

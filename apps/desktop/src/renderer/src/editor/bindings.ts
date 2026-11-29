@@ -1,3 +1,4 @@
+import type { ContentNode } from '@noteforest/core';
 import type { Editor } from '@tiptap/core';
 import type { ApplyOutcome, DocumentRuntime } from '../state/runtime';
 
@@ -46,6 +47,49 @@ export function clearEditorBindings(editor: Editor): void {
 
 export function getEditorBindings(editor: Editor): EditorBindings | null {
   return bindings.get(editor) ?? null;
+}
+
+const editorBlockIds = new WeakMap<Editor, string>();
+
+/** Associate a single-block editor instance with its canonical block id. */
+export function setEditorBlockId(editor: Editor, blockId: string | null): void {
+  if (blockId === null) {
+    editorBlockIds.delete(editor);
+  } else {
+    editorBlockIds.set(editor, blockId);
+  }
+}
+
+/** Return the canonical block id bound to a single-block editor, or null. */
+export function getEditorBlockId(editor: Editor): string | null {
+  return editorBlockIds.get(editor) ?? null;
+}
+
+export type EditorCommitSync = (
+  committed: ContentNode,
+  options?: { recordUndo?: boolean },
+) => void;
+
+const editorCommitSyncs = new WeakMap<Editor, EditorCommitSync>();
+
+/** Register a callback so runtime commits clear the active editor's dirty state. */
+export function setEditorCommitSync(
+  editor: Editor,
+  sync: EditorCommitSync | null,
+): void {
+  if (sync === null) {
+    editorCommitSyncs.delete(editor);
+  } else {
+    editorCommitSyncs.set(editor, sync);
+  }
+}
+
+export function notifyEditorCommitSync(
+  editor: Editor,
+  committed: ContentNode,
+  options?: { recordUndo?: boolean },
+): void {
+  editorCommitSyncs.get(editor)?.(committed, options);
 }
 
 let dragBlockId: string | null = null;

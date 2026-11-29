@@ -805,13 +805,13 @@ describe('find bar (⌘F)', () => {
       undefined,
       { timeout: 10000 },
     );
-    assert.equal(
-      await page
-        .locator('[data-block-card="hidden"]')
-        .evaluate((element) => element.getClientRects().length > 0),
-      false,
-      'the collapsed child card is not visible',
-    );
+    // A collapsed descendant may not be mounted at all, and an off-screen
+    // top-level subtree can be virtualized away; both mean it is not visible.
+    const hiddenCard = page.locator('[data-block-card="hidden"]');
+    const hiddenVisible =
+      (await hiddenCard.count()) > 0 &&
+      (await hiddenCard.evaluate((element) => element.getClientRects().length > 0));
+    assert.equal(hiddenVisible, false, 'the collapsed child card is not visible');
 
     await openAndType('needle');
     const state = await findState();
@@ -1364,10 +1364,14 @@ describe('find bar (⌘F)', () => {
     await page.locator('.nf-find-input').press('Enter');
     await waitForIndex(1);
     assert.ok((await hits()).length > 0, 'Read mode still marks the matches');
-    assert.notEqual(
-      await page.locator('[data-block-card="alpha"]').getAttribute('data-active'),
-      'true',
-      'Read navigation does not open an editing affordance',
+    // `data-active` marks the selected block in Read too; the affordance test
+    // is whether a live editor was mounted inside the card.
+    assert.equal(
+      await page
+        .locator('[data-block-card="alpha"] .nf-single-block-prosemirror')
+        .count(),
+      0,
+      'Read navigation does not mount an editor',
     );
     await h.screenshot(resolve(screenshotDir, 'read.png'), {
       width: 1440,

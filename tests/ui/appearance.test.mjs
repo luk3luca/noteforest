@@ -2119,6 +2119,12 @@ async function waitContinuousCode() {
     '.nf-editor[data-active="true"] [data-block-card="ea-code"] .hljs-keyword',
     { timeout: 20000 },
   );
+  // Fence and copy chrome belong to the active block's node view; an inactive
+  // block only renders static highlighted code.
+  await page.locator('[data-block-card="ea-code"] .nf-code-pre').click();
+  await page.waitForSelector('[data-block-card="ea-code"] .nf-code-fence-open', {
+    timeout: 10000,
+  });
 }
 
 async function waitTheme(theme) {

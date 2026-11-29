@@ -254,6 +254,17 @@ describe('NoteForest M3c3b1 image pipeline', () => {
       type: 'doc',
       children: [{ type: 'paragraph' }],
     });
+    // Continuous mounts only one editor, on the active block. The new block is
+    // empty, so activate it through its static paragraph before dispatching a
+    // real drop at the editor (`.nf-prosemirror` is only a tree wrapper).
+    await page
+      .locator(`[data-block-card="${blockId}"] .nf-block-prose p`)
+      .first()
+      .evaluate((element) => element.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    await page.waitForSelector(
+      `[data-block-card="${blockId}"] .nf-single-block-prosemirror`,
+      { timeout: 10000 },
+    );
     const bytes = Array.from(await readFile(imageFixture));
     const result = await page.evaluate(
       ({ blockId: id, imageBytes }) => {
@@ -266,8 +277,8 @@ describe('NoteForest M3c3b1 image pipeline', () => {
         });
         const data = new DataTransfer();
         data.items.add(file);
-        const editor = document.querySelector('.nf-prosemirror');
-        if (editor === null) throw new Error('editor is missing');
+        const editor = card.querySelector('.nf-single-block-prosemirror');
+        if (editor === null) throw new Error('active block editor is missing');
         const event = new DragEvent('drop', {
           bubbles: true,
           cancelable: true,
@@ -413,6 +424,17 @@ async function waitForImageAnchorCount(blockId, count) {
  * placeholder's own inline menu share the same gate.
  */
 async function assertImageAuthoringDisabled(blockId, reason, screenshotName) {
+  // The inline image menu is node-view chrome: it exists only on the active
+  // block. A reload leaves no active editor, so activate the image first.
+  const card = page.locator(`[data-block-card="${blockId}"]`);
+  if ((await card.locator('.nf-single-block-prosemirror').count()) === 0) {
+    await card.scrollIntoViewIfNeeded();
+    await card.locator('.nf-block-prose [data-image-missing="true"]').first().click();
+    await page.waitForSelector(
+      `[data-block-card="${blockId}"] .nf-single-block-prosemirror`,
+      { timeout: 10000 },
+    );
+  }
   const assertMenu = async () => {
     const insertSubmenu = page.getByRole('menuitem', { name: 'Insert' });
     if ((await insertSubmenu.count()) > 0) {
@@ -932,6 +954,18 @@ async function clickImage(blockId, index = 0) {
   const image = page.locator(`[data-block-card="${blockId}"] .nf-image-el`).nth(index);
   await image.evaluate((element) => element.scrollIntoView({ block: 'center' }));
   await image.click();
+  // The first click activates the single editor with a text caret; a second
+  // click on the mounted node view selects the image for ⌘C.
+  if ((await page.locator(`[data-block-card="${blockId}"] .nf-single-block-prosemirror`).count()) === 0) {
+    await page.waitForSelector(`[data-block-card="${blockId}"] .nf-single-block-prosemirror`, {
+      timeout: 10000,
+    });
+  }
+  await image.click();
+  await page.waitForSelector(
+    `[data-block-card="${blockId}"] .ProseMirror-selectednode .nf-image-el`,
+    { timeout: 10000 },
+  );
 }
 
 async function focusBlock(blockId) {
@@ -942,6 +976,9 @@ async function focusBlock(blockId) {
   await h.waitSaved();
   await card.locator('.nf-block-prose').click({ position: { x: 2, y: 8 } });
   await h.waitSelected(blockId);
+  await page.waitForSelector(`[data-block-card="${blockId}"] .nf-single-block-prosemirror`, {
+    timeout: 10000,
+  });
 }
 
 async function createSecondDocument(title) {
@@ -1233,14 +1270,14 @@ describe('NoteForest M3c3b4 image UX and asset lifecycle', () => {
 
     // Same-document paste keeps the existing record; no second asset is added.
     await clickImage(sourceBlock, 0);
-    await page.keyboard.press('Meta+C');
+    await page.keyboard.press('Meta+c');
     const sameTarget = 'm3c3b4-clipboard-same';
     await addTopLevelBlock(ui, sameTarget, {
       type: 'doc',
       children: [{ type: 'paragraph', children: [{ type: 'text', text: 'Paste here' }] }],
     });
     await focusBlock(sameTarget);
-    await page.keyboard.press('Meta+V');
+    await page.keyboard.press('Meta+v');
     await page.waitForSelector(`[data-block-card="${sameTarget}"] [data-image-node]`, {
       timeout: 10000,
     });
@@ -1262,10 +1299,10 @@ describe('NoteForest M3c3b4 image UX and asset lifecycle', () => {
 
     await switchTab('Linear algebra');
     await clickImage(sourceBlock, 0);
-    await page.keyboard.press('Meta+C');
+    await page.keyboard.press('Meta+c');
     await switchTab('Cross paste target');
     await focusBlock(targetBlock);
-    await page.keyboard.press('Meta+V');
+    await page.keyboard.press('Meta+v');
     await page.waitForSelector(`[data-block-card="${targetBlock}"] [data-image-node]`, {
       timeout: 10000,
     });
@@ -1308,7 +1345,7 @@ describe('NoteForest M3c3b4 image UX and asset lifecycle', () => {
     });
     await writeImageHtmlToClipboard(unknownId, 'Ghost image');
     await focusBlock(fallbackBlock);
-    await page.keyboard.press('Meta+V');
+    await page.keyboard.press('Meta+v');
     await page.waitForSelector(
       `[data-block-card="${fallbackBlock}"] [data-image-unavailable="cross-document-copy"]`,
       { timeout: 10000 },

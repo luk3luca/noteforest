@@ -1218,8 +1218,10 @@ describe('NoteForest M3g4/M3h1 callout stacking and active state', () => {
         if (calloutCard === null || calloutCard === undefined || card === null || card === undefined) {
           return null;
         }
-        const laneWrapper = lane.closest('.react-renderer.node-calloutLane');
-        const groupWrapper = group.closest('.react-renderer.node-branchChildren');
+        // Continuous renders the lane and right group as React DOM directly;
+        // the old ProseMirror `.react-renderer.node-*` wrappers are gone.
+        const laneWrapper = lane;
+        const groupWrapper = group;
         const laneRect = lane.getBoundingClientRect();
         const calloutRect = calloutCard.getBoundingClientRect();
         const groupRect = group.getBoundingClientRect();
@@ -1376,8 +1378,13 @@ describe('NoteForest M3g4/M3h1 callout stacking and active state', () => {
     const { parentId, firstCallout, shortDirect } = await calloutStackFixture(ui);
 
     // Select an anchored callout: only the below trunk and the callout arm are
-    // on the active path; the unrelated right group stays muted.
-    await h.activeEditor().locator(`[data-block-card="${firstCallout}"] .nf-block-prose`).click();
+    // on the active path; the unrelated right group stays muted. The new child
+    // starts empty, so its static prose has no clickable area; use its outline
+    // row to focus it instead.
+    await ui.showOutline();
+    await page
+      .locator(`.nf-sidebar .nf-tree-anchor-row[data-block-id="${firstCallout}"]`)
+      .click();
     await h.waitSelected(firstCallout);
     await page.waitForFunction(
       (id) => {
@@ -1744,11 +1751,26 @@ describe('NoteForest M3h1 callout placement undo', () => {
     // resize/projection rebuild.
     await h.activeEditor().locator(`[data-block-card="${shortDirect}"] .nf-block-prose`).click();
     await h.waitSelected(shortDirect);
-    await page.keyboard.press('End');
+    // The click activates the single editor asynchronously; wait for its DOM
+    // before sending caret/keystrokes to it.
+    await page.waitForSelector(
+      `[data-block-card="${shortDirect}"] .nf-single-block-prosemirror`,
+      { timeout: 10000 },
+    );
+    const shortPara = page
+      .locator(`[data-block-card="${shortDirect}"] .nf-single-block-prosemirror p`)
+      .first();
+    const shortBox = await shortPara.boundingBox();
+    assert.ok(shortBox !== null);
+    await shortPara.click({ position: { x: shortBox.width - 2, y: shortBox.height / 2 } });
     await page.keyboard.type('Z');
     await h.waitEditorText('RZ');
     await h.activeEditor().locator(`[data-block-card="${longDirect}"] .nf-block-prose`).click();
     await h.waitSelected(longDirect);
+    await page.waitForSelector(
+      `[data-block-card="${longDirect}"] .nf-single-block-prosemirror`,
+      { timeout: 10000 },
+    );
     await page.keyboard.press('Control+e');
     await page.keyboard.type('Y');
     await h.waitEditorText('full right column width.Y');
@@ -1781,18 +1803,19 @@ describe('NoteForest M3h1 callout placement undo', () => {
     await h.waitCanonicalBlockCount(11);
     await waitHistoryState({
       lastHistoryOperation: 'text',
-      canUndoText: true,
+      canUndoText: false,
       canUndoStructural: true,
       blocks: 11,
     });
 
-    // The second undo is the earlier text edit in the child that stayed right.
+    // The second undo reaches the earlier text edit in the child that stayed
+    // right via the per-block structural undo fallback (ADR-0008).
     await page.keyboard.press('Meta+z');
     await h.waitEditorText('RZ', false);
     await h.waitBlockCount(11);
     await h.waitCanonicalBlockCount(11);
     await waitHistoryState({
-      lastHistoryOperation: 'text',
+      lastHistoryOperation: 'structural',
       canUndoText: false,
       canUndoStructural: true,
       blocks: 11,

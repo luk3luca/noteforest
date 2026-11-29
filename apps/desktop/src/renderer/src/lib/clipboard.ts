@@ -27,3 +27,23 @@ export async function writeClipboardText(text: string): Promise<boolean> {
     return false;
   }
 }
+
+/**
+ * Write rich HTML + plain text to the clipboard synchronously inside a user
+ * keystroke without triggering Chromium's async Clipboard API permission prompt.
+ */
+export function writeClipboardHtml(html: string, text: string): boolean {
+  const handleCopy = (event: ClipboardEvent): void => {
+    event.preventDefault();
+    event.clipboardData?.setData('text/html', html);
+    event.clipboardData?.setData('text/plain', text);
+  };
+  document.addEventListener('copy', handleCopy, true);
+  try {
+    return document.execCommand('copy');
+  } catch {
+    return false;
+  } finally {
+    document.removeEventListener('copy', handleCopy, true);
+  }
+}

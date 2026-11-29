@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { ContentNode } from '@noteforest/core';
+import { getSchema } from '@tiptap/core';
+import { Schema } from '@tiptap/pm/model';
+import { createEditorExtensions } from '../src/renderer/src/editor/extensions';
 import {
   blockBodyContent,
   pmToContent,
@@ -205,5 +208,73 @@ describe('Page Edit content adapter', () => {
       children: projected.map((node) => pmToContent(node)),
     });
     expect(restored).toEqual(blockContent);
+  });
+
+  it('does not leak editor-default table cell attrs into canonical content', () => {
+    const multiBlockSchema = getSchema(createEditorExtensions());
+    const flatSchema = new Schema({
+      nodes: multiBlockSchema.spec.nodes.update('doc', { content: 'block+' }),
+      marks: multiBlockSchema.spec.marks,
+    });
+    const tableContent: ContentNode = {
+      type: 'doc',
+      children: [
+        {
+          type: 'table',
+          children: [
+            {
+              type: 'tableRow',
+              children: [
+                {
+                  type: 'tableHeader',
+                  children: [{ type: 'paragraph', children: [{ type: 'text', text: 'Term' }] }],
+                },
+                {
+                  type: 'tableCell',
+                  children: [{ type: 'paragraph', children: [{ type: 'text', text: 'Value' }] }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const editorJson = flatSchema.nodeFromJSON({
+      type: 'doc',
+      content: blockBodyContent(tableContent),
+    }).toJSON() as PMNode;
+
+    // The editor schema materialises default cell attrs even when canonical
+    // content omits them; the live editor always reports them in getJSON().
+    const table = editorJson.content?.find((node) => node.type === 'table');
+    const cell = table?.content?.[0]?.content?.[0];
+    expect(cell?.attrs).toBeDefined();
+
+    expect(blockContentFromEditorJson(tableContent, editorJson)).toEqual(tableContent);
+
+    const nonDefault: ContentNode = {
+      ...tableContent,
+      children: [
+        {
+          ...tableContent.children?.[0],
+          children: [
+            {
+              ...tableContent.children?.[0]?.children?.[0],
+              children: [
+                {
+                  ...tableContent.children?.[0]?.children?.[0]?.children?.[0],
+                  attrs: { align: 'center', colspan: 2, rowspan: 3, colwidth: 120 },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const nonDefaultJson = flatSchema.nodeFromJSON({
+      type: 'doc',
+      content: blockBodyContent(nonDefault),
+    }).toJSON() as PMNode;
+    expect(blockContentFromEditorJson(nonDefault, nonDefaultJson)).toEqual(nonDefault);
   });
 });

@@ -330,10 +330,10 @@ export class SaveCoordinator {
   private async saveNowLocked(): Promise<void> {
     if (!this.ports.isEditable() || this.disposed) return;
     this.clearTimers();
-    const epochAtStart = this.editEpoch;
     this.beginWrite();
     const committed = await this.ports.commit();
     if (!committed || this.disposed) return;
+    const epochAtStart = this.editEpoch;
     const result = await this.ports.write();
     if (this.disposed) return;
     if (!result.ok) {

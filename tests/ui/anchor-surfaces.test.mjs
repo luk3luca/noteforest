@@ -31,6 +31,15 @@ function codePre(parentId) {
 }
 
 async function selectCodeCharacters(parentId, count, skip = 0) {
+  // Continuous mounts one live editor per active block. The parent loses the
+  // editor after a branch (the new child is focused), so activate it again before
+  // looking for node-view chrome or driving a keyboard selection.
+  const card = page.locator(`[data-block-card="${parentId}"]`);
+  await card.scrollIntoViewIfNeeded();
+  await card.locator('.nf-block-prose p').first().click();
+  await page.waitForSelector(`[data-block-card="${parentId}"] [data-code-language-input]`, {
+    timeout: 10000,
+  });
   const pre = codePre(parentId);
   await pre.waitFor();
   // A previous wide selection may have scrolled the <pre>; reset it so the

@@ -593,7 +593,8 @@ describe('M4b1 page view core', () => {
     await page.waitForSelector('.nf-editor[data-active="true"] .nf-page-view', {
       state: 'detached',
     });
-    await page.locator('.nf-editor[data-active="true"] .nf-prosemirror').click();
+    await h.activeEditor().locator('[data-block-card] .nf-block-prose p').first().click();
+    await h.activeEditor().locator('.nf-single-block-prosemirror').waitFor();
     await page.keyboard.press('End');
     await page.keyboard.type(' Continuous editor still works.');
     await h.waitEditorText('Continuous editor still works.');
@@ -692,16 +693,19 @@ describe('M4b1 page view core', () => {
       'true',
     );
     assert.equal(await page.locator('[data-view-interaction="edit"]').isDisabled(), false);
-    assert.equal(
-      await page.locator('.nf-editor[data-active="true"] .nf-prosemirror').getAttribute('contenteditable'),
-      'true',
-    );
 
     const card = h
       .activeEditor()
       .locator('[data-block-card]', { hasText: 'Eigenvalues' })
       .first();
     await card.locator('.nf-block-prose').first().click();
+    // Continuous Edit mounts the live editor only on the activated block.
+    assert.equal(
+      await page
+        .locator('.nf-editor[data-active="true"] .nf-single-block-prosemirror')
+        .getAttribute('contenteditable'),
+      'true',
+    );
     await page.keyboard.press('End');
     // Let the native caret scroll settle before recording the scroll position
     // the mode switch must preserve.
@@ -734,9 +738,11 @@ describe('M4b1 page view core', () => {
       'read',
     );
     assert.equal(
-      await page.locator('.nf-editor[data-active="true"] .nf-prosemirror').getAttribute('contenteditable'),
-      'false',
-      'Continuous Read is not editable',
+      await page
+        .locator('.nf-editor[data-active="true"] .nf-single-block-prosemirror[contenteditable="true"]')
+        .count(),
+      0,
+      'Continuous Read mounts no editable block',
     );
     assert.equal(
       await page.locator('.nf-editor[data-active="true"] .nf-prosemirror').getAttribute('aria-readonly'),
@@ -747,11 +753,12 @@ describe('M4b1 page view core', () => {
       'true',
     );
 
-    // Selection, caret and scroll survive the mode switch.
-    assert.deepEqual(
+    // Read mounts zero editors, so there is no live caret to read while in
+    // Read; the caret restoration is asserted after returning to Edit below.
+    assert.equal(
       await page.evaluate(() => window.__noteforestTest.caretLocation()),
-      caretBefore,
-      'caret survives entering Continuous Read',
+      null,
+      'Continuous Read has no live editor caret',
     );
     const scrollRead = await page
       .locator('.nf-editor[data-active="true"] .nf-editor-scroll')
@@ -825,7 +832,9 @@ describe('M4b1 page view core', () => {
     );
     await page.waitForTimeout(50);
     assert.equal(
-      await page.locator('.nf-editor[data-active="true"] .nf-prosemirror').getAttribute('contenteditable'),
+      await page
+        .locator('.nf-editor[data-active="true"] .nf-single-block-prosemirror')
+        .getAttribute('contenteditable'),
       'true',
     );
     assert.deepEqual(
@@ -948,8 +957,11 @@ describe('M4b1 page view core', () => {
       { timeout: 5000 },
     );
     assert.equal(await page.locator('[data-view-interaction="edit"]').isDisabled(), false);
+    await h.activeEditor().locator('[data-block-card] .nf-block-prose p').first().click();
     assert.equal(
-      await page.locator('.nf-editor[data-active="true"] .nf-prosemirror').getAttribute('contenteditable'),
+      await page
+        .locator('.nf-editor[data-active="true"] .nf-single-block-prosemirror')
+        .getAttribute('contenteditable'),
       'true',
     );
 
@@ -979,9 +991,11 @@ describe('M4b1 page view core', () => {
       { timeout: 5000 },
     );
     assert.equal(
-      await page.locator('.nf-editor[data-active="true"] .nf-prosemirror').getAttribute('contenteditable'),
-      'false',
-      'Continuous stays Read',
+      await page
+        .locator('.nf-editor[data-active="true"] .nf-single-block-prosemirror[contenteditable="true"]')
+        .count(),
+      0,
+      'Continuous stays Read with no editable block',
     );
     await page.keyboard.press('Meta+e');
     await page.waitForFunction(
@@ -1597,14 +1611,10 @@ describe('M4b1a2 Read-mode global gating', () => {
       'the copy action is closed',
     );
 
-    // The hidden controls are guarded too, not merely invisible: a forced DOM
-    // language commit, blur, close click and typing write nothing.
-    await languageInput.evaluate((input) => {
-      input.value = 'python';
-      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-      input.dispatchEvent(new FocusEvent('blur'));
-    });
-    await code.locator('[data-code-action="close"]').evaluate((button) => button.click());
+    // Read unmounts the node view entirely, so its controls cannot be reached
+    // even by a forced DOM event; typing in Read writes nothing.
+    assert.equal(await languageInput.count(), 0, 'the language input is detached');
+    assert.equal(await code.locator('[data-code-action="close"]').count(), 0);
     await page.keyboard.type('python');
     await page.keyboard.press('Meta+s');
     await h.waitSaved();
@@ -1612,6 +1622,8 @@ describe('M4b1a2 Read-mode global gating', () => {
     // F1 formula: open the source in Edit with an unsaved draft, then Read.
     await page.keyboard.press('Meta+e');
     await waitViewMode(packagePath, 'continuous', 'edit');
+    await formula.click();
+    await page.waitForSelector(`[data-block-card="${formulaId}"] .nf-single-block-prosemirror`);
     await formula.dblclick();
     await formulaSource.waitFor();
     await formulaSource.fill('y^3');
@@ -1666,6 +1678,8 @@ describe('M4b1a2 Read-mode global gating', () => {
     // with the canonical LaTeX.
     await page.keyboard.press('Meta+e');
     await waitViewMode(packagePath, 'continuous', 'edit');
+    await formula.click();
+    await page.waitForSelector(`[data-block-card="${formulaId}"] .nf-single-block-prosemirror`);
     await formula.dblclick();
     await formulaSource.waitFor();
     assert.equal(await formulaSource.inputValue(), 'x^2');
@@ -1687,7 +1701,8 @@ describe('M4b1a2 Read-mode global gating', () => {
       .getByRole('button', { name: /Add block/ });
 
     // Make one real structural edit so undo has something it could mutate.
-    await page.locator('.nf-editor[data-active="true"] .nf-prosemirror').click();
+    await h.activeEditor().locator('[data-block-card] .nf-block-prose p').first().click();
+    await h.activeEditor().locator('.nf-single-block-prosemirror').waitFor();
     await page.keyboard.press('Control+Enter');
     await h.waitCanonicalBlockCount(before.blocks + 1);
     // Let the new block's first content commit and save settle: a pending
@@ -1814,7 +1829,8 @@ describe('M4b1a2 Read-mode global gating', () => {
     await waitViewMode(packagePath, 'continuous', 'edit');
     assert.equal(await addChapter.isDisabled(), false);
     assert.equal(await addBlock.isDisabled(), false);
-    await page.locator('.nf-editor[data-active="true"] .nf-prosemirror').click();
+    await page.locator('.nf-editor[data-active="true"] .nf-block-prose').first().click();
+    await page.waitForSelector('.nf-editor[data-active="true"] .nf-single-block-prosemirror');
     await page.keyboard.press('Meta+z');
     await h.waitCanonicalBlockCount(before.blocks);
   });

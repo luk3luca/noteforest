@@ -19,7 +19,9 @@ import { getRuntime } from '../state/registry';
 import { isMarkdownPath } from '../../../shared/markdown';
 import { markdownHistory } from '../markdown/markdown-editor-registry';
 import { pageStatusFor, stepPageZoom } from '../page/page-status';
-import { withBody } from '../lib/adapter';
+import { withBody, type PMNode } from '../lib/adapter';
+import { blockContentFromEditorJson } from '../lib/page-edit';
+import { notifyEditorCommitSync } from '../editor/bindings';
 import { shell, activeRuntime, report, blockedByReadMode } from './shared.js';
 
 export function toggleSidebar(): void {
@@ -385,6 +387,23 @@ export function navigateToFindResult(runtime: DocumentRuntime, result: FindResul
 export function findSearchDocument(runtime: DocumentRuntime): Document {
   const editor = runtime.editor;
   if (editor === null) return runtime.document;
+  if (runtime.singleBlockMode) {
+    const blockId = runtime.activeEditorBlockId;
+    if (blockId === null) return runtime.document;
+    const block = runtime.document.blocks[blockId];
+    if (block === undefined) return runtime.document;
+    const content = blockContentFromEditorJson(
+      block.content,
+      editor.getJSON() as PMNode,
+    );
+    return {
+      ...runtime.document,
+      blocks: {
+        ...runtime.document.blocks,
+        [blockId]: { ...block, content },
+      },
+    };
+  }
   const bodies = extractBlockBodies(editor.state.doc);
   if (bodies.size === 0) return runtime.document;
   const blocks = { ...runtime.document.blocks };
@@ -478,7 +497,18 @@ function applyTextHistory(
   const editor = runtime.editor;
   if (editor === null) return false;
   const applied = action === 'undo' ? editor.commands.undo() : editor.commands.redo();
-  if (applied) runtime.markTextHistory();
+  if (applied) {
+    runtime.markTextHistory();
+    if (runtime.singleBlockMode && runtime.activeEditorBlockId !== null) {
+      const blockId = runtime.activeEditorBlockId;
+      const block = runtime.document.blocks[blockId];
+      if (block !== undefined) {
+        const merged = blockContentFromEditorJson(block.content, editor.getJSON() as PMNode);
+        notifyEditorCommitSync(editor, merged);
+        runtime.commitActiveBlockContent(blockId, merged);
+      }
+    }
+  }
   return applied;
 }
 
