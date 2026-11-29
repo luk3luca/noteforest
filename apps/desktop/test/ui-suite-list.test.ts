@@ -43,31 +43,31 @@ describe('UI suite list', () => {
   });
 
   it('keeps one evidence directory per suite and no cross-suite delete', async () => {
-    const owners = {
-      'ui-batch-a.test.mjs': 'ui-batch-a',
-      'm4e1-settings-platform.test.mjs': 'm4e1-settings',
-      'm4d1-page-density.test.mjs': 'm4d1-page-density',
-      'm4d2-export-ui.test.mjs': 'm4d2-export-ui',
-      'ui-editor-shortcuts.test.mjs': 'ui-editor-shortcuts',
-      'ui-overlay-command-gate.test.mjs': 'ui-overlay-command-gate',
-      'ui-settings-recovery.test.mjs': 'ui-settings-recovery',
-      'm3-anchor-callout-layout.test.mjs': 'm3-anchor-callout-layout',
-      'm3-anchor-callout-stacking.test.mjs': 'm3-anchor-callout-stacking',
-      'm3-reference.test.mjs': 'm3-reference',
-      'm3-repair.test.mjs': 'm3-repair',
-      'list-fixes.test.mjs': 'list-fixes',
-      'ui-dialog-frame.test.mjs': 'copy-ab',
-    } as const;
-    const directories = Object.values(owners);
+    const owners: Record<string, string> = {
+      'ui-batch-a': 'ui-chrome.test.mjs',
+      'copy-ab': 'ui-chrome.test.mjs',
+      'm4e1-settings': 'settings-platform.test.mjs',
+      'ui-settings-recovery': 'settings-platform.test.mjs',
+      'm4d1-page-density': 'settings-layout.test.mjs',
+      'm4d2-export-ui': 'export-ui.test.mjs',
+      'ui-editor-shortcuts': 'editor-shortcuts.test.mjs',
+      'ui-overlay-command-gate': 'overlay-command-gate.test.mjs',
+      'm3-anchor-callout-layout': 'anchor-callouts.test.mjs',
+      'm3-anchor-callout-stacking': 'anchor-callouts.test.mjs',
+      'm3-reference': 'reference-edges.test.mjs',
+      'm3-repair': 'document-health.test.mjs',
+      'list-fixes': 'editor-editing.test.mjs',
+    };
+    const directories = Object.keys(owners);
     expect(new Set(directories).size).toBe(directories.length);
-    for (const [file, directory] of Object.entries(owners)) {
+    for (const [directory, file] of Object.entries(owners)) {
       const source = await suiteSource(file);
       expect(source, `${file} writes ${directory}`).toContain(`'${directory}'`);
     }
     // Only the owning suite may name a guarded evidence directory.
     for (const file of await suiteFilesOnDisk()) {
       const source = await suiteSource(file);
-      for (const [owner, directory] of Object.entries(owners)) {
+      for (const [directory, owner] of Object.entries(owners)) {
         if (file === owner) continue;
         expect(source, `${file} never touches ${owner}'s evidence`).not.toContain(
           `'${directory}'`,
@@ -87,44 +87,44 @@ describe('UI suite list', () => {
     expect(formatTimeoutReason(800)).toBe('timed out after 0.8 s');
     expect(
       formatSuiteResult({
-        file: 'm2-view.test.mjs',
+        file: 'shell-core.test.mjs',
         code: 1,
         signal: 'SIGKILL',
         timedOut: true,
         timeoutMs: 800,
         durationMs: 812,
       }),
-    ).toBe('FAIL m2-view.test.mjs (0.8s, timed out after 0.8 s)');
+    ).toBe('FAIL shell-core.test.mjs (0.8s, timed out after 0.8 s)');
   });
 
   it('prints pass and failure lines with the real reason', () => {
     expect(
       formatSuiteResult({
-        file: 'm2-view.test.mjs',
+        file: 'shell-core.test.mjs',
         code: 0,
         timedOut: false,
         timeoutMs: 600_000,
         durationMs: 1234,
       }),
-    ).toBe('PASS m2-view.test.mjs (1.2s)');
+    ).toBe('PASS shell-core.test.mjs (1.2s)');
     expect(
       formatSuiteResult({
-        file: 'm2-view.test.mjs',
+        file: 'shell-core.test.mjs',
         code: 1,
         timedOut: false,
         timeoutMs: 600_000,
         durationMs: 2000,
       }),
-    ).toBe('FAIL m2-view.test.mjs (2.0s, exit 1)');
+    ).toBe('FAIL shell-core.test.mjs (2.0s, exit 1)');
     expect(
       formatSuiteResult({
-        file: 'm2-view.test.mjs',
+        file: 'shell-core.test.mjs',
         code: 1,
         signal: 'SIGKILL',
         timedOut: false,
         timeoutMs: 600_000,
         durationMs: 2000,
       }),
-    ).toBe('FAIL m2-view.test.mjs (2.0s, signal SIGKILL)');
+    ).toBe('FAIL shell-core.test.mjs (2.0s, signal SIGKILL)');
   });
 });

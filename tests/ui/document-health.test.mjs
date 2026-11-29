@@ -3,20 +3,11 @@ import assert from 'node:assert/strict';
 import { mkdir, rm } from 'node:fs/promises';
 import { artifactsPath } from '../support/harness.mjs';
 import { createUiSession } from '../support/ui-session.mjs';
-import { addAnchor, addBranch, addTopLevelBlock, textDoc } from '../support/fixtures.mjs';
+import { addAnchor, addBranch, addTopLevelBlock, textDoc, codeDoc, formulaDoc } from '../support/fixtures.mjs';
 import { multiPageBlocksDocument, writePagePackage } from '../support/page-fixtures.mjs';
 
-/**
- * S2.1 Document health: the sidebar report and the 560 px repair modal.
- *
- * The sidebar is the report (four sections, two-line rows, one manual re-check
- * next to the search); a row opens the modal in front. The modal body is at
- * most context + problem + decision and every action lives in a footer slot:
- * Show in note · … · Close · primary. Confirm closes it, the row leaves the
- * list and the toast carries Undo. Read mode keeps the body and disables every
- * mutation.
- */
-
+{
+// --- document-health.test.mjs ---
 const tempRoot = artifactsPath('document-health-ui');
 const screenshotDir = artifactsPath('document-health');
 const ui = createUiSession({ tempRoot });
@@ -1351,3 +1342,1053 @@ describe('Document health sidebar and repair modal', () => {
     assert.equal(view.layout, 'page', 'Show in note never changes the layout');
   });
 });
+}
+
+{
+// --- m3-repair.test.mjs ---
+const tempRoot = artifactsPath('m3e-ui');
+const ui = createUiSession({ tempRoot });
+const h = ui.harness;
+const {
+  isolated,
+  applyCommand,
+  structure,
+  waitForHealthChip,
+  openHealthFromChip,
+  openHealthFromWarning,
+} = ui;
+let page;
+
+async function launch(overrides = {}) {
+  page = await ui.launch(overrides);
+}
+
+const ids = {
+  text: {
+    source: 'm3e-source-text',
+    target: 'm3e-target-text',
+    anchor: 'm3e-anchor-text-ambiguous',
+  },
+  brokenText: {
+    source: 'm3e-source-broken-text',
+    target: 'm3e-target-broken-text',
+    anchor: 'm3e-anchor-text-broken',
+  },
+  formula: {
+    source: 'm3e-source-formula',
+    target: 'm3e-target-formula',
+    anchor: 'm3e-anchor-formula-ambiguous',
+  },
+  code: {
+    source: 'm3e-source-code',
+    target: 'm3e-target-code',
+    anchor: 'm3e-anchor-code-ambiguous',
+  },
+  brokenCode: {
+    source: 'm3e-source-broken-code',
+    target: 'm3e-target-broken-code',
+    anchor: 'm3e-anchor-code-broken',
+  },
+};
+
+async function openHealthRow(anchorId) {
+  await page.locator('[data-sidebar-tab="health"]').click();
+  await page.waitForSelector('[data-sidebar-panel="health"]');
+  await page.locator(`[data-health-row="anchor:${anchorId}"] [data-health-row-button="true"]`).click();
+  await page.waitForSelector(`[data-health-dialog="true"][data-health-row="anchor:${anchorId}"]`);
+}
+
+async function branchIdFor(anchorId) {
+  const current = await structure();
+  const branch = Object.values(current.branches).find(
+    (candidate) => candidate.source.anchorId === anchorId,
+  );
+  assert.ok(branch !== undefined, `anchor ${anchorId} has a branch`);
+  return branch.id;
+}
+
+/**
+ * Five M3e anchors over the demo seed:
+ * - ambiguous text, formula term, and code quote (bindings removed, same source);
+ * - broken text and broken code (the quote is gone).
+ * Every target block stays reachable and every branch keeps its ID.
+ */
+async function buildFixture() {
+  await page.evaluate(() => window.__noteforestTest.seed('demo'));
+  await page.waitForSelector('.nf-editor[data-active="true"] [data-block-card]');
+  await h.waitSaved();
+
+  await addTopLevelBlock(ui, ids.text.source, textDoc('Alpha eigenvalue beta eigenvalue gamma'));
+  await addTopLevelBlock(ui, ids.brokenText.source, textDoc('Delta missingword omega'));
+  await addTopLevelBlock(ui, ids.formula.source, formulaDoc('\\lambda + \\lambda'));
+  await addTopLevelBlock(ui, ids.code.source, codeDoc('eigvals = eigvals(A)'));
+  await addTopLevelBlock(ui, ids.brokenCode.source, codeDoc('const x = 1;'));
+  for (const target of [
+    ids.text.target,
+    ids.brokenText.target,
+    ids.formula.target,
+    ids.code.target,
+    ids.brokenCode.target,
+  ]) {
+    await addTopLevelBlock(ui, target, textDoc(`Target for ${target}`));
+  }
+
+  await addAnchor(ui, {
+    anchorId: ids.text.anchor,
+    blockId: ids.text.source,
+    kind: 'text',
+    selector: { kind: 'text', quote: 'eigenvalue', occurrenceHint: 1 },
+    binding: { kind: 'text', ranges: [{ nodePath: [0, 0], start: 6, end: 16 }] },
+  });
+  await addBranch(ui, {
+    sourceBlockId: ids.text.source,
+    sourceAnchorId: ids.text.anchor,
+    targetBlockId: ids.text.target,
+  });
+
+  await addAnchor(ui, {
+    anchorId: ids.brokenText.anchor,
+    blockId: ids.brokenText.source,
+    kind: 'text',
+    selector: { kind: 'text', quote: 'missingword', occurrenceHint: 1 },
+    binding: { kind: 'text', ranges: [{ nodePath: [0, 0], start: 6, end: 17 }] },
+  });
+  await addBranch(ui, {
+    sourceBlockId: ids.brokenText.source,
+    sourceAnchorId: ids.brokenText.anchor,
+    targetBlockId: ids.brokenText.target,
+  });
+
+  await addAnchor(ui, {
+    anchorId: ids.formula.anchor,
+    blockId: ids.formula.source,
+    kind: 'formula',
+    selector: {
+      kind: 'formula',
+      form: 'term',
+      latex: '\\lambda',
+      latexStart: 0,
+      occurrenceHint: 1,
+    },
+    binding: {
+      kind: 'formula',
+      form: 'term',
+      nodePath: [0, 0],
+      latex: '\\lambda',
+      occurrence: 1,
+    },
+  });
+  await addBranch(ui, {
+    sourceBlockId: ids.formula.source,
+    sourceAnchorId: ids.formula.anchor,
+    targetBlockId: ids.formula.target,
+  });
+
+  await addAnchor(ui, {
+    anchorId: ids.code.anchor,
+    blockId: ids.code.source,
+    kind: 'code',
+    selector: {
+      kind: 'code',
+      quote: 'eigvals',
+      form: 'range',
+      startOffset: 0,
+      endOffset: 7,
+      lineStart: 1,
+      lineEnd: 1,
+      occurrenceHint: 1,
+    },
+    binding: { kind: 'code', nodePath: [0], startOffset: 0, endOffset: 7 },
+  });
+  await addBranch(ui, {
+    sourceBlockId: ids.code.source,
+    sourceAnchorId: ids.code.anchor,
+    targetBlockId: ids.code.target,
+  });
+
+  await addAnchor(ui, {
+    anchorId: ids.brokenCode.anchor,
+    blockId: ids.brokenCode.source,
+    kind: 'code',
+    selector: {
+      kind: 'code',
+      quote: 'x = 1',
+      form: 'range',
+      startOffset: 6,
+      endOffset: 11,
+      lineStart: 1,
+      lineEnd: 1,
+      occurrenceHint: 1,
+    },
+    binding: { kind: 'code', nodePath: [0], startOffset: 6, endOffset: 11 },
+  });
+  await addBranch(ui, {
+    sourceBlockId: ids.brokenCode.source,
+    sourceAnchorId: ids.brokenCode.anchor,
+    targetBlockId: ids.brokenCode.target,
+  });
+
+  // Remove the content bindings but keep the same source text/quote: the
+  // resolver now has to choose between repeated matches or report a loss.
+  await applyCommand({
+    type: 'block.editContent',
+    blockId: ids.text.source,
+    content: textDoc('Alpha eigenvalue beta eigenvalue gamma'),
+  });
+  await applyCommand({
+    type: 'block.editContent',
+    blockId: ids.brokenText.source,
+    content: textDoc('Delta omega'),
+  });
+  await applyCommand({
+    type: 'block.editContent',
+    blockId: ids.formula.source,
+    content: formulaDoc('\\lambda + \\lambda'),
+  });
+  await applyCommand({
+    type: 'block.editContent',
+    blockId: ids.code.source,
+    content: codeDoc('eigvals = eigvals(A)'),
+  });
+  await applyCommand({
+    type: 'block.editContent',
+    blockId: ids.brokenCode.source,
+    content: codeDoc('const y = 2;'),
+  });
+
+  await waitForHealthChip(2, 3);
+  await h.waitLayout({ blocks: 17, arrows: 8 });
+}
+
+function waitAnchorSelector(anchorId, check) {
+  return page.waitForFunction(
+    ({ anchorId: id, expected }) => {
+      const current = window.__noteforestTest.structure();
+      const selector = current?.anchors[id]?.selector;
+      if (selector === undefined) return false;
+      if (expected.latexStart !== undefined && selector.latexStart !== expected.latexStart) {
+        return false;
+      }
+      if (expected.startOffset !== undefined && selector.startOffset !== expected.startOffset) {
+        return false;
+      }
+      return true;
+    },
+    { anchorId, expected: check },
+    { timeout: 10000 },
+  );
+}
+
+describe('M3e anchor repair and health', () => {
+  before(async () => {
+    await rm(tempRoot, { recursive: true, force: true });
+    await mkdir(tempRoot, { recursive: true });
+  });
+
+  afterEach(async () => {
+    await h.quit();
+  });
+
+  after(async () => {
+    assert.deepEqual(h.pageErrors, [], `renderer errors: ${h.pageErrors.join('; ')}`);
+  });
+
+  it('lists health rows, filters by state, and navigates to the anchor block', async () => {
+    await launch(isolated('health-list'));
+    await h.setWindowSize(1440, 900);
+    await buildFixture();
+
+    const initial = await h.state();
+    assert.equal(initial.dialog, null, 'no modal opens on load');
+
+    const chip = page.locator('[data-anchor-health-chip]');
+    await chip.waitFor();
+    assert.equal(await chip.getAttribute('data-health-broken'), '2');
+    assert.equal(await chip.getAttribute('data-health-ambiguous'), '3');
+    assert.match((await chip.textContent()) ?? '', /5 anchors need repair/);
+
+    await openHealthFromChip();
+    // The status chip opens the first repair row; the sidebar behind is the list.
+    assert.equal(await page.locator('[data-health-dialog="true"]').count(), 1);
+    await page.locator('[data-health-dialog="true"] [data-health-close="true"]').last().click();
+    await page.waitForSelector('[data-health-dialog="true"]', { state: 'detached' });
+
+    await page.locator('[data-health-section-toggle="true"][data-health-section="anchors"]')
+      .waitFor();
+    assert.equal(await page.locator('[data-health-row][data-health-anchor]').count(), 5);
+    assert.deepEqual(
+      await page.locator('[data-health-row][data-health-anchor]').evaluateAll((rows) =>
+        rows.map((row) => row.getAttribute('data-health-state')),
+      ),
+      ['broken', 'broken', 'ambiguous', 'ambiguous', 'ambiguous'],
+    );
+
+    const textRow = page.locator(`[data-health-row][data-health-anchor="${ids.text.anchor}"]`);
+    const textRowText = (await textRow.textContent()) ?? '';
+    assert.match(textRowText, /eigenvalue/);
+    assert.equal(
+      await textRow.locator('[data-health-branch-count]').getAttribute('data-health-branch-count'),
+      '1',
+      'the branch count is the only number on the row',
+    );
+
+    await mkdir(artifactsPath('m3e'), { recursive: true });
+    await h.screenshot(artifactsPath('m3e', 'anchor-health-1440x900.png'), {
+      width: 1440,
+      height: 900,
+    });
+
+    await page.locator(`[data-health-row][data-health-anchor="${ids.text.anchor}"] [data-health-row-button="true"]`).click();
+    await page.waitForSelector('[data-health-dialog="true"]');
+    await page.locator('[data-health-action="show-in-note"]').click();
+    await page.waitForSelector('[data-health-dialog="true"]', { state: 'detached' });
+    await page.waitForFunction(
+      ({ blockId, anchorId }) => {
+        const current = window.__noteforestTest.state();
+        const runtime = current.runtimes.find(
+          (item) => item.packagePath === current.activeTab,
+        );
+        return (
+          runtime?.selectedBlockId === blockId &&
+          runtime?.selectedAnchor?.anchorId === anchorId
+        );
+      },
+      { blockId: ids.text.source, anchorId: ids.text.anchor },
+      { timeout: 10000 },
+    );
+    const highlighted = await page
+      .locator(`[data-block-card="${ids.text.target}"]`)
+      .getAttribute('data-anchor-branch-selected');
+    assert.equal(highlighted, 'true');
+  });
+
+  it('repairs ambiguous formula and code candidates with stable IDs and one undo', async () => {
+    await launch(isolated('health-candidates'));
+    await h.setWindowSize(1440, 900);
+    await buildFixture();
+
+    const formulaBranch = await branchIdFor(ids.formula.anchor);
+    const codeBranch = await branchIdFor(ids.code.anchor);
+    const before = await structure();
+    const formulaBranchBefore = before.branches[formulaBranch];
+    const codeBranchBefore = before.branches[codeBranch];
+    assert.deepEqual(before.anchors[ids.formula.anchor].selector.latexStart, 0);
+    assert.deepEqual(before.anchors[ids.code.anchor].selector.startOffset, 0);
+
+    await openHealthRow(ids.formula.anchor);
+    assert.equal(await page.locator('[data-health-candidate]').count(), 2);
+    const candidateText = (await page.locator('[data-health-candidate="1"]').textContent()) ?? '';
+    assert.match(candidateText, /occurrence 2/);
+    assert.match(candidateText, /lambda/);
+
+    // Selecting a candidate only previews the repair. The document is still
+    // byte-identical until Confirm, and Cancel leaves it that way.
+    await page.locator('[data-health-candidate="1"]').click();
+    await page.locator('[data-health-action="preview-repair"]').click();
+    await page.waitForSelector('[data-health-preview="true"]');
+    const previewText = (await page.locator('[data-health-preview="true"]').textContent()) ?? '';
+    assert.match(previewText, /Before/);
+    assert.match(previewText, /After/);
+    assert.match(previewText, /Formula term · occurrence 1/);
+    assert.match(previewText, /Formula term · occurrence 2/);
+    assert.match(previewText, /Term binding · occurrence 2/);
+    assert.match(previewText, /What stays: the branch, its target, the block\./);
+    assert.doesNotMatch(previewText, new RegExp(ids.formula.anchor), 'no anchor ID in the confirm stage');
+    assert.doesNotMatch(previewText, new RegExp(ids.formula.target), 'no target ID in the confirm stage');
+    assert.deepEqual(await structure(), before, 'candidate selection does not mutate');
+    await mkdir(artifactsPath('m3-repair'), { recursive: true });
+    await h.screenshot(artifactsPath('m3-repair', 'anchor-repair-preview-1440x900.png'), {
+      width: 1440,
+      height: 900,
+    });
+    await page.locator('[data-health-preview-back="true"]').click();
+    await page.waitForSelector('[data-health-preview="true"]', { state: 'detached' });
+    assert.deepEqual(await structure(), before, 'Back does not mutate');
+    assert.equal(await page.locator('[data-health-dialog="true"]').count(), 1, 'the issue stays open');
+
+    await page.locator('[data-health-candidate="1"]').click();
+    await page.locator('[data-health-action="preview-repair"]').click();
+    await page.waitForSelector('[data-health-preview="true"]');
+    await page.locator('[data-health-preview-confirm="true"]').click();
+    await page.waitForSelector('[data-health-dialog="true"]', { state: 'detached' });
+    await waitAnchorSelector(ids.formula.anchor, { latexStart: 10 });
+
+    const formulaRepaired = await structure();
+    assert.deepEqual(formulaRepaired.branches[formulaBranch], formulaBranchBefore);
+    assert.ok(formulaRepaired.blocks[ids.formula.target] !== undefined);
+    assert.equal(formulaRepaired.anchors[ids.formula.anchor].id, ids.formula.anchor);
+    assert.equal(formulaRepaired.anchors[ids.formula.anchor].selector.occurrenceHint, 2);
+
+    await page.keyboard.press('Meta+z');
+    await waitAnchorSelector(ids.formula.anchor, { latexStart: 0 });
+    const formulaUndone = await structure();
+    assert.deepEqual(formulaUndone.anchors[ids.formula.anchor].selector, before.anchors[ids.formula.anchor].selector);
+    assert.deepEqual(formulaUndone.branches[formulaBranch], formulaBranchBefore);
+
+    await openHealthRow(ids.code.anchor);
+    assert.equal(await page.locator('[data-health-candidate]').count(), 2);
+    const codeCandidate = (await page.locator('[data-health-candidate="1"]').textContent()) ?? '';
+    assert.match(codeCandidate, /lines 1–1/);
+    assert.match(codeCandidate, /eigvals/);
+    await page.locator('[data-health-candidate="1"]').click();
+    await page.locator('[data-health-action="preview-repair"]').click();
+    await page.waitForSelector('[data-health-preview="true"]');
+    assert.equal(await page.locator('[data-health-preview-origin]').getAttribute('data-health-preview-origin'), 'candidate');
+    await page.locator('[data-health-preview-confirm="true"]').click();
+    await page.waitForSelector('[data-health-dialog="true"]', { state: 'detached' });
+    await waitAnchorSelector(ids.code.anchor, { startOffset: 10 });
+
+    const codeRepaired = await structure();
+    assert.deepEqual(codeRepaired.branches[codeBranch], codeBranchBefore);
+    assert.ok(codeRepaired.blocks[ids.code.target] !== undefined);
+    assert.equal(codeRepaired.anchors[ids.code.anchor].selector.occurrenceHint, 2);
+
+    await page.keyboard.press('Meta+z');
+    await waitAnchorSelector(ids.code.anchor, { startOffset: 0 });
+    const codeUndone = await structure();
+    assert.deepEqual(codeUndone.anchors[ids.code.anchor].selector, before.anchors[ids.code.anchor].selector);
+    assert.deepEqual(codeUndone.branches[codeBranch], codeBranchBefore);
+  });
+
+  it('keeps copy/fallback states, keeps broken, attaches, and deletes one branch without deleting targets', async () => {
+    await launch(isolated('health-actions'));
+    await h.setWindowSize(1440, 900);
+    await buildFixture();
+
+    const brokenTextWarning = page.locator(`[data-anchor-warning="${ids.brokenText.anchor}"]`);
+    await brokenTextWarning.waitFor();
+    assert.equal(await brokenTextWarning.getAttribute('data-anchor-state'), 'broken');
+    assert.equal((await brokenTextWarning.textContent())?.trim(), 'Lost anchor');
+
+    const ambiguousTextWarning = page.locator(`[data-anchor-warning="${ids.text.anchor}"]`);
+    await ambiguousTextWarning.waitFor();
+    assert.equal(await ambiguousTextWarning.getAttribute('data-anchor-state'), 'ambiguous');
+    assert.equal((await ambiguousTextWarning.textContent())?.trim(), 'Ambiguous anchor');
+
+    const ambiguousFormulaCallout = page.locator(
+      `[data-callout-row="true"][data-anchor-id="${ids.formula.anchor}"] .nf-callout-state`,
+    );
+    await ambiguousFormulaCallout.waitFor();
+    assert.equal(await ambiguousFormulaCallout.getAttribute('data-anchor-state'), 'ambiguous');
+    assert.equal((await ambiguousFormulaCallout.textContent())?.trim(), 'Ambiguous');
+
+    const brokenCodeCallout = page.locator(
+      `[data-callout-row="true"][data-anchor-id="${ids.brokenCode.anchor}"] .nf-callout-state`,
+    );
+    await brokenCodeCallout.waitFor();
+    assert.equal(await brokenCodeCallout.getAttribute('data-anchor-state'), 'broken');
+    assert.equal((await brokenCodeCallout.textContent())?.trim(), 'Lost anchor');
+
+    for (const target of [
+      ids.text.target,
+      ids.brokenText.target,
+      ids.formula.target,
+      ids.code.target,
+      ids.brokenCode.target,
+    ]) {
+      assert.equal(
+        await page.locator(`[data-block-card="${target}"]`).count(),
+        1,
+        `broken/ambiguous fallback keeps target ${target} visible`,
+      );
+    }
+
+    // S2.1 retired Keep as is: reviewing a broken anchor and closing the modal
+    // changes nothing at all.
+    const beforeClose = await structure();
+    await openHealthFromWarning(ids.brokenText.anchor);
+    assert.equal(await page.locator('[data-health-action="keep"]').count(), 0);
+    await page.locator('[data-health-dialog="true"] [data-health-close="true"]').last().click();
+    await page.waitForSelector('[data-health-dialog="true"]', { state: 'detached' });
+    assert.deepEqual(await structure(), beforeClose, 'closing a broken issue never mutates the document');
+    assert.equal(await page.locator('[data-anchor-health-chip]').count(), 1);
+    assert.equal(
+      await page
+        .locator('[data-anchor-health-chip]')
+        .getAttribute('data-health-broken'),
+      '2',
+      'closing the issue does not hide the warning or health count',
+    );
+
+    await openHealthFromWarning(ids.brokenCode.anchor);
+    await page.locator('[data-health-dialog="true"] [data-health-menu="true"]').click();
+    await page.waitForSelector('[data-health-menu-list="true"]');
+    await page.locator('[data-menu-entry="health-action-attach"]').click();
+    await page.waitForSelector('[data-health-confirm="attach"]');
+    await page.locator('[data-health-confirm-action="attach"]').click();
+    await page.waitForSelector('[data-health-dialog="true"]', { state: 'detached' });
+    await page.waitForFunction(
+      ({ anchorId, targetId }) => {
+        const current = window.__noteforestTest.structure();
+        const branch = Object.values(current?.branches ?? {}).find(
+          (candidate) => candidate.targetBlockId === targetId,
+        );
+        return (
+          current?.anchors?.[anchorId] === undefined &&
+          branch !== undefined &&
+          branch.source.anchorId === undefined &&
+          current?.blocks?.[targetId] !== undefined
+        );
+      },
+      { anchorId: ids.brokenCode.anchor, targetId: ids.brokenCode.target },
+      { timeout: 10000 },
+    );
+    await waitForHealthChip(1, 3);
+
+    await page.keyboard.press('Meta+z');
+    await page.waitForFunction(
+      (anchorId) => {
+        const current = window.__noteforestTest.structure();
+        return current?.anchors?.[anchorId] !== undefined;
+      },
+      ids.brokenCode.anchor,
+      { timeout: 10000 },
+    );
+    await waitForHealthChip(2, 3);
+    const afterAttachUndo = await structure();
+    const restoredBranch = Object.values(afterAttachUndo.branches).find(
+      (candidate) => candidate.source.anchorId === ids.brokenCode.anchor,
+    );
+    assert.ok(restoredBranch !== undefined);
+    assert.ok(afterAttachUndo.blocks[ids.brokenCode.target] !== undefined);
+
+    const branchBeforeDelete = await branchIdFor(ids.brokenText.anchor);
+    await openHealthFromWarning(ids.brokenText.anchor);
+    await page.locator('[data-health-action="delete-branch"]').click();
+    await page.waitForSelector('[data-health-confirm="delete-branch"]');
+    await page.locator('[data-health-confirm-action="delete-branch"]').click();
+    await page.waitForSelector('[data-health-dialog="true"]', { state: 'detached' });
+    await page.waitForFunction(
+      ({ branchId, targetId }) => {
+        const current = window.__noteforestTest.structure();
+        return (
+          current?.branches?.[branchId] === undefined &&
+          current?.blocks?.[targetId] !== undefined
+        );
+      },
+      { branchId: branchBeforeDelete, targetId: ids.brokenText.target },
+      { timeout: 10000 },
+    );
+    const afterDelete = await structure();
+    assert.ok(afterDelete.anchors[ids.brokenText.anchor] !== undefined, 'anchor stays idle');
+    assert.ok(afterDelete.blocks[ids.brokenText.target] !== undefined, 'target is never deleted');
+    await waitForHealthChip(1, 3);
+
+    await page.keyboard.press('Meta+z');
+    await page.waitForFunction(
+      (branchId) => {
+        const current = window.__noteforestTest.structure();
+        return current?.branches?.[branchId] !== undefined;
+      },
+      branchBeforeDelete,
+      { timeout: 10000 },
+    );
+    await waitForHealthChip(2, 3);
+  });
+
+  it('relinks a broken text anchor from the editor selection', async () => {
+    await launch(isolated('health-relink'));
+    await h.setWindowSize(1440, 900);
+    await buildFixture();
+
+    const branchId = await branchIdFor(ids.brokenText.anchor);
+    const prose = page
+      .locator(
+        `[data-block-card="${ids.brokenText.source}"] .nf-block-prose p`,
+      )
+      .first();
+    assert.equal((await prose.textContent())?.trim(), 'Delta omega');
+    await prose.click({ position: { x: 2, y: 8 } });
+    await page.keyboard.press('Home');
+    for (let index = 0; index < 6; index += 1) await page.keyboard.press('ArrowRight');
+    await page.keyboard.down('Shift');
+    for (let index = 0; index < 5; index += 1) await page.keyboard.press('ArrowRight');
+    await page.keyboard.up('Shift');
+    await page
+      .locator(
+        '[data-testid="selection-toolbar"] [data-action="branch-from-selection"]',
+      )
+      .waitFor({ state: 'visible', timeout: 10000 });
+    assert.equal(
+      await page.evaluate(() => window.getSelection()?.toString() ?? ''),
+      'omega',
+    );
+
+    await openHealthFromWarning(ids.brokenText.anchor);
+    const beforeRelink = await structure();
+    await page.locator('[data-health-action="relink"]').click();
+    await page.waitForSelector('[data-health-preview="true"]');
+    assert.equal(
+      await page.locator('[data-health-preview="true"]').getAttribute('data-health-preview-origin'),
+      'selection',
+    );
+    const relinkPreview = (await page.locator('[data-health-preview="true"]').textContent()) ?? '';
+    assert.match(relinkPreview, /missingword/);
+    assert.match(relinkPreview, /omega/);
+    assert.match(relinkPreview, /What stays: the branch, its target, the block\./);
+    assert.doesNotMatch(relinkPreview, new RegExp(ids.brokenText.anchor), 'no anchor ID');
+    assert.doesNotMatch(relinkPreview, new RegExp(branchId), 'no branch ID');
+    assert.deepEqual(await structure(), beforeRelink, 'relink preview does not mutate');
+    await page.locator('[data-health-preview-back="true"]').click();
+    await page.waitForSelector('[data-health-preview="true"]', { state: 'detached' });
+    assert.deepEqual(await structure(), beforeRelink, 'relink Back does not mutate');
+    assert.equal(
+      (await structure()).anchors[ids.brokenText.anchor].selector.quote,
+      'missingword',
+    );
+
+    await page.locator('[data-health-action="relink"]').click();
+    await page.waitForSelector('[data-health-preview="true"]');
+    await page.locator('[data-health-preview-confirm="true"]').click();
+    await page.waitForSelector('[data-health-dialog="true"]', { state: 'detached' });
+    await page.waitForFunction(
+      (anchorId) => {
+        const current = window.__noteforestTest.structure();
+        return current?.anchors?.[anchorId]?.selector?.quote === 'omega';
+      },
+      ids.brokenText.anchor,
+      { timeout: 10000 },
+    );
+
+    const repaired = await structure();
+    assert.equal(
+      repaired.branches[branchId]?.source.anchorId,
+      ids.brokenText.anchor,
+    );
+    assert.ok(repaired.blocks[ids.brokenText.target] !== undefined);
+    await page
+      .locator(`[data-anchor-warning="${ids.brokenText.anchor}"]`)
+      .waitFor({ state: 'detached', timeout: 10000 });
+  });
+});
+}
+
+{
+// --- m3h3-live-health.test.mjs ---
+const tempRoot = artifactsPath('m3h3-ui');
+const ui = createUiSession({ tempRoot });
+const h = ui.harness;
+const {
+  isolated,
+  applyCommand,
+  structure,
+  seedDemo,
+  waitForHealthChip,
+  openHealthFromChip,
+  openHealthFromWarning,
+} = ui;
+let page;
+
+async function launch(overrides = {}) {
+  page = await ui.launch(overrides);
+}
+
+const ids = {
+  live: {
+    source: 'm3h3-live-source',
+    target: 'm3h3-live-target',
+    anchor: 'm3h3-live-anchor',
+    branch: 'm3h3-live-branch',
+  },
+  idle: {
+    source: 'm3h3-idle-source',
+    target: 'm3h3-idle-target',
+    anchor: 'm3h3-idle-anchor',
+    branch: 'm3h3-idle-branch',
+  },
+  broken: {
+    source: 'm3h3-broken-source',
+    target: 'm3h3-broken-target',
+    anchor: 'm3h3-broken-anchor',
+    branch: 'm3h3-broken-branch',
+  },
+};
+
+async function pressTabUntilDataAttribute(attribute, value, max = 12) {
+  for (let index = 0; index < max; index += 1) {
+    const current = await page.evaluate((name) => {
+      const active = document.activeElement;
+      return active instanceof HTMLElement ? active.getAttribute(name) : null;
+    }, attribute);
+    if (current === value) return;
+    await page.keyboard.press('Tab');
+  }
+  assert.fail(`keyboard focus never reached ${attribute}="${value}"`);
+}
+
+describe('M3h3 live anchor health and idle removal', () => {
+  before(async () => {
+    await rm(tempRoot, { recursive: true, force: true });
+    await mkdir(tempRoot, { recursive: true });
+  });
+
+  afterEach(async () => {
+    await h.quit();
+  });
+
+  after(async () => {
+    assert.deepEqual(h.pageErrors, [], `renderer errors: ${h.pageErrors.join('; ')}`);
+  });
+
+  it('marks a deleted text anchor broken live, repairs, and clears on undo/redo', async () => {
+    await launch(isolated('live'));
+    await h.setWindowSize(1440, 900);
+    await seedDemo();
+
+    await addTopLevelBlock(ui, ids.live.source, textDoc('Alpha symmetric beta'));
+    await addTopLevelBlock(ui, ids.live.target, textDoc('Live target'));
+    await addAnchor(ui, {
+      anchorId: ids.live.anchor,
+      blockId: ids.live.source,
+      kind: 'text',
+      selector: { kind: 'text', quote: 'symmetric' },
+      binding: { kind: 'text', ranges: [{ nodePath: [0, 0], start: 6, end: 15 }] },
+    });
+    await addBranch(ui, {
+      branchId: ids.live.branch,
+      sourceBlockId: ids.live.source,
+      sourceAnchorId: ids.live.anchor,
+      targetBlockId: ids.live.target,
+    });
+    await h.waitLayout({ blocks: 9, arrows: 4 });
+
+    const sourceCard = page.locator(`[data-block-card="${ids.live.source}"]`);
+    await page.locator(`[data-callout-row="true"][data-anchor-id="${ids.live.anchor}"]`).waitFor();
+    assert.equal(await page.locator(`[data-anchor-warning="${ids.live.anchor}"]`).count(), 0);
+    assert.equal(await sourceCard.locator('.nf-callout-state').count(), 0);
+
+    // Delete the anchored word through the real editor, not a structural
+    // command. Wait only for the live warning: no click or forced render.
+    const prose = sourceCard.locator('.nf-block-prose p').first();
+    await prose.click({ position: { x: 2, y: 8 } });
+    await page.keyboard.press('Home');
+    for (let index = 0; index < 6; index += 1) await page.keyboard.press('ArrowRight');
+    await page.keyboard.down('Shift');
+    for (let index = 0; index < 9; index += 1) await page.keyboard.press('ArrowRight');
+    await page.keyboard.up('Shift');
+    await page
+      .locator('[data-testid="selection-toolbar"]')
+      .waitFor({ state: 'visible', timeout: 10000 });
+    assert.equal(
+      await page.evaluate(() => window.getSelection()?.toString() ?? ''),
+      'symmetric',
+    );
+    await page.keyboard.press('Backspace');
+
+    const warning = page.locator(`[data-anchor-warning="${ids.live.anchor}"]`);
+    await warning.waitFor({ state: 'visible', timeout: 10000 });
+    await page
+      .locator(
+        `[data-callout-row="true"][data-anchor-id="${ids.live.anchor}"] .nf-callout-state[data-anchor-state="broken"]`,
+      )
+      .waitFor({ timeout: 10000 });
+    await waitForHealthChip(1, 0);
+    assert.equal((await warning.textContent())?.trim(), 'Lost anchor');
+    assert.equal(await warning.getAttribute('data-anchor-state'), 'broken');
+
+    const broken = await structure();
+    assert.ok(broken.blocks[ids.live.target] !== undefined, 'the target still exists');
+    assert.equal(
+      broken.branches[ids.live.branch]?.source.anchorId,
+      ids.live.anchor,
+      'the branch stays anchored',
+    );
+    assert.equal(
+      JSON.stringify(broken.blocks[ids.live.source].content).includes('symmetric'),
+      false,
+      'the anchored text is gone from canonical content',
+    );
+
+    await sourceCard.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+    await h.waitLayout({ blocks: 9, arrows: 4 });
+    await mkdir(artifactsPath('m3h3'), { recursive: true });
+    await h.screenshot(artifactsPath('m3h3', 'live-broken-warning-1440x900.png'), {
+      width: 1440,
+      height: 900,
+    });
+
+    await openHealthFromWarning(ids.live.anchor);
+    const detail =
+      (await page.locator('[data-health-dialog="true"]').textContent()) ?? '';
+    assert.match(detail, /Lost anchor/);
+    assert.match(detail, /symmetric/);
+    assert.match(detail, /Live target/);
+    await h.screenshot(artifactsPath('m3h3', 'live-broken-repair-1440x900.png'), {
+      width: 1440,
+      height: 900,
+    });
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('[data-health-dialog="true"]', { state: 'detached' });
+    await waitForHealthChip(1, 0);
+
+    await page.keyboard.press('Meta+z');
+    await page.waitForFunction(
+      (anchorId) => {
+        const scope = document.querySelector('.nf-editor[data-active="true"]');
+        const card = scope?.querySelector('[data-block-card="m3h3-live-source"]');
+        return (
+          card !== null &&
+          card !== undefined &&
+          card.textContent?.includes('symmetric') === true &&
+          card.querySelector(`[data-anchor-warning="${anchorId}"]`) === null
+        );
+      },
+      ids.live.anchor,
+      { timeout: 10000 },
+    );
+    await waitForHealthChip(0, 0);
+    assert.equal(
+      await page
+        .locator(
+          `[data-callout-row="true"][data-anchor-id="${ids.live.anchor}"] .nf-callout-state`,
+        )
+        .count(),
+      0,
+      'undo clears the callout warning too',
+    );
+    const undone = await structure();
+    assert.equal(
+      JSON.stringify(undone.blocks[ids.live.source].content).includes('"symmetric"'),
+      true,
+    );
+    assert.deepEqual(undone.anchors[ids.live.anchor], broken.anchors[ids.live.anchor]);
+    assert.deepEqual(undone.branches[ids.live.branch], broken.branches[ids.live.branch]);
+
+    await page.keyboard.press('Meta+Shift+z');
+    await warning.waitFor({ state: 'visible', timeout: 10000 });
+    await waitForHealthChip(1, 0);
+    await page
+      .locator(
+        `[data-callout-row="true"][data-anchor-id="${ids.live.anchor}"] .nf-callout-state[data-anchor-state="broken"]`,
+      )
+      .waitFor({ timeout: 10000 });
+    const redone = await structure();
+    assert.ok(redone.blocks[ids.live.target] !== undefined);
+    assert.equal(redone.branches[ids.live.branch]?.source.anchorId, ids.live.anchor);
+  });
+
+  it('removes an idle anchor from All anchors by keyboard, with one exact undo', async () => {
+    await launch(isolated('idle'));
+    await h.setWindowSize(1440, 900);
+    await seedDemo();
+
+    await addTopLevelBlock(ui, ids.idle.source, textDoc('Alpha symmetric beta'));
+    await addTopLevelBlock(ui, ids.idle.target, textDoc('Idle target'));
+    await addAnchor(ui, {
+      anchorId: ids.idle.anchor,
+      blockId: ids.idle.source,
+      kind: 'text',
+      selector: { kind: 'text', quote: 'Alpha' },
+      binding: { kind: 'text', ranges: [{ nodePath: [0, 0], start: 0, end: 5 }] },
+    });
+    await addBranch(ui, {
+      branchId: ids.idle.branch,
+      sourceBlockId: ids.idle.source,
+      sourceAnchorId: ids.idle.anchor,
+      targetBlockId: ids.idle.target,
+    });
+    await h.waitLayout({ blocks: 9, arrows: 4 });
+    await applyCommand({
+      type: 'branch.delete',
+      branchId: ids.idle.branch,
+      targetHandling: { kind: 'promote' },
+    });
+    await page.waitForFunction(
+      (anchorId) => {
+        const current = window.__noteforestTest.structure();
+        return (
+          current?.anchors?.[anchorId] !== undefined &&
+          Object.values(current?.branches ?? {}).every(
+            (branch) => branch.source.anchorId !== anchorId,
+          )
+        );
+      },
+      ids.idle.anchor,
+      { timeout: 10000 },
+    );
+    await h.waitLayout({ blocks: 9, arrows: 3 });
+
+    const before = await structure();
+    assert.ok(before.blocks[ids.idle.target] !== undefined, 'the promoted target survives');
+    assert.equal(await page.locator('[data-anchor-health-chip]').count(), 0);
+
+    // The chip is hidden when no anchor needs repair, so the palette is the
+    // keyboard path to the Health section.
+    await page.keyboard.press('Meta+k');
+    await page.waitForSelector('.nf-palette');
+    await page.locator('.nf-palette-input').fill('Document health');
+    await page.getByRole('option', { name: /Document health/ }).first().waitFor({ timeout: 10000 });
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('[data-sidebar-panel="health"]');
+
+    const unusedToggle = page.locator(
+      '[data-health-section-toggle="true"][data-health-section="unused"]',
+    );
+    await unusedToggle.waitFor();
+    if ((await unusedToggle.getAttribute('aria-expanded')) !== 'true') {
+      await unusedToggle.click();
+    }
+
+    const idleRow = page.locator(`[data-health-row="anchor:${ids.idle.anchor}"]`);
+    await idleRow.waitFor();
+    assert.equal(await idleRow.getAttribute('data-health-state'), 'idle');
+    const idleButton = idleRow.locator('[data-health-row-button="true"]');
+    assert.equal(
+      (await idleButton.locator('.nf-health-row-quote').innerText()).trim(),
+      '“Alpha”',
+      'the first line is the quote',
+    );
+    assert.equal(
+      (await idleButton.locator('.nf-health-row-state').innerText()).trim(),
+      'Anchor with no branches',
+      'the second line names the state (S2.1 rename)',
+    );
+    assert.equal(
+      await idleRow.locator('[data-health-branch-count]').count(),
+      0,
+      'a zero branch count is not rendered',
+    );
+    assert.equal(
+      await page.locator('[data-health-row] [data-health-action]').count(),
+      0,
+      'a row carries no action of its own',
+    );
+    await idleButton.click();
+    await page.waitForSelector('[data-health-dialog="true"]');
+    const idleDialog = (await page.locator('[data-health-dialog="true"]').innerText()) ?? '';
+    assert.match(idleDialog, /Anchor with no branches/);
+    assert.match(idleDialog, /Nothing branches from this anchor\./);
+    // Remove anchor is a footer `…` action; Add a branch is the primary.
+    assert.equal(await page.locator('[data-health-action="remove-anchor"]').count(), 0);
+    assert.equal(await page.locator('[data-health-action="add-branch"]').count(), 1);
+    await page.locator('[data-health-dialog="true"] [data-health-menu="true"]').click();
+    await page.waitForSelector('[data-health-menu-list="true"]');
+    assert.equal(
+      await page.locator('[data-menu-entry="health-action-remove-anchor"]').count(),
+      1,
+    );
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('[data-health-menu-list="true"]', { state: 'detached' });
+
+    await mkdir(artifactsPath('m3h3'), { recursive: true });
+    await h.screenshot(artifactsPath('m3h3', 'idle-anchor-health-1440x900.png'), {
+      width: 1440,
+      height: 900,
+    });
+
+    // The removal is keyboard-reachable through the footer `…` slot.
+    await pressTabUntilDataAttribute('data-health-menu', 'true');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('[data-health-menu-list="true"]');
+    await page.waitForFunction(
+      () =>
+        document.activeElement?.getAttribute('data-menu-entry') ===
+        'health-action-remove-anchor',
+      undefined,
+      { timeout: 5000 },
+    );
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('[data-health-dialog="true"]', { state: 'detached' });
+    await page.waitForFunction(
+      (anchorId) => window.__noteforestTest.structure()?.anchors?.[anchorId] === undefined,
+      ids.idle.anchor,
+      { timeout: 10000 },
+    );
+
+    const removed = await structure();
+    assert.ok(removed.blocks[ids.idle.target] !== undefined, 'moving the anchor never deletes the target');
+    assert.deepEqual(removed.branches, before.branches, 'no branch is created or deleted');
+    assert.equal(
+      JSON.stringify(removed.blocks[ids.idle.source].content).includes(ids.idle.anchor),
+      false,
+      'the content binding is gone',
+    );
+    assert.equal(await page.locator('[data-anchor-health-chip]').count(), 0);
+    await h.screenshot(artifactsPath('m3h3', 'idle-anchor-removed-1440x900.png'), {
+      width: 1440,
+      height: 900,
+    });
+
+    await page.keyboard.press('Meta+z');
+    await page.waitForFunction(
+      (anchorId) => window.__noteforestTest.structure()?.anchors?.[anchorId] !== undefined,
+      ids.idle.anchor,
+      { timeout: 10000 },
+    );
+    const restored = await structure();
+    assert.deepEqual(restored.anchors, before.anchors, 'one undo restores the idle anchor exactly');
+    assert.deepEqual(
+      restored.blocks[ids.idle.source].content,
+      before.blocks[ids.idle.source].content,
+      'one undo restores the exact content binding',
+    );
+    assert.ok(restored.blocks[ids.idle.target] !== undefined);
+
+    // A live (broken) anchor is offered Repair, never the idle Remove path.
+    await addTopLevelBlock(ui, ids.broken.source, textDoc('Delta omega'));
+    await addTopLevelBlock(ui, ids.broken.target, textDoc('Broken target'));
+    await addAnchor(ui, {
+      anchorId: ids.broken.anchor,
+      blockId: ids.broken.source,
+      kind: 'text',
+      selector: { kind: 'text', quote: 'missingword' },
+      binding: { kind: 'text', ranges: [{ nodePath: [0, 0], start: 0, end: 5 }] },
+    });
+    await addBranch(ui, {
+      branchId: ids.broken.branch,
+      sourceBlockId: ids.broken.source,
+      sourceAnchorId: ids.broken.anchor,
+      targetBlockId: ids.broken.target,
+    });
+    // Remove the content binding while keeping the anchor record and branch:
+    // the stored quote is gone, so the live anchor is broken and must offer
+    // Repair rather than the idle Remove path.
+    await applyCommand({
+      type: 'block.editContent',
+      blockId: ids.broken.source,
+      content: textDoc('Delta omega'),
+    });
+    await waitForHealthChip(1, 0);
+    await openHealthFromChip();
+    assert.equal(
+      await page.locator('[data-health-dialog="true"] [data-health-action="remove-anchor"]').count(),
+      0,
+      'a live anchor never offers the idle Remove path',
+    );
+    await page.locator('[data-health-dialog="true"] [data-health-menu="true"]').click();
+    await page.waitForSelector('[data-health-menu-list="true"]');
+    assert.deepEqual(
+      await page
+        .locator('[data-health-menu-list="true"] [role="menuitem"]')
+        .evaluateAll((items) => items.map((item) => item.getAttribute('data-menu-entry'))),
+      ['health-action-attach', 'health-action-delete-anchor'],
+      'a live anchor keeps the branch and delete actions behind `…`',
+    );
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('[data-health-menu-list="true"]', { state: 'detached' });
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('[data-health-dialog="true"]', { state: 'detached' });
+    const finalUnusedToggle = page.locator(
+      '[data-health-section-toggle="true"][data-health-section="unused"]',
+    );
+    if ((await finalUnusedToggle.getAttribute('aria-expanded')) === 'false') {
+      await finalUnusedToggle.click();
+    }
+    await page
+      .locator(`[data-health-row="anchor:${ids.idle.anchor}"] [data-health-row-button="true"]`)
+      .click();
+    await page.waitForSelector('[data-health-dialog="true"]');
+    await page.locator('[data-health-dialog="true"] [data-health-menu="true"]').click();
+    await page.waitForSelector('[data-health-menu-list="true"]');
+    assert.equal(
+      await page.locator('[data-menu-entry="health-action-remove-anchor"]').count(),
+      1,
+    );
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('[data-health-menu-list="true"]', { state: 'detached' });
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('[data-health-dialog="true"]', { state: 'detached' });
+  });
+});
+}
