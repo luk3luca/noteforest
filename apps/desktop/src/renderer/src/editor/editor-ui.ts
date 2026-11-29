@@ -178,6 +178,16 @@ export function useEditorEditing(editor: Editor): boolean {
   return useEditorUiValue(editor, (state) => state.editing);
 }
 
+/** Combined selection + editing mode for a single block (1 subscription instead of 2). */
+export function useEditorBlockMode(
+  editor: Editor,
+  blockId: string,
+): 'none' | 'selected' | 'editing' {
+  return useEditorUiValue(editor, (state) =>
+    state.selectedBlockId === blockId ? (state.editing ? 'editing' : 'selected') : 'none',
+  );
+}
+
 /** The selected anchor when it belongs to this block, else null. */
 export function useEditorSelectedAnchor(
   editor: Editor,

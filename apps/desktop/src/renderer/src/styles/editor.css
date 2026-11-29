@@ -816,6 +816,7 @@
 
 .nf-block-body {
   position: relative;
+  contain: style;
   flex: 0 0 auto;
   min-width: var(--nf-child-min-width);
   max-width: var(--nf-child-max-width);
@@ -3425,6 +3426,7 @@ html[data-theme="light"][data-code-theme="monokai"] .nf-code-copy:hover {
 /* C · Formula in-place source editor. */
 .nf-formula-node {
   position: relative;
+  contain: style;
 }
 
 /*

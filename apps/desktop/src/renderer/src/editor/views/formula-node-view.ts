@@ -24,7 +24,11 @@ import { toast } from 'sonner';
 import { formulaTermSelection } from '../../lib/anchor-selection';
 import { writeClipboardText } from '../../lib/clipboard';
 import { formulaCopySource, formulaKindTarget, type FormulaKind } from '../../lib/formula-clipboard';
-import { consumeFormulaAutoEdit, convertFormulaKind } from '../../lib/formula-convert';
+import {
+  consumeFormulaAutoEdit,
+  convertFormulaKind,
+  hasPendingFormulaAutoEdit,
+} from '../../lib/formula-convert';
 import { unwrapFormulaSource } from '../../lib/formula-input';
 import { branchFromFormulaTerm } from '../../lib/formula-term-branch';
 import { isFlatMarkdownEditor } from '../../markdown/markdown-editor-registry';
@@ -38,21 +42,36 @@ import {
 } from '../../lib/editor-context-menu';
 
 const COPIED_FEEDBACK_MS = 1000;
+const KATEX_HTML_CACHE_LIMIT = 2000;
+const katexHtmlCache = new Map<string, string>();
 
 function renderKatex(element: HTMLElement, latex: string, block: boolean): void {
-  element.replaceChildren();
-  if (latex.trim().length === 0) return;
-  try {
-    katex.render(latex, element, {
-      displayMode: block,
-      throwOnError: false,
-      output: 'html',
-      strict: 'ignore',
-      trust: false,
-    });
-  } catch {
-    element.textContent = latex;
+  if (latex.trim().length === 0) {
+    element.replaceChildren();
+    return;
   }
+  const key = `${block ? 'B' : 'I'}:${latex}`;
+  let html = katexHtmlCache.get(key);
+  if (html === undefined) {
+    try {
+      html = katex.renderToString(latex, {
+        displayMode: block,
+        throwOnError: false,
+        output: 'html',
+        strict: 'ignore',
+        trust: false,
+      });
+    } catch {
+      element.textContent = latex;
+      return;
+    }
+    if (katexHtmlCache.size >= KATEX_HTML_CACHE_LIMIT) {
+      const oldest = katexHtmlCache.keys().next().value;
+      if (oldest !== undefined) katexHtmlCache.delete(oldest);
+    }
+    katexHtmlCache.set(key, html);
+  }
+  element.innerHTML = html;
 }
 
 export interface FormulaNodeViewOptions {
@@ -77,7 +96,7 @@ export class FormulaNodeView {
   private copiedTimer: number | null = null;
   /** Cleanup for the current source textarea's local key handling. */
   private cleanupTextKeys: (() => void) | null = null;
-  private readonly cleanupEditorUi: () => void;
+  private cleanupEditorUi: (() => void) | null = null;
   /** True while the clipboard helper (which steals DOM focus) is running. */
   private copying = false;
   /**
@@ -106,20 +125,19 @@ export class FormulaNodeView {
     this.renderHost.className = 'nf-formula-render';
     this.dom.appendChild(this.renderHost);
     this.dom.addEventListener('click', this.handleClick);
-    // The mode switch is neither a selection update nor a transaction; the
-    // shell mirrors it through the editor UI state instead (F1).
-    this.cleanupEditorUi = subscribeEditorUi(this.editor, () => this.syncEditMode());
     this.render();
     // An Inline/Block conversion replaces the node type, so ProseMirror mounts
-    // a fresh node view. The conversion marks the target position and that new
-    // view reopens the source editor once its DOM is attached.
-    requestAnimationFrame(() => {
-      if (this.editing || !this.dom.isConnected || !this.editor.isEditable) return;
-      const pos = this.getPos();
-      if (typeof pos === 'number' && consumeFormulaAutoEdit(this.editor, pos)) {
-        this.openSource();
-      }
-    });
+    // a fresh node view. Only schedule the auto-edit check when a conversion
+    // actually marked this editor, avoiding 1,000+ idle rAF callbacks on mount.
+    if (hasPendingFormulaAutoEdit(this.editor)) {
+      requestAnimationFrame(() => {
+        if (this.editing || !this.dom.isConnected || !this.editor.isEditable) return;
+        const pos = this.getPos();
+        if (typeof pos === 'number' && consumeFormulaAutoEdit(this.editor, pos)) {
+          this.openSource();
+        }
+      });
+    }
   }
 
   update(node: PMNode): boolean {
@@ -147,7 +165,8 @@ export class FormulaNodeView {
 
   destroy(): void {
     this.dom.removeEventListener('click', this.handleClick);
-    this.cleanupEditorUi();
+    this.cleanupEditorUi?.();
+    this.cleanupEditorUi = null;
     this.cleanupTextKeys?.();
     this.cleanupTextKeys = null;
     this.detachPagePanel();
@@ -209,6 +228,9 @@ export class FormulaNodeView {
 
   private openSource(): void {
     if (!this.editor.isEditable) return;
+    if (this.cleanupEditorUi === null) {
+      this.cleanupEditorUi = subscribeEditorUi(this.editor, () => this.syncEditMode());
+    }
     this.editing = true;
     this.render();
     const source = this.buildSourceEditor();
@@ -238,6 +260,8 @@ export class FormulaNodeView {
   }
 
   private closeSource(): void {
+    this.cleanupEditorUi?.();
+    this.cleanupEditorUi = null;
     this.editing = false;
     this.suppressBlur = false;
     this.textarea = null;

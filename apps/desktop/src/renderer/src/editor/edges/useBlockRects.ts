@@ -68,15 +68,32 @@ export function useBlockRects(
 ): Map<string, Rect> {
   const [rects, setRects] = useState<Map<string, Rect>>(new Map());
   const frame = useRef<number>(0);
+  const scheduleRef = useRef<(() => void) | null>(null);
 
   useLayoutEffect(() => {
     const container = containerRef.current;
-    if (container === null || !ready) return undefined;
+    if (container === null || !ready) {
+      scheduleRef.current = null;
+      return undefined;
+    }
     frame.current = 0;
 
+    const observedCards = new WeakSet<HTMLElement>();
     const observer = new ResizeObserver(() => schedule());
-    const mutation = new MutationObserver(() => schedule());
-    let settleInner = 0;
+    const mutation = new MutationObserver((records) => {
+      // Edge active/muted class toggles mutate SVG paths inside `.nf-edge-layer`
+      // without changing any block card's geometry; ignore them so block clicks
+      // never trigger a full canvas `getBoundingClientRect` pass.
+      let relevant = false;
+      for (const record of records) {
+        const target = record.target;
+        if (!(target instanceof Element) || target.closest('svg.nf-edge-layer') === null) {
+          relevant = true;
+          break;
+        }
+      }
+      if (relevant) schedule();
+    });
 
     const measure = (): void => {
       const started = performance.now();
@@ -84,7 +101,12 @@ export function useBlockRects(
       const root = containerRef.current;
       if (root === null) return;
       const readings = readCards(root, scale);
-      for (const reading of readings) observer.observe(reading.card);
+      for (const reading of readings) {
+        if (!observedCards.has(reading.card)) {
+          observedCards.add(reading.card);
+          observer.observe(reading.card);
+        }
+      }
 
       const next = new Map<string, Rect>();
       for (const reading of readings) {
@@ -99,18 +121,12 @@ export function useBlockRects(
       if (frame.current !== 0) return;
       frame.current = requestAnimationFrame(measure);
     };
+    scheduleRef.current = schedule;
 
     schedule();
-    // TipTap renders new React node views one commit after the structural
-    // command's React update. A trailing pass catches that late DOM node even
-    // when no childList mutation is observed on this frame; one extra measure
-    // is cheap and prevents a missing edge after rapid creation.
-    const settleFrame = requestAnimationFrame(() => {
-      settleInner = requestAnimationFrame(schedule);
-    });
-    const settleTimer = setTimeout(schedule, 150);
     observer.observe(container);
     for (const element of container.querySelectorAll<HTMLElement>('[data-block-card]')) {
+      observedCards.add(element);
       observer.observe(element);
     }
     mutation.observe(container, {
@@ -121,18 +137,37 @@ export function useBlockRects(
     });
     window.addEventListener('resize', schedule);
     return () => {
+      scheduleRef.current = null;
       if (frame.current !== 0) {
         cancelAnimationFrame(frame.current);
         frame.current = 0;
       }
-      cancelAnimationFrame(settleFrame);
-      if (settleInner !== 0) cancelAnimationFrame(settleInner);
-      clearTimeout(settleTimer);
       observer.disconnect();
       mutation.disconnect();
       window.removeEventListener('resize', schedule);
     };
-  }, [containerRef, version, ready, scale]);
+  }, [containerRef, ready, scale]);
+
+  useLayoutEffect(() => {
+    if (!ready) return undefined;
+    const schedule = scheduleRef.current;
+    if (schedule === null) return undefined;
+    let settleInner = 0;
+    schedule();
+    // TipTap renders new React node views one commit after the structural
+    // command's React update. A trailing pass catches that late DOM node even
+    // when no childList mutation is observed on this frame; one extra measure
+    // is cheap and prevents a missing edge after rapid creation.
+    const settleFrame = requestAnimationFrame(() => {
+      settleInner = requestAnimationFrame(schedule);
+    });
+    const settleTimer = setTimeout(schedule, 150);
+    return () => {
+      cancelAnimationFrame(settleFrame);
+      if (settleInner !== 0) cancelAnimationFrame(settleInner);
+      clearTimeout(settleTimer);
+    };
+  }, [version, ready]);
 
   return rects;
 }

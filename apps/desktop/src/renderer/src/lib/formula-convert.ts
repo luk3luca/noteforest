@@ -30,6 +30,10 @@ export function markFormulaAutoEdit(editor: Editor, pos: number): void {
   pendingAutoEdit.set(editor, pos);
 }
 
+export function hasPendingFormulaAutoEdit(editor: Editor): boolean {
+  return pendingAutoEdit.has(editor);
+}
+
 /** Consume the pending marker for `pos`; a different position leaves it. */
 export function consumeFormulaAutoEdit(editor: Editor, pos: number): boolean {
   if (pendingAutoEdit.get(editor) !== pos) return false;

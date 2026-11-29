@@ -731,48 +731,173 @@ function EditorSurface({
   /**
    * Active-path styling is a class toggle over the already-rendered SVG.
    *
-   * Re-rendering 1,100 edges on every block click made selection latency
-   * dominate at 1,000 blocks. The geometry is memoized on `edges`/`rects`;
-   * selection only changes classes and the `data-reference-active` marker.
+   * Re-rendering 1,100+ edges on every block click made selection latency
+   * dominate at 1,000+ blocks. Cache the SVG path lookup maps whenever edge
+   * geometry changes, then update only the changed active/muted keys on click.
    */
+  const edgeDomIndexRef = useRef<{
+    edgePathsByKey: Map<string, SVGPathElement[]>;
+    trunkPathsByKey: Map<string, SVGPathElement[]>;
+    allPrimaryPaths: SVGPathElement[];
+    refGroups: Array<{
+      group: SVGGElement;
+      sourceId: string;
+      targetId: string;
+      paths: SVGPathElement[];
+    }>;
+  } | null>(null);
+  const edgeHighlightPrevRef = useRef<{
+    hasSelection: boolean;
+    activeEdgeKeys: Set<string>;
+    activeTrunkKeys: Set<string>;
+  } | null>(null);
+
   useLayoutEffect(() => {
     const svg = contentRef.current?.querySelector<SVGSVGElement>('svg.nf-edge-layer');
-    if (svg === null || svg === undefined) return;
-    const hasSelection = activePath.size > 0;
-    const activeTrunks = new Set<string>();
-    for (const edge of edges) {
-      if (activePath.has(edge.parentId) && activePath.has(edge.childId)) {
-        activeTrunks.add(`${edge.parentId}\u0000${edge.placement}`);
-      }
+    if (svg === null || svg === undefined) {
+      edgeDomIndexRef.current = null;
+      edgeHighlightPrevRef.current = null;
+      return;
     }
+    const edgePathsByKey = new Map<string, SVGPathElement[]>();
+    const trunkPathsByKey = new Map<string, SVGPathElement[]>();
+    const allPrimaryPaths: SVGPathElement[] = [];
+
     for (const group of svg.querySelectorAll<SVGGElement>('g[data-edge-id]')) {
       const parentId = group.getAttribute('data-parent-id') ?? '';
       const childId = group.getAttribute('data-child-id') ?? '';
-      const active = activePath.has(parentId) && activePath.has(childId);
-      const muted = hasSelection && !active;
-      for (const path of group.querySelectorAll<SVGPathElement>(
-        '[data-edge-path], [data-edge-arrow]',
-      )) {
-        path.classList.toggle('nf-edge-active', active);
-        path.classList.toggle('nf-edge-muted', muted);
-      }
+      const key = `${parentId}\u0000${childId}`;
+      const paths = [...group.querySelectorAll<SVGPathElement>('[data-edge-path], [data-edge-arrow]')];
+      const existing = edgePathsByKey.get(key);
+      if (existing === undefined) edgePathsByKey.set(key, paths);
+      else existing.push(...paths);
+      allPrimaryPaths.push(...paths);
     }
+
     for (const path of svg.querySelectorAll<SVGPathElement>('path[data-trunk-parent]')) {
       const parentId = path.getAttribute('data-trunk-parent') ?? '';
       const placement = path.getAttribute('data-trunk-placement');
-      const active =
-        placement !== null && activeTrunks.has(`${parentId}\u0000${placement}`);
-      path.classList.toggle('nf-edge-active', active);
-      path.classList.toggle('nf-edge-muted', hasSelection && !active);
+      if (placement !== null) {
+        const key = `${parentId}\u0000${placement}`;
+        const existing = trunkPathsByKey.get(key);
+        if (existing === undefined) trunkPathsByKey.set(key, [path]);
+        else existing.push(path);
+      }
+      allPrimaryPaths.push(path);
     }
+
+    const refGroups: Array<{
+      group: SVGGElement;
+      sourceId: string;
+      targetId: string;
+      paths: SVGPathElement[];
+    }> = [];
     for (const group of svg.querySelectorAll<SVGGElement>('g[data-reference-edge-id]')) {
-      const sourceId = group.getAttribute('data-reference-source') ?? '';
-      const targetId = group.getAttribute('data-reference-target') ?? '';
+      refGroups.push({
+        group,
+        sourceId: group.getAttribute('data-reference-source') ?? '',
+        targetId: group.getAttribute('data-reference-target') ?? '',
+        paths: [...group.querySelectorAll<SVGPathElement>('[data-reference-path]')],
+      });
+    }
+
+    edgeDomIndexRef.current = {
+      edgePathsByKey,
+      trunkPathsByKey,
+      allPrimaryPaths,
+      refGroups,
+    };
+    edgeHighlightPrevRef.current = null;
+  }, [edges, referenceEdges, rects, runtime.version]);
+
+  useLayoutEffect(() => {
+    const index = edgeDomIndexRef.current;
+    if (index === null) return;
+    const hasSelection = activePath.size > 0;
+    const nextActiveEdgeKeys = new Set<string>();
+    const nextActiveTrunkKeys = new Set<string>();
+    for (const edge of edges) {
+      if (activePath.has(edge.parentId) && activePath.has(edge.childId)) {
+        nextActiveEdgeKeys.add(`${edge.parentId}\u0000${edge.childId}`);
+        nextActiveTrunkKeys.add(`${edge.parentId}\u0000${edge.placement}`);
+      }
+    }
+
+    const prev = edgeHighlightPrevRef.current;
+    if (prev !== null && prev.hasSelection === hasSelection) {
+      // Incremental diff: only touch paths whose active state changed (O(depth)).
+      for (const key of prev.activeEdgeKeys) {
+        if (nextActiveEdgeKeys.has(key)) continue;
+        const paths = index.edgePathsByKey.get(key);
+        if (paths === undefined) continue;
+        for (const path of paths) {
+          path.classList.remove('nf-edge-active');
+          if (hasSelection) path.classList.add('nf-edge-muted');
+        }
+      }
+      for (const key of nextActiveEdgeKeys) {
+        if (prev.activeEdgeKeys.has(key)) continue;
+        const paths = index.edgePathsByKey.get(key);
+        if (paths === undefined) continue;
+        for (const path of paths) {
+          path.classList.add('nf-edge-active');
+          path.classList.remove('nf-edge-muted');
+        }
+      }
+      for (const key of prev.activeTrunkKeys) {
+        if (nextActiveTrunkKeys.has(key)) continue;
+        const paths = index.trunkPathsByKey.get(key);
+        if (paths === undefined) continue;
+        for (const path of paths) {
+          path.classList.remove('nf-edge-active');
+          if (hasSelection) path.classList.add('nf-edge-muted');
+        }
+      }
+      for (const key of nextActiveTrunkKeys) {
+        if (prev.activeTrunkKeys.has(key)) continue;
+        const paths = index.trunkPathsByKey.get(key);
+        if (paths === undefined) continue;
+        for (const path of paths) {
+          path.classList.add('nf-edge-active');
+          path.classList.remove('nf-edge-muted');
+        }
+      }
+    } else {
+      // Full resting <-> selected transition (no querySelectorAll).
+      for (const path of index.allPrimaryPaths) {
+        path.classList.remove('nf-edge-active');
+        path.classList.toggle('nf-edge-muted', hasSelection);
+      }
+      for (const key of nextActiveEdgeKeys) {
+        const paths = index.edgePathsByKey.get(key);
+        if (paths === undefined) continue;
+        for (const path of paths) {
+          path.classList.add('nf-edge-active');
+          path.classList.remove('nf-edge-muted');
+        }
+      }
+      for (const key of nextActiveTrunkKeys) {
+        const paths = index.trunkPathsByKey.get(key);
+        if (paths === undefined) continue;
+        for (const path of paths) {
+          path.classList.add('nf-edge-active');
+          path.classList.remove('nf-edge-muted');
+        }
+      }
+    }
+
+    edgeHighlightPrevRef.current = {
+      hasSelection,
+      activeEdgeKeys: nextActiveEdgeKeys,
+      activeTrunkKeys: nextActiveTrunkKeys,
+    };
+
+    for (const refGroup of index.refGroups) {
       const active =
-        selectedId !== null && (selectedId === sourceId || selectedId === targetId);
-      if (active) group.setAttribute('data-reference-active', 'true');
-      else group.removeAttribute('data-reference-active');
-      for (const path of group.querySelectorAll<SVGPathElement>('[data-reference-path]')) {
+        selectedId !== null && (selectedId === refGroup.sourceId || selectedId === refGroup.targetId);
+      if (active) refGroup.group.setAttribute('data-reference-active', 'true');
+      else refGroup.group.removeAttribute('data-reference-active');
+      for (const path of refGroup.paths) {
         path.classList.toggle('nf-edge-reference-active', active);
       }
     }

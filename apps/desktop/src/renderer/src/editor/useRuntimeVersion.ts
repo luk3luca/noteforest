@@ -1,5 +1,5 @@
-import { useCallback, useSyncExternalStore } from 'react';
-import type { ContentBlock } from '@noteforest/core';
+import { useCallback, useRef, useSyncExternalStore } from 'react';
+import type { Anchor, Branch, ContentBlock } from '@noteforest/core';
 
 /**
  * Subscribe a node view to the canonical runtime revision. ProseMirror only
@@ -45,5 +45,85 @@ export function useRuntimeDocumentBlocks(runtime: {
     subscribe,
     () => runtime?.document.blocks ?? null,
     () => null,
+  );
+}
+
+/**
+ * Per-block snapshot counter: bumps only when this block's own content,
+ * document branches/anchors, or (if this block has reference branches)
+ * `document.blocks` change. Typing in block A no longer re-renders the
+ * remaining 900+ BlockBodyView instances.
+ */
+export function useRuntimeBlockSnapshot(
+  runtime: {
+    subscribe: (listener: () => void) => () => void;
+    document: {
+      blocks: Record<string, ContentBlock>;
+      branches: Record<string, Branch>;
+      anchors: Record<string, Anchor>;
+    };
+  } | null,
+  blockId: string,
+): number {
+  const subscribe = useCallback(
+    (listener: () => void) => runtime?.subscribe(listener) ?? (() => undefined),
+    [runtime],
+  );
+  const cacheRef = useRef<{
+    block: ContentBlock | undefined;
+    branches: Record<string, Branch> | undefined;
+    anchors: Record<string, Anchor> | undefined;
+    blocks: Record<string, ContentBlock> | undefined;
+    hasRefs: boolean;
+    token: number;
+  }>({
+    block: undefined,
+    branches: undefined,
+    anchors: undefined,
+    blocks: undefined,
+    hasRefs: false,
+    token: 0,
+  });
+
+  return useSyncExternalStore(
+    subscribe,
+    () => {
+      if (runtime === null) return 0;
+      const doc = runtime.document;
+      const block = doc.blocks[blockId];
+      const prev = cacheRef.current;
+      let changed =
+        block !== prev.block ||
+        doc.branches !== prev.branches ||
+        doc.anchors !== prev.anchors;
+      let hasRefs = prev.hasRefs;
+      if (doc.branches !== prev.branches) {
+        hasRefs = false;
+        for (const branch of Object.values(doc.branches)) {
+          if (
+            branch.role === 'reference' &&
+            (branch.source.blockId === blockId || branch.targetBlockId === blockId)
+          ) {
+            hasRefs = true;
+            break;
+          }
+        }
+      }
+      if (!changed && hasRefs && doc.blocks !== prev.blocks) {
+        changed = true;
+      }
+      if (changed) {
+        cacheRef.current = {
+          block,
+          branches: doc.branches,
+          anchors: doc.anchors,
+          blocks: doc.blocks,
+          hasRefs,
+          token: prev.token + 1,
+        };
+      }
+      return cacheRef.current.token;
+    },
+    () => 0,
   );
 }
