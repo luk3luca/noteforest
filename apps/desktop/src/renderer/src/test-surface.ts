@@ -287,6 +287,7 @@ export function createTestSurface(): NonNullable<Window['__noteforestTest']> {
       );
       return runtime?.caretLocation() ?? null;
     },
+
     flushSession: () => window.noteforest.saveSession(buildSession()),
     /** Test-only: the same save action without the gated command surface. */
     saveNow: () => saveActive(),

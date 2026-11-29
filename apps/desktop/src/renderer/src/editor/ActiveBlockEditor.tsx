@@ -272,7 +272,10 @@ export function ActiveBlockEditor({
             ) {
               return false;
             }
-            // Escape leaves block editing; the node view may own its own Esc.
+            // A backtick may have armed the inline-code mark; that Escape is
+            // consumed by the mark's own keymap and must not leave the editor.
+            const stored = _view.state.storedMarks;
+            if (stored?.some((mark) => mark.type.name === 'code') === true) return false;
             onBlurRef.current?.(blockId, editorRef.current?.state.selection.from);
             return false;
           },
@@ -405,6 +408,9 @@ export function ActiveBlockEditor({
     if (externalContent === baseContentRef.current || dirtyRef.current) return;
     baseContentRef.current = externalContent;
     sessionStartContentRef.current = externalContent;
+    // A canonical update arriving after a tab/block switch must not discard a
+    // selection the user has already made in the freshly mounted editor.
+    const { from, to } = editor.state.selection;
     editor.commands.setContent(
       {
         type: 'doc',
@@ -414,6 +420,14 @@ export function ActiveBlockEditor({
         ),
       },
       { emitUpdate: false },
+    );
+    const limit = editor.state.doc.content.size;
+    const restoredFrom = Math.min(from, limit);
+    const restoredTo = Math.min(to, limit);
+    editor.view.dispatch(
+      editor.state.tr.setSelection(
+        TextSelection.create(editor.state.doc, restoredFrom, restoredTo),
+      ),
     );
   }, [editor, externalContent, runtime]);
 

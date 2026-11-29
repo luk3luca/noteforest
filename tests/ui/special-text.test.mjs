@@ -94,7 +94,7 @@ async function typeInBlank(blockId, text) {
  */
 async function activateBlock(blockId) {
   const prose = card(blockId).locator('.nf-block-prose').first();
-  await prose.scrollIntoViewIfNeeded();
+  await card(blockId).evaluate((element) => element.scrollIntoView({ block: 'center' }));
   await prose.click();
   await page.waitForFunction(
     (id) => {
