@@ -622,6 +622,11 @@ function EditorSurface({
       setActiveEditBlockId(null);
       return;
     }
+    if (runtime.selectedBlockId === null) {
+      // Entering a surface with no block selection must not leave a caret in
+      // whatever static block happened to hold the DOM selection before.
+      window.getSelection()?.removeAllRanges();
+    }
     const selected = runtime.selectedBlockId;
     const scrollTop = getScroll(runtime.packagePath);
     requestAnimationFrame(() => {
