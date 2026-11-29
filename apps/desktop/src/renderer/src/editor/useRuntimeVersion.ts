@@ -75,6 +75,8 @@ export function useRuntimeBlockSnapshot(
     anchors: Record<string, Anchor> | undefined;
     blocks: Record<string, ContentBlock> | undefined;
     hasRefs: boolean;
+    calloutParentId: string | null;
+    calloutParentBlock: ContentBlock | undefined;
     token: number;
   }>({
     block: undefined,
@@ -82,6 +84,8 @@ export function useRuntimeBlockSnapshot(
     anchors: undefined,
     blocks: undefined,
     hasRefs: false,
+    calloutParentId: null,
+    calloutParentBlock: undefined,
     token: 0,
   });
 
@@ -97,19 +101,32 @@ export function useRuntimeBlockSnapshot(
         doc.branches !== prev.branches ||
         doc.anchors !== prev.anchors;
       let hasRefs = prev.hasRefs;
+      let calloutParentId = prev.calloutParentId;
       if (doc.branches !== prev.branches) {
         hasRefs = false;
+        calloutParentId = null;
         for (const branch of Object.values(doc.branches)) {
           if (
             branch.role === 'reference' &&
             (branch.source.blockId === blockId || branch.targetBlockId === blockId)
           ) {
             hasRefs = true;
-            break;
+          }
+          if (
+            branch.role === 'primary' &&
+            branch.targetBlockId === blockId &&
+            branch.source.anchorId !== undefined
+          ) {
+            calloutParentId = branch.source.blockId;
           }
         }
       }
+      const calloutParentBlock =
+        calloutParentId !== null ? doc.blocks[calloutParentId] : undefined;
       if (!changed && hasRefs && doc.blocks !== prev.blocks) {
+        changed = true;
+      }
+      if (!changed && calloutParentBlock !== prev.calloutParentBlock) {
         changed = true;
       }
       if (changed) {
@@ -119,6 +136,8 @@ export function useRuntimeBlockSnapshot(
           anchors: doc.anchors,
           blocks: doc.blocks,
           hasRefs,
+          calloutParentId,
+          calloutParentBlock,
           token: prev.token + 1,
         };
       }

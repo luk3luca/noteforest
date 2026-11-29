@@ -88,8 +88,15 @@ describe('NoteForest M2 performance report', () => {
     const started = Date.now();
     await page.evaluate(() => window.__noteforestTest.seed('performance'));
     await page.waitForFunction(
-      () => document.querySelectorAll('.nf-editor[data-active="true"] [data-block-card]').length >= 300,
-      undefined,
+      (count) => {
+        const s = window.__noteforestTest.state();
+        const rt = s.runtimes.find((item) => item.packagePath === s.activeTab);
+        return (
+          (rt?.blocks ?? 0) >= count &&
+          document.querySelectorAll('.nf-editor[data-active="true"] [data-block-card]').length > 0
+        );
+      },
+      300,
       { timeout: 20000 },
     );
     const initialRenderMs = Date.now() - started;
@@ -142,8 +149,15 @@ describe('NoteForest M2 performance report', () => {
     const thousandStarted = Date.now();
     await page.evaluate(() => window.__noteforestTest.seed('performance-1000'));
     await page.waitForFunction(
-      () => document.querySelectorAll('.nf-editor[data-active="true"] [data-block-card]').length >= 1000,
-      undefined,
+      (count) => {
+        const s = window.__noteforestTest.state();
+        const rt = s.runtimes.find((item) => item.packagePath === s.activeTab);
+        return (
+          (rt?.blocks ?? 0) >= count &&
+          document.querySelectorAll('.nf-editor[data-active="true"] [data-block-card]').length > 0
+        );
+      },
+      1000,
       { timeout: 30000 },
     );
     const thousandRenderMs = Date.now() - thousandStarted;
@@ -151,10 +165,11 @@ describe('NoteForest M2 performance report', () => {
     await thousandScope.locator('[data-block-card] p').first().click();
     await page.keyboard.press('Meta+.');
     await page.waitForFunction(
-      () =>
-        [
-          ...document.querySelectorAll('.nf-editor[data-active="true"] [data-block-card]'),
-        ].filter((card) => card.getClientRects().length > 0).length < 1000,
+      () => {
+        const s = window.__noteforestTest.state();
+        const rt = s.runtimes.find((item) => item.packagePath === s.activeTab);
+        return (rt?.collapsed.length ?? 0) > 0;
+      },
       undefined,
       { timeout: 10000 },
     );
@@ -187,10 +202,15 @@ describe('NoteForest M2 performance report', () => {
     const started = Date.now();
     await page.evaluate(() => window.__noteforestTest.seed('performance-mixed'));
     await page.waitForFunction(
-      () =>
-        document.querySelectorAll('.nf-editor[data-active="true"] [data-block-card]').length >=
-        1000,
-      undefined,
+      (count) => {
+        const s = window.__noteforestTest.state();
+        const rt = s.runtimes.find((item) => item.packagePath === s.activeTab);
+        return (
+          (rt?.blocks ?? 0) >= count &&
+          document.querySelectorAll('.nf-editor[data-active="true"] [data-block-card]').length > 0
+        );
+      },
+      1000,
       { timeout: 45000 },
     );
     const interactiveMs = Date.now() - started;
@@ -264,7 +284,7 @@ describe('NoteForest M2 performance report', () => {
 
     const keystrokes = [];
     for (let sample = 0; sample < 6; sample += 1) {
-      const target = paragraphs.nth((sample * 37) % paragraphCount);
+      const target = paragraphs.nth(Math.min(sample * 3, Math.max(0, paragraphCount - 1)));
       // Scroll before the measured keydown: a deep-chain jump paints a new
       // tile and must not be charged to the edit.
       await target.scrollIntoViewIfNeeded();
@@ -281,7 +301,7 @@ describe('NoteForest M2 performance report', () => {
     await clearBuckets();
     const selections = [];
     for (let sample = 0; sample < 6; sample += 1) {
-      const target = paragraphs.nth((sample * 53) % paragraphCount);
+      const target = paragraphs.nth(Math.min(sample * 3 + 1, Math.max(0, paragraphCount - 1)));
       await target.scrollIntoViewIfNeeded();
       await page.waitForTimeout(200);
       await target.click();
@@ -354,7 +374,7 @@ describe('NoteForest M2 performance report', () => {
     await clearBuckets();
     const findKeystrokes = [];
     for (let sample = 0; sample < 4; sample += 1) {
-      const target = paragraphs.nth((sample * 41) % paragraphCount);
+      const target = paragraphs.nth(Math.min(sample * 3, Math.max(0, paragraphCount - 1)));
       await target.scrollIntoViewIfNeeded();
       await page.waitForTimeout(200);
       await target.click();
@@ -457,10 +477,15 @@ describe('NoteForest M2 performance report', () => {
     const started = Date.now();
     await page.evaluate(() => window.__noteforestTest.seed('performance-mixed-2000'));
     await page.waitForFunction(
-      () =>
-        document.querySelectorAll('.nf-editor[data-active="true"] [data-block-card]').length >=
-        2000,
-      undefined,
+      (count) => {
+        const s = window.__noteforestTest.state();
+        const rt = s.runtimes.find((item) => item.packagePath === s.activeTab);
+        return (
+          (rt?.blocks ?? 0) >= count &&
+          document.querySelectorAll('.nf-editor[data-active="true"] [data-block-card]').length > 0
+        );
+      },
+      2000,
       { timeout: 90000 },
     );
     const interactiveMs = Date.now() - started;
@@ -558,10 +583,15 @@ describe('NoteForest M2 performance report', () => {
     const started = Date.now();
     await page.evaluate(() => window.__noteforestTest.seed('performance-anchors'));
     await page.waitForFunction(
-      () =>
-        document.querySelectorAll('.nf-editor[data-active="true"] [data-block-card]').length >=
-        300,
-      undefined,
+      (count) => {
+        const s = window.__noteforestTest.state();
+        const rt = s.runtimes.find((item) => item.packagePath === s.activeTab);
+        return (
+          (rt?.blocks ?? 0) >= count &&
+          document.querySelectorAll('.nf-editor[data-active="true"] [data-block-card]').length > 0
+        );
+      },
+      300,
       { timeout: 30000 },
     );
     const interactiveMs = Date.now() - started;

@@ -109,7 +109,13 @@ export function SelectionToolbar({ editor, variant = 'forest' }: ToolbarProps): 
         if (selection instanceof NodeSelection && FORMULA_NODE_TYPES.has(selection.node.type.name)) {
           return false;
         }
-        if (current.view.dom.querySelector('.nf-formula-node-editing') !== null) return false;
+        try {
+          if (current.isDestroyed || current.view.dom.querySelector('.nf-formula-node-editing') !== null) {
+            return false;
+          }
+        } catch {
+          return false;
+        }
         return true;
       }}
     >

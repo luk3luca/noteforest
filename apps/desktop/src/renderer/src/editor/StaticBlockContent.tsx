@@ -854,6 +854,17 @@ export const StaticBlockContent = memo(function StaticBlockContent({
   };
 
   const rootClassName = className ? `nf-block-prose ${className}` : 'nf-block-prose';
+  const children = content.children ?? [];
 
-  return <div className={rootClassName}>{renderNodes(content.children ?? [], [], context)}</div>;
+  return (
+    <div className={rootClassName}>
+      {children.length > 0 ? (
+        renderNodes(children, [], context)
+      ) : (
+        <p data-nf-path="0">
+          <br className="ProseMirror-trailingBreak" />
+        </p>
+      )}
+    </div>
+  );
 });

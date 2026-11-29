@@ -39,6 +39,7 @@ import { ContinuousTreeView } from './ContinuousTreeView';
 import { clearEditorChapterFocus, useEditorFocusChapterId } from './editor-ui';
 import type { DocumentRuntime } from '../state/runtime';
 import { useShell, currentFindResult, findSurfaceActive } from '../state/shell';
+import { overlayOwnsCommands } from '../shell/overlay-owner';
 import { useSettingsStore } from '../state/settings';
 import type { InteractionMode } from '../../../shared/view-state';
 import {
@@ -46,7 +47,9 @@ import {
   openBlockMenu,
   openChapterMenu,
   openReferenceMenu,
+  redoActive,
   requestBlockDelete,
+  undoActive,
 } from '../actions';
 import { editingEnabledFor, readOnlyReasonTitle } from '../lib/editability';
 import { showsChapterCanvas } from '../lib/chapters';
@@ -191,10 +194,47 @@ export function DocumentEditor({ runtime, active }: DocumentEditorProps): JSX.El
     <ContinuousEmptyDocument runtime={runtime} editingEnabled={editingEnabled} />
   );
 
+  useEffect(() => {
+    if (!active || !continuousVisible || !editingEnabled) return undefined;
+    const onWindowKeyDown = (event: globalThis.KeyboardEvent): void => {
+      if (event.defaultPrevented || overlayOwnsCommands()) return;
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.key.toLowerCase() !== 'z') {
+        return;
+      }
+      const target = event.target instanceof Element ? event.target : null;
+      if (target !== null && target.closest('.nf-editor') !== null) return;
+      if (
+        target !== null &&
+        target.closest('input, textarea, select, [contenteditable="true"]') !== null
+      ) {
+        return;
+      }
+      event.preventDefault();
+      if (event.shiftKey) redoActive();
+      else undoActive();
+    };
+    window.addEventListener('keydown', onWindowKeyDown);
+    return () => window.removeEventListener('keydown', onWindowKeyDown);
+  }, [active, continuousVisible, editingEnabled]);
+
   const handleSurfaceKeyDown = useCallback(
     (event: KeyboardEvent<HTMLDivElement>): void => {
       if (!active || !continuousVisible) return;
       const target = event.target instanceof Element ? event.target : null;
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 'z') {
+        if (event.defaultPrevented) return;
+        if (
+          target !== null &&
+          target.closest('input, textarea, select, [data-formula-source], [data-code-language-input]') !== null
+        ) {
+          return;
+        }
+        if (!editingEnabled) return;
+        event.preventDefault();
+        if (event.shiftKey) redoActive();
+        else undoActive();
+        return;
+      }
       if (target !== null && target.closest('.nf-single-block-prosemirror') !== null) {
         return;
       }
@@ -215,7 +255,7 @@ export function DocumentEditor({ runtime, active }: DocumentEditorProps): JSX.El
           target === null ||
           target.closest('input, textarea, [data-formula-source], [data-code-language-input]') === null
         ) {
-          setActiveEditBlockId(null);
+          runtime.focusBlock(blockId, { select: true, scroll: false });
         }
         return;
       }
@@ -254,6 +294,22 @@ export function DocumentEditor({ runtime, active }: DocumentEditorProps): JSX.El
             if (!outcome.ok) toast.error(outcome.message ?? 'Could not add sibling block.');
           });
         }
+        return;
+      }
+      if (
+        event.altKey &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.shiftKey &&
+        (event.key === 'ArrowUp' || event.key === 'ArrowDown')
+      ) {
+        if (!runtime.editable || interactionMode !== 'edit') return;
+        if (target !== null && target.closest('button, a, input, textarea, select') !== null) return;
+        event.preventDefault();
+        const direction = event.key === 'ArrowUp' ? -1 : 1;
+        void runtime.reorderSibling(blockId, direction).then((outcome) => {
+          if (!outcome.ok) toast.error(outcome.message ?? 'Could not reorder the block.');
+        });
         return;
       }
       if (event.key === 'Tab') {
@@ -457,6 +513,7 @@ function EditorSurface({
   const handleActivateBlock = useCallback(
     (blockId: string, placement: InitialCaretPlacement) => {
       if (!editingEnabled) return;
+      editRestoreRef.current = null;
       runtime.markSelectionExplicit();
       runtime.selectBlock(blockId);
       setInitialPlacement(placement);
@@ -466,8 +523,8 @@ function EditorSurface({
   );
 
   const editRestoreRef = useRef<{ blockId: string; caretPos: number } | null>(null);
-  const handleDeactivateBlock = useCallback((blockId: string, caretPos?: number) => {
-    if (caretPos !== undefined) editRestoreRef.current = { blockId, caretPos };
+  const handleDeactivateBlock = useCallback((blockId: string, _caretPos?: number) => {
+    editRestoreRef.current = null;
     setActiveEditBlockId((current) => (current === blockId ? null : current));
   }, []);
 
@@ -588,8 +645,18 @@ function EditorSurface({
     const restoreContinuousScroll =
       changed && visible && wasVisible ? scrollRef.current?.scrollTop ?? null : null;
     if (interactionMode === 'read') {
+      if (
+        activeEditBlockIdRef.current !== null &&
+        activeEditorRef.current !== null &&
+        !activeEditorRef.current.isDestroyed
+      ) {
+        editRestoreRef.current = {
+          blockId: activeEditBlockIdRef.current,
+          caretPos: activeEditorRef.current.state.selection.from,
+        };
+      }
       setActiveEditBlockId(null);
-    } else if (changed && editingEnabled && editRestoreRef.current !== null) {
+    } else if (changed && editingEnabled && visible && editRestoreRef.current !== null) {
       // Read mounts zero editors. Returning to Edit remounts the one that was
       // active and restores its ProseMirror caret position.
       const restore = editRestoreRef.current;

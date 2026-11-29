@@ -1803,18 +1803,19 @@ describe('NoteForest M3h1 callout placement undo', () => {
     await h.waitCanonicalBlockCount(11);
     await waitHistoryState({
       lastHistoryOperation: 'text',
-      canUndoText: true,
+      canUndoText: false,
       canUndoStructural: true,
       blocks: 11,
     });
 
-    // The second undo is the earlier text edit in the child that stayed right.
+    // The second undo reaches the earlier text edit in the child that stayed
+    // right via the per-block structural undo fallback (ADR-0008).
     await page.keyboard.press('Meta+z');
     await h.waitEditorText('RZ', false);
     await h.waitBlockCount(11);
     await h.waitCanonicalBlockCount(11);
     await waitHistoryState({
-      lastHistoryOperation: 'text',
+      lastHistoryOperation: 'structural',
       canUndoText: false,
       canUndoStructural: true,
       blocks: 11,

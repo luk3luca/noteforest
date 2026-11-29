@@ -22,6 +22,7 @@
  */
 
 import type { Editor } from '@tiptap/core';
+import { notifyEditorCommitSync } from '../editor/bindings';
 import type {
   AnchorBinding,
   AnchorIndex,
@@ -740,7 +741,9 @@ export class DocumentRuntime {
     });
   }
 
-  private async commitContentInternal(): Promise<boolean> {
+  private async commitContentInternal(options?: {
+    recordUndoBeforeStructural?: boolean;
+  }): Promise<boolean> {
     if (!this.editable || this.saves.isDisposed) return true;
     if (this.singleBlockMode) {
       const changes: ContentChange[] = [];
@@ -755,6 +758,9 @@ export class DocumentRuntime {
           if (this.session.contentChanged(activeId, merged)) {
             changes.push({ blockId: activeId, content: merged });
           }
+          notifyEditorCommitSync(this.editor, merged, {
+            recordUndo: options?.recordUndoBeforeStructural === true,
+          });
           this.pendingSingleBlockCommits.delete(activeId);
         }
       }
@@ -883,6 +889,9 @@ export class DocumentRuntime {
    * `queue.run`; committing text first keeps the command's base revision exact.
    */
   private async runCommandInternal(command: DocumentCommand): Promise<ApplyResult> {
+    if (this.singleBlockMode) {
+      await this.commitContentInternal({ recordUndoBeforeStructural: true });
+    }
     const result = await this.session.execute(command);
     if (result.ok && result.document !== undefined) {
       this.mergeAvailability(result.assetAvailability, result.document);
@@ -2231,6 +2240,7 @@ export class DocumentRuntime {
       { type: 'block.editContent', blockId, content: previousContent },
       { focusBlockId: blockId },
     );
+    this.scheduleSave();
     this.version += 1;
     this.notify();
   }

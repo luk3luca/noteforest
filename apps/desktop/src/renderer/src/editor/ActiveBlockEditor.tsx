@@ -1,6 +1,6 @@
 import type { ContentNode } from '@noteforest/core';
 import type { Editor } from '@tiptap/core';
-import { Fragment, Slice, type Node as PMNode } from '@tiptap/pm/model';
+import { DOMSerializer, Fragment, Slice, type Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { NodeSelection, TextSelection } from '@tiptap/pm/state';
 import { EditorContent, useEditor } from '@tiptap/react';
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
@@ -13,6 +13,7 @@ import {
   type PMNode,
 } from '../lib/adapter';
 import { imageFilesFromDataTransfer } from '../lib/image';
+import { writeClipboardHtml } from '../lib/clipboard';
 import { rememberCopiedImages, scheduleImageClipboardRepair } from '../lib/image-clipboard';
 import { insertImagesFromFiles } from '../lib/image-insert';
 import { blockContentFromEditorJson } from '../lib/page-edit';
@@ -21,6 +22,7 @@ import {
   clearEditorBindings,
   setEditorBindings,
   setEditorBlockId,
+  setEditorCommitSync,
   type EditorBindings,
 } from './bindings';
 import { setEditorInteractionMode, setEditorSelectedBlock } from './editor-ui';
@@ -35,7 +37,7 @@ const COMMIT_DEBOUNCE_MS = 220;
 const PASTED_BLOCK_NODE_TYPES = new Set(['blockMath', 'codeBlock', 'table']);
 
 /** Find a real text caret near a position that may sit next to atomic nodes. */
-function textCaretNear(doc: PMNode, pos: number): TextSelection | null {
+function textCaretNear(doc: ProseMirrorNode, pos: number): TextSelection | null {
   const limit = doc.content.size;
   for (let distance = 0; distance <= 256; distance += 1) {
     for (const candidate of [pos - distance, pos + distance]) {
@@ -73,7 +75,9 @@ function applyInitialPlacement(
   if (!editor.isEditable || editor.isDestroyed) return;
   const { view } = editor;
   if (placement === undefined || placement === null || placement.kind === 'start') {
-    view.dispatch(view.state.tr.setSelection(TextSelection.atStart(view.state.doc)));
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.atStart(view.state.doc)).setMeta('addToHistory', false),
+    );
     view.dom.focus({ preventScroll: true });
     return;
   }
@@ -82,14 +86,16 @@ function applyInitialPlacement(
     // (formula, image). Keep a text caret so the next keystroke or paste does
     // not silently replace that node.
     const caret = TextSelection.near(view.state.doc.resolve(view.state.doc.content.size), -1);
-    view.dispatch(view.state.tr.setSelection(caret));
+    view.dispatch(view.state.tr.setSelection(caret).setMeta('addToHistory', false));
     view.dom.focus({ preventScroll: true });
     return;
   }
   if (placement.kind === 'offset') {
     const maxPos = view.state.doc.content.size;
     const pos = Math.max(0, Math.min(placement.pos, maxPos));
-    const tr = view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(pos)));
+    const tr = view.state.tr
+      .setSelection(TextSelection.near(view.state.doc.resolve(pos)))
+      .setMeta('addToHistory', false);
     view.dispatch(tr);
     view.dom.focus({ preventScroll: true });
     return;
@@ -110,9 +116,11 @@ function applyInitialPlacement(
     }
     const atEnd = pos + node.nodeSize - 1;
     view.dispatch(
-      view.state.tr.setSelection(
-        TextSelection.near(view.state.doc.resolve(Math.min(atEnd, view.state.doc.content.size))),
-      ),
+      view.state.tr
+        .setSelection(
+          TextSelection.near(view.state.doc.resolve(Math.min(atEnd, view.state.doc.content.size))),
+        )
+        .setMeta('addToHistory', false),
     );
     view.dom.focus({ preventScroll: true });
     return;
@@ -120,9 +128,9 @@ function applyInitialPlacement(
   view.dom.focus({ preventScroll: true });
   const hit = view.posAtCoords({ left: placement.x, top: placement.y });
   if (hit !== null) {
-    const tr = view.state.tr.setSelection(
-      TextSelection.near(view.state.doc.resolve(hit.pos)),
-    );
+    const tr = view.state.tr
+      .setSelection(TextSelection.near(view.state.doc.resolve(hit.pos)))
+      .setMeta('addToHistory', false);
     view.dispatch(tr);
   } else {
     editor.commands.focus('end', { scrollIntoView: false });
@@ -160,6 +168,7 @@ export function ActiveBlockEditor({
   onBlurRef.current = onBlur;
 
   const dirtyRef = useRef(false);
+  const hasUserEditedRef = useRef(false);
   const latestJsonRef = useRef<PMNode | null>(null);
   const commitTimerRef = useRef<number | null>(null);
 
@@ -168,6 +177,7 @@ export function ActiveBlockEditor({
     const base = block?.content ?? { type: 'doc', children: [] };
     baseContentRef.current = base;
     sessionStartContentRef.current = base;
+    hasUserEditedRef.current = false;
     initialContentRef.current = {
       blockId,
       content: blockBodyContent(
@@ -264,6 +274,35 @@ export function ActiveBlockEditor({
         },
         handleDOMEvents: {
           keydown: (_view, event) => {
+            if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey) {
+              const lowerKey = event.key.toLowerCase();
+              if (lowerKey === 'c' || lowerKey === 'x') {
+                const target = event.target;
+                if (
+                  target instanceof Element &&
+                  target.closest('input, textarea, select, [data-formula-source], [data-code-language-input]')
+                ) {
+                  return false;
+                }
+                const current = editorRef.current;
+                if (current !== null && current.state.selection instanceof NodeSelection) {
+                  event.preventDefault();
+                  rememberCopiedImages(current, runtime.packagePath);
+                  const slice = current.state.selection.content();
+                  const div = document.createElement('div');
+                  div.appendChild(
+                    DOMSerializer.fromSchema(current.state.schema).serializeFragment(slice.content),
+                  );
+                  const html = div.innerHTML;
+                  const text = slice.content.textBetween(0, slice.content.size, '\n\n');
+                  writeClipboardHtml(html, text);
+                  if (lowerKey === 'x' && current.isEditable) {
+                    current.commands.deleteSelection();
+                  }
+                  return true;
+                }
+              }
+            }
             if (event.key !== 'Escape') return false;
             const target = event.target;
             if (
@@ -326,6 +365,7 @@ export function ActiveBlockEditor({
           });
         }
         dirtyRef.current = true;
+        hasUserEditedRef.current = true;
         latestJsonRef.current = updated.getJSON() as PMNode;
         runtime.noteEditorUpdate();
         scheduleCommit();
@@ -339,18 +379,43 @@ export function ActiveBlockEditor({
     editorRef.current = editor;
     setEditorBlockId(editor, blockId);
     setEditorBindings(editor, bindings);
+    setEditorCommitSync(editor, (committed, syncOptions) => {
+      clearCommitTimer();
+      dirtyRef.current = false;
+      baseContentRef.current = committed;
+      if (syncOptions?.recordUndo && hasUserEditedRef.current) {
+        runtime.recordBlockEditUndo(
+          blockId,
+          sessionStartContentRef.current,
+          committed,
+        );
+        sessionStartContentRef.current = committed;
+        hasUserEditedRef.current = false;
+      }
+    });
     setEditorInteractionMode(editor, editable ? 'edit' : 'read');
     setEditorSelectedBlock(editor, blockId, editable);
     onEditorReady?.(editor);
     let focusFrame = 0;
     if (editableRef.current) {
-      if (editor.view.dom.isConnected) {
+      let connected = false;
+      try {
+        connected = !editor.isDestroyed && editor.view.dom.isConnected;
+      } catch {
+        connected = false;
+      }
+      if (connected) {
         applyInitialPlacement(editor, initialPlacementRef.current);
       } else {
         focusFrame = requestAnimationFrame(() => {
           focusFrame = 0;
-          if (!editor.isDestroyed && editableRef.current && editor.view.dom.isConnected) {
-            applyInitialPlacement(editor, initialPlacementRef.current);
+          if (editor.isDestroyed || !editableRef.current) return;
+          try {
+            if (editor.view.dom.isConnected) {
+              applyInitialPlacement(editor, initialPlacementRef.current);
+            }
+          } catch {
+            // View was not mounted or was torn down before the frame fired.
           }
         });
       }
@@ -367,29 +432,38 @@ export function ActiveBlockEditor({
       }
     };
 
-    const editorDom = editor.view.dom;
+    const editorDom = (() => {
+      try {
+        return editor.isDestroyed ? null : editor.view.dom;
+      } catch {
+        return null;
+      }
+    })();
     editor.on('blur', handleBlur);
-    editorDom.addEventListener('pointerdown', clearAnchorOnInteraction, true);
-    editorDom.addEventListener('keydown', clearAnchorOnInteraction, true);
+    editorDom?.addEventListener('pointerdown', clearAnchorOnInteraction, true);
+    editorDom?.addEventListener('keydown', clearAnchorOnInteraction, true);
 
     return () => {
       if (focusFrame !== 0) cancelAnimationFrame(focusFrame);
       editor.off('blur', handleBlur);
-      editorDom.removeEventListener('pointerdown', clearAnchorOnInteraction, true);
-      editorDom.removeEventListener('keydown', clearAnchorOnInteraction, true);
+      editorDom?.removeEventListener('pointerdown', clearAnchorOnInteraction, true);
+      editorDom?.removeEventListener('keydown', clearAnchorOnInteraction, true);
       flushCommit();
-      runtime.recordBlockEditUndo(
-        blockId,
-        sessionStartContentRef.current,
-        baseContentRef.current,
-      );
+      if (hasUserEditedRef.current) {
+        runtime.recordBlockEditUndo(
+          blockId,
+          sessionStartContentRef.current,
+          baseContentRef.current,
+        );
+      }
+      hasUserEditedRef.current = false;
       sessionStartContentRef.current = baseContentRef.current;
       clearEditorBindings(editor);
-      onBlur?.(blockId, editor.state.selection.from);
+      setEditorCommitSync(editor, null);
       onEditorDestroy?.(editor);
       if (editorRef.current === editor) editorRef.current = null;
     };
-  }, [editor, runtime, blockId, bindings, editable, flushCommit, onEditorReady, onEditorDestroy, onBlur]);
+  }, [editor, runtime, blockId, bindings, editable, flushCommit, onEditorReady, onEditorDestroy]);
 
   useEffect(() => {
     if (editor === null || editor.isDestroyed) return;
@@ -405,7 +479,12 @@ export function ActiveBlockEditor({
   const externalContent = block?.content;
   useEffect(() => {
     if (editor === null || editor.isDestroyed || externalContent === undefined) return;
-    if (externalContent === baseContentRef.current || dirtyRef.current) return;
+    if (
+      JSON.stringify(externalContent) === JSON.stringify(baseContentRef.current) ||
+      dirtyRef.current
+    ) {
+      return;
+    }
     baseContentRef.current = externalContent;
     sessionStartContentRef.current = externalContent;
     // A canonical update arriving after a tab/block switch must not discard a
@@ -424,11 +503,15 @@ export function ActiveBlockEditor({
     const limit = editor.state.doc.content.size;
     const restoredFrom = Math.min(from, limit);
     const restoredTo = Math.min(to, limit);
-    editor.view.dispatch(
-      editor.state.tr.setSelection(
-        TextSelection.create(editor.state.doc, restoredFrom, restoredTo),
-      ),
-    );
+    try {
+      editor.view.dispatch(
+        editor.state.tr
+          .setSelection(TextSelection.create(editor.state.doc, restoredFrom, restoredTo))
+          .setMeta('addToHistory', false),
+      );
+    } catch {
+      // View unmounted before selection restore.
+    }
   }, [editor, externalContent, runtime]);
 
   return (

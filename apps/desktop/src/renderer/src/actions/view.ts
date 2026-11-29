@@ -21,6 +21,7 @@ import { markdownHistory } from '../markdown/markdown-editor-registry';
 import { pageStatusFor, stepPageZoom } from '../page/page-status';
 import { withBody, type PMNode } from '../lib/adapter';
 import { blockContentFromEditorJson } from '../lib/page-edit';
+import { notifyEditorCommitSync } from '../editor/bindings';
 import { shell, activeRuntime, report, blockedByReadMode } from './shared.js';
 
 export function toggleSidebar(): void {
@@ -496,7 +497,18 @@ function applyTextHistory(
   const editor = runtime.editor;
   if (editor === null) return false;
   const applied = action === 'undo' ? editor.commands.undo() : editor.commands.redo();
-  if (applied) runtime.markTextHistory();
+  if (applied) {
+    runtime.markTextHistory();
+    if (runtime.singleBlockMode && runtime.activeEditorBlockId !== null) {
+      const blockId = runtime.activeEditorBlockId;
+      const block = runtime.document.blocks[blockId];
+      if (block !== undefined) {
+        const merged = blockContentFromEditorJson(block.content, editor.getJSON() as PMNode);
+        notifyEditorCommitSync(editor, merged);
+        runtime.commitActiveBlockContent(blockId, merged);
+      }
+    }
+  }
   return applied;
 }
 

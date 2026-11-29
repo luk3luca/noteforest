@@ -1622,6 +1622,8 @@ describe('M4b1a2 Read-mode global gating', () => {
     // F1 formula: open the source in Edit with an unsaved draft, then Read.
     await page.keyboard.press('Meta+e');
     await waitViewMode(packagePath, 'continuous', 'edit');
+    await formula.click();
+    await page.waitForSelector(`[data-block-card="${formulaId}"] .nf-single-block-prosemirror`);
     await formula.dblclick();
     await formulaSource.waitFor();
     await formulaSource.fill('y^3');
@@ -1676,6 +1678,8 @@ describe('M4b1a2 Read-mode global gating', () => {
     // with the canonical LaTeX.
     await page.keyboard.press('Meta+e');
     await waitViewMode(packagePath, 'continuous', 'edit');
+    await formula.click();
+    await page.waitForSelector(`[data-block-card="${formulaId}"] .nf-single-block-prosemirror`);
     await formula.dblclick();
     await formulaSource.waitFor();
     assert.equal(await formulaSource.inputValue(), 'x^2');
@@ -1825,7 +1829,8 @@ describe('M4b1a2 Read-mode global gating', () => {
     await waitViewMode(packagePath, 'continuous', 'edit');
     assert.equal(await addChapter.isDisabled(), false);
     assert.equal(await addBlock.isDisabled(), false);
-    await page.locator('.nf-editor[data-active="true"] .nf-prosemirror').click();
+    await page.locator('.nf-editor[data-active="true"] .nf-block-prose').first().click();
+    await page.waitForSelector('.nf-editor[data-active="true"] .nf-single-block-prosemirror');
     await page.keyboard.press('Meta+z');
     await h.waitCanonicalBlockCount(before.blocks);
   });
