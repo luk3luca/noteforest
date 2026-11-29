@@ -936,7 +936,7 @@ describe('NoteForest M2 shell, layout, and accessibility', () => {
     // needs horizontal scroll at 1440.
     const deepCard = h.activeEditor().locator('[data-depth="3"]').first();
     const deepId = await deepCard.getAttribute('data-block-card');
-    await deepCard.click();
+    await deepCard.locator('.nf-block-prose p').first().click();
     assert.ok(deepId !== null);
     await h.waitSelected(deepId);
     // Selection is set before the clicked block's live editor mounts. Wait for

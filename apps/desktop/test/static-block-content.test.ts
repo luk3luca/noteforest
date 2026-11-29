@@ -299,7 +299,9 @@ describe('StaticBlockContent', () => {
     });
 
     expect(html).toContain('<span class="nf-find-hit">Eigen</span>');
-    expect(html).toContain('<span class="nf-find-hit" data-find-current="true">eigen</span>');
+    expect(html).toContain(
+      '<span class="nf-find-hit nf-find-hit-current" data-find-current="true">eigen</span>',
+    );
     expect(html).toContain('const <span class="nf-find-hit">eigen</span> = 1;');
   });
 });

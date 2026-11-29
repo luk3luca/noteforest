@@ -1270,14 +1270,14 @@ describe('NoteForest M3c3b4 image UX and asset lifecycle', () => {
 
     // Same-document paste keeps the existing record; no second asset is added.
     await clickImage(sourceBlock, 0);
-    await page.keyboard.press('Meta+C');
+    await page.keyboard.press('Meta+c');
     const sameTarget = 'm3c3b4-clipboard-same';
     await addTopLevelBlock(ui, sameTarget, {
       type: 'doc',
       children: [{ type: 'paragraph', children: [{ type: 'text', text: 'Paste here' }] }],
     });
     await focusBlock(sameTarget);
-    await page.keyboard.press('Meta+V');
+    await page.keyboard.press('Meta+v');
     await page.waitForSelector(`[data-block-card="${sameTarget}"] [data-image-node]`, {
       timeout: 10000,
     });
@@ -1299,10 +1299,10 @@ describe('NoteForest M3c3b4 image UX and asset lifecycle', () => {
 
     await switchTab('Linear algebra');
     await clickImage(sourceBlock, 0);
-    await page.keyboard.press('Meta+C');
+    await page.keyboard.press('Meta+c');
     await switchTab('Cross paste target');
     await focusBlock(targetBlock);
-    await page.keyboard.press('Meta+V');
+    await page.keyboard.press('Meta+v');
     await page.waitForSelector(`[data-block-card="${targetBlock}"] [data-image-node]`, {
       timeout: 10000,
     });
@@ -1345,7 +1345,7 @@ describe('NoteForest M3c3b4 image UX and asset lifecycle', () => {
     });
     await writeImageHtmlToClipboard(unknownId, 'Ghost image');
     await focusBlock(fallbackBlock);
-    await page.keyboard.press('Meta+V');
+    await page.keyboard.press('Meta+v');
     await page.waitForSelector(
       `[data-block-card="${fallbackBlock}"] [data-image-unavailable="cross-document-copy"]`,
       { timeout: 10000 },

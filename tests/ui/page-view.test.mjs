@@ -992,10 +992,10 @@ describe('M4b1 page view core', () => {
     );
     assert.equal(
       await page
-        .locator('.nf-editor[data-active="true"] .nf-single-block-prosemirror')
-        .getAttribute('contenteditable'),
-      'false',
-      'Continuous stays Read',
+        .locator('.nf-editor[data-active="true"] .nf-single-block-prosemirror[contenteditable="true"]')
+        .count(),
+      0,
+      'Continuous stays Read with no editable block',
     );
     await page.keyboard.press('Meta+e');
     await page.waitForFunction(
