@@ -329,7 +329,7 @@ function EditorSurface({
     if (req !== null && !req.select && runtime.document.blocks[req.blockId] !== undefined) {
       return req.blockId;
     }
-    if (active && runtime.restore === null) {
+    if (active && !runtime.hasRestore) {
       const blockIds = Object.keys(runtime.document.blocks);
       if (blockIds.length === 1) {
         const only = runtime.document.blocks[blockIds[0] ?? ''];

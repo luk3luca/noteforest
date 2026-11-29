@@ -570,6 +570,11 @@ export class DocumentRuntime {
     this.session.markTextHistory();
   }
 
+  /** Non-consuming check for a pending restore point. */
+  get hasRestore(): boolean {
+    return this.restorePoint !== null;
+  }
+
   get restore(): RestorePoint | null {
     const point = this.restorePoint;
     this.restorePoint = null;
