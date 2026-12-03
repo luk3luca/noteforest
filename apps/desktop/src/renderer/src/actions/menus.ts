@@ -849,6 +849,11 @@ export function openChapterMenu(
 ): void {
   const runtime = activeRuntime();
   if (runtime === null) return;
+  const chapters = runtime.document.chapters;
+  const chapterIndex = chapters.findIndex((chapter) => chapter.id === chapterId);
+  const canMoveUp = chapterIndex > 0;
+  const canMoveDown = chapterIndex >= 0 && chapterIndex < chapters.length - 1;
+  const canDelete = chapters.length > 1;
   shell().openContextMenu(
     anchor.x,
     anchor.y,
@@ -863,6 +868,33 @@ export function openChapterMenu(
           id: 'add-block',
           label: 'Add block',
           onSelect: () => report(runtime.addTopLevel(chapterId)),
+        },
+        { id: 'sep-chapter-reorder', label: '', separator: true },
+        {
+          id: 'move-chapter-up',
+          label: 'Move chapter up',
+          disabled: !canMoveUp,
+          ...(canMoveUp
+            ? { onSelect: () => report(runtime.reorderChapter(chapterId, -1)) }
+            : {}),
+        },
+        {
+          id: 'move-chapter-down',
+          label: 'Move chapter down',
+          disabled: !canMoveDown,
+          ...(canMoveDown
+            ? { onSelect: () => report(runtime.reorderChapter(chapterId, 1)) }
+            : {}),
+        },
+        { id: 'sep-chapter-delete', label: '', separator: true },
+        {
+          id: 'delete-chapter',
+          label: 'Delete chapter…',
+          danger: true,
+          disabled: !canDelete,
+          ...(canDelete
+            ? { onSelect: () => shell().openDialog({ kind: 'delete-chapter', chapterId }) }
+            : { description: 'A note needs at least one chapter.' }),
         },
       ],
       editingEnabledFor(runtime, shell().viewByDoc[runtime.packagePath]),

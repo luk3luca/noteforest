@@ -1834,5 +1834,87 @@ describe('M4b1a2 Read-mode global gating', () => {
     await page.keyboard.press('Meta+z');
     await h.waitCanonicalBlockCount(before.blocks);
   });
+
+  it('reorders chapters with undo/redo and deletes chapters with move-to-chapter or delete-blocks', async () => {
+    await launch('m4b1a2-chapters');
+    await ui.seedDemo();
+    await ui.showOutline();
+
+    const firstChapterRow = page.locator('.nf-tree-chapter-row').first();
+    await firstChapterRow.click({ button: 'right' });
+    await page.locator('.nf-menu').waitFor();
+    assert.equal(
+      await page.getByRole('menuitem', { name: 'Move chapter up' }).getAttribute('aria-disabled'),
+      'true',
+    );
+    assert.equal(
+      await page.getByRole('menuitem', { name: 'Move chapter down' }).getAttribute('aria-disabled'),
+      'true',
+    );
+    assert.equal(
+      await page.getByRole('menuitem', { name: /Delete chapter/ }).getAttribute('aria-disabled'),
+      'true',
+    );
+    await page.keyboard.press('Escape');
+    await page.locator('.nf-menu').waitFor({ state: 'detached' });
+
+    // Add a second chapter and move it up above the first.
+    await sendMenuCommand('new-chapter');
+    await page.waitForFunction(() => document.querySelectorAll('.nf-tree-chapter-row').length === 2);
+    const initialIds = await page
+      .locator('.nf-chapter[data-chapter-id]')
+      .evaluateAll((els) => els.map((el) => el.getAttribute('data-chapter-id')));
+    assert.equal(initialIds.length, 2);
+
+    await page.locator('.nf-tree-chapter-row').nth(1).click({ button: 'right' });
+    await page.locator('.nf-menu').waitFor();
+    await page.getByRole('menuitem', { name: 'Move chapter up' }).click();
+    await page.waitForFunction(
+      (expectedFirst) =>
+        document.querySelectorAll('.nf-chapter[data-chapter-id]')[0]?.getAttribute('data-chapter-id') ===
+        expectedFirst,
+      initialIds[1],
+    );
+
+    // Undo restores the original chapter order; redo swaps them back.
+    await page.keyboard.press('Meta+z');
+    await page.waitForFunction(
+      (expectedFirst) =>
+        document.querySelectorAll('.nf-chapter[data-chapter-id]')[0]?.getAttribute('data-chapter-id') ===
+        expectedFirst,
+      initialIds[0],
+    );
+    await page.keyboard.press('Meta+Shift+z');
+    await page.waitForFunction(
+      (expectedFirst) =>
+        document.querySelectorAll('.nf-chapter[data-chapter-id]')[0]?.getAttribute('data-chapter-id') ===
+        expectedFirst,
+      initialIds[1],
+    );
+
+    // Delete the first chapter (now initialIds[1]) while moving its block into the remaining chapter.
+    const countBeforeMoveDelete = (await activeRuntimeInfo()).blocks;
+    await page.locator('.nf-tree-chapter-row').first().click({ button: 'right' });
+    await page.locator('.nf-menu').waitFor();
+    await page.getByRole('menuitem', { name: /Delete chapter/ }).click();
+    await page.getByRole('dialog', { name: 'Delete chapter' }).waitFor();
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    await page.waitForFunction(() => document.querySelectorAll('.nf-tree-chapter-row').length === 1);
+    assert.equal((await activeRuntimeInfo()).blocks, countBeforeMoveDelete);
+
+    // Add another chapter and delete it along with its block.
+    await sendMenuCommand('new-chapter');
+    await page.waitForFunction(() => document.querySelectorAll('.nf-tree-chapter-row').length === 2);
+    const countBeforeFullDelete = (await activeRuntimeInfo()).blocks;
+    await page.locator('.nf-tree-chapter-row').nth(1).click({ button: 'right' });
+    await page.locator('.nf-menu').waitFor();
+    await page.getByRole('menuitem', { name: /Delete chapter/ }).click();
+    await page.getByRole('dialog', { name: 'Delete chapter' }).waitFor();
+    await page.getByLabel('Delete chapter and all its blocks').check();
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    await page.waitForFunction(() => document.querySelectorAll('.nf-tree-chapter-row').length === 1);
+    assert.equal((await activeRuntimeInfo()).blocks, countBeforeFullDelete - 1);
+    await h.waitSaved();
+  });
 });
 }

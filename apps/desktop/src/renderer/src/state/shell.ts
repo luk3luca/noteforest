@@ -89,6 +89,7 @@ export type DialogState =
   | { kind: 'health-issue'; rowId: string }
   | { kind: 'rename-document' }
   | { kind: 'rename-chapter'; chapterId: string }
+  | { kind: 'delete-chapter'; chapterId: string }
   | { kind: 'rename-block'; blockId: string }
   | { kind: 'link'; href: string }
   | { kind: 'math'; mathKind: 'inline' | 'block'; latex: string; pos: number | null }
