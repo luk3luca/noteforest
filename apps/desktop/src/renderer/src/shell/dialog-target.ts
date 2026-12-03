@@ -57,6 +57,7 @@ const ACTIVE_DOCUMENT: ReadonlySet<DialogKind> = new Set<DialogKind>([
   'image-alt',
   'rename-document',
   'rename-chapter',
+  'delete-chapter',
   'rename-block',
   'link',
   'math',

@@ -15,7 +15,7 @@ import { useEffect } from 'react';
 import { useShell } from '../state/shell';
 import { NewLibraryDialog, UnusedImagesDialog, NewFolderDialog, RenameFolderDialog, MoveVaultEntryDialog } from './dialogs/library.js';
 import { TrashDocumentDialog, OverwriteDialog, RestoreBackupDialog } from './dialogs/document.js';
-import { LinkReferenceDialog, MoveDialog, DeleteBlockDialog, RenameDialog } from './dialogs/block.js';
+import { LinkReferenceDialog, MoveDialog, DeleteBlockDialog, DeleteChapterDialog, RenameDialog } from './dialogs/block.js';
 import { LinkDialog, MathDialog, ImageAltDialog } from './dialogs/editor.js';
 
 function AutoCloseDialog({ onClose }: { onClose: () => void }): null {
@@ -374,6 +374,10 @@ export function Dialogs(): JSX.Element | null {
         onSave={(value) => void renameChapter(dialog.chapterId, value)}
       />
     );
+  }
+
+  if (dialog.kind === 'delete-chapter') {
+    return <DeleteChapterDialog runtime={target} chapterId={dialog.chapterId} onClose={close} />;
   }
 
   if (dialog.kind === 'rename-block') {

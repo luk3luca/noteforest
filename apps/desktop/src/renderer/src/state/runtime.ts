@@ -2144,6 +2144,38 @@ export class DocumentRuntime {
     });
   }
 
+  /** Reorder a chapter up (-1) or down (+1). Undoable via inverse chapter.reorder. */
+  async reorderChapter(chapterId: string, direction: -1 | 1): Promise<ApplyOutcome> {
+    const index = this.document.chapters.findIndex((item) => item.id === chapterId);
+    if (index < 0) return { ok: false, message: 'This chapter is gone.' };
+    const toIndex = index + direction;
+    if (toIndex < 0 || toIndex >= this.document.chapters.length) {
+      return {
+        ok: false,
+        message: direction < 0 ? 'Already the first chapter.' : 'Already the last chapter.',
+      };
+    }
+    return this.applyStructural({ type: 'chapter.reorder', chapterId, toIndex });
+  }
+
+  /**
+   * Delete a chapter, either rejecting if non-empty, moving its top-level
+   * blocks to another chapter, or deleting its blocks.
+   */
+  async deleteChapter(
+    chapterId: string,
+    blockHandling:
+      | { kind: 'reject-if-not-empty' }
+      | { kind: 'move-to-chapter'; chapterId: string }
+      | { kind: 'delete-blocks' },
+  ): Promise<ApplyOutcome> {
+    return this.applyStructural({
+      type: 'chapter.delete',
+      chapterId,
+      blockHandling,
+    });
+  }
+
   /**
    * Verify the ProseMirror buffer and the canonical document agree on the set
    * of block IDs. A mismatch is never kept: rebuild from canonical, drop the

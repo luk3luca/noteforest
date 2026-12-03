@@ -369,3 +369,114 @@ export function RenameDialog({
   );
 }
 
+export function DeleteChapterDialog({
+  runtime,
+  chapterId,
+  onClose,
+}: {
+  runtime: DocumentRuntime;
+  chapterId: string;
+  onClose: () => void;
+}): JSX.Element {
+  const chapters = runtime.document.chapters;
+  const chapterIndex = chapters.findIndex((candidate) => candidate.id === chapterId);
+  const chapter = chapterIndex >= 0 ? chapters[chapterIndex] : undefined;
+  const otherChapters = chapters.filter((candidate) => candidate.id !== chapterId);
+  const defaultTarget =
+    (chapterIndex > 0 ? chapters[chapterIndex - 1]?.id : otherChapters[0]?.id) ?? '';
+  const [mode, setMode] = useState<'move-to-chapter' | 'delete-blocks'>('move-to-chapter');
+  const [targetChapterId, setTargetChapterId] = useState(defaultTarget);
+  const blockCount = chapter?.topLevelBlockIds.length ?? 0;
+  const title = chapter?.title?.trim() || 'Untitled chapter';
+  const canDelete = chapter !== undefined && otherChapters.length > 0;
+
+  return (
+    <Frame
+      title="Delete chapter"
+      description={
+        blockCount > 0
+          ? 'Choose what happens to the blocks in this chapter.'
+          : 'This empty chapter will be removed.'
+      }
+      size="records"
+      focusSecondary
+      actions={
+        <>
+          <Button className="nf-button" data-dialog-secondary="true" onPress={onClose}>
+            Cancel
+          </Button>
+          <Button
+            className="nf-button nf-button-danger"
+            isDisabled={!canDelete || (blockCount > 0 && mode === 'move-to-chapter' && targetChapterId.length === 0)}
+            onPress={() => {
+              onClose();
+              if (blockCount === 0) {
+                report(runtime.deleteChapter(chapterId, { kind: 'reject-if-not-empty' }));
+                return;
+              }
+              if (mode === 'move-to-chapter') {
+                report(
+                  runtime.deleteChapter(chapterId, {
+                    kind: 'move-to-chapter',
+                    chapterId: targetChapterId,
+                  }),
+                );
+                return;
+              }
+              report(runtime.deleteChapter(chapterId, { kind: 'delete-blocks' }));
+            }}
+          >
+            Delete
+          </Button>
+        </>
+      }
+    >
+      <p className="nf-dialog-text">“{title}”</p>
+      {blockCount > 0 ? (
+        <fieldset className="nf-fieldset">
+          <legend className="nf-legend">
+            {blockCount === 1
+              ? 'What about its 1 top-level block?'
+              : `What about its ${blockCount} top-level blocks?`}
+          </legend>
+          <label className="nf-radio">
+            <input
+              type="radio"
+              name="delete-chapter-mode"
+              checked={mode === 'move-to-chapter'}
+              onChange={() => setMode('move-to-chapter')}
+            />
+            <span>Move blocks to another chapter</span>
+          </label>
+          {mode === 'move-to-chapter' && otherChapters.length > 0 ? (
+            <label className="nf-field">
+              <span className="nf-field-label">Destination chapter</span>
+              <select
+                className="nf-input"
+                aria-label="Destination chapter"
+                value={targetChapterId}
+                onChange={(event) => setTargetChapterId(event.target.value)}
+              >
+                {otherChapters.map((candidate) => (
+                  <option key={candidate.id} value={candidate.id}>
+                    {candidate.title?.trim() || 'Untitled chapter'}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          <label className="nf-radio">
+            <input
+              type="radio"
+              name="delete-chapter-mode"
+              checked={mode === 'delete-blocks'}
+              onChange={() => setMode('delete-blocks')}
+            />
+            <span>Delete chapter and all its blocks</span>
+          </label>
+        </fieldset>
+      ) : null}
+    </Frame>
+  );
+}
+
