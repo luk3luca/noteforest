@@ -63,22 +63,21 @@
 html,
 html[data-theme="dark"] {
   color-scheme: dark;
-  --bg-app: #101113;
-  --bg-canvas: #17181a;
-  --bg-sidebar: #131416;
-  --surface-1: #1b1d20;
-  --surface-2: #202329;
-  --surface-3: #262a30;
-  /* Continuous note-card surface and hover: one step off the canvas so a card
-     reads as a note, not as canvas whitespace. Not --surface-1: in light that
-     role is white and would equal the canvas. */
-  --note-surface: #1b1d20;
-  --note-surface-hover: #202329;
-  --text-1: #e7e8ea;
-  --text-2: #a6abb2;
-  --text-3: #949aa2;
-  --border-1: #2e3238;
-  --border-2: #6e737a;
+  --bg-app: #0d0e11;
+  --bg-canvas: #111316;
+  --bg-sidebar: #0e1013;
+  --surface-1: #181b20;
+  --surface-2: #1e2229;
+  --surface-3: #252a33;
+  /* Continuous note-card surface and hover: clearly elevated off the deeper
+     dark canvas so blocks separate cleanly like light mode. */
+  --note-surface: #1d2128;
+  --note-surface-hover: #242933;
+  --text-1: #eef0f3;
+  --text-2: #aeb4bd;
+  --text-3: #98a0aa;
+  --border-1: #343a44;
+  --border-2: #6e7681;
   /* Edge states (B2) are legible at full opacity: nothing is carried by a fade.
      Resting primary edges are the accent-strong alias below (selected and
      resting share one colour; width carries selection), reference stays the

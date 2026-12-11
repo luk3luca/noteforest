@@ -708,8 +708,8 @@ describe('R3 appearance v3', () => {
 
     // Dark: the card surface is the accepted 1b1d20 and top-level cards are no
     // longer transparent.
-    assert.equal(await cssVariable('--note-surface'), '#1b1d20');
-    assert.equal(await cssVariable('--note-surface-hover'), '#202329');
+    assert.equal(await cssVariable('--note-surface'), '#1d2128');
+    assert.equal(await cssVariable('--note-surface-hover'), '#242933');
     const darkCanvas = await computed(canvasSelector, 'background-color');
     assert.equal(darkCanvas, 'rgb(23, 24, 26)');
     assert.equal(await computed(topLevelCard, 'background-color'), 'rgb(27, 29, 32)');
