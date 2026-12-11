@@ -27,6 +27,7 @@ import {
 import { useSettingsStore } from '../state/settings';
 import { useResolvedTheme } from '../shell/useAppearanceSync';
 import { CODE_THEMES, codeThemeOptionLabel } from '../lib/code-themes';
+import { setSpellcheckEnabled, useSpellcheck } from '../lib/spellcheck';
 
 const CODE_THEME_OPTIONS: { value: CodeThemeSetting; label: string }[] = [
   { value: 'auto', label: 'Match app theme' },
@@ -65,6 +66,7 @@ function patchAppearance(patch: Partial<AppearanceSettings>): void {
 export function AppearanceSettingsPage(): JSX.Element {
   const appearance = useSettingsStore((state) => state.app.appearance);
   const resolvedTheme = useResolvedTheme();
+  const spellcheck = useSpellcheck();
 
   return (
     <>
@@ -271,6 +273,38 @@ export function AppearanceSettingsPage(): JSX.Element {
         </p>
         <p className="nf-settings-help" data-appearance-code-paper="true">
           Page and PDF keep One Light.
+        </p>
+      </section>
+
+      <section className="nf-settings-section" data-appearance-writing-section="true">
+        <h4 className="nf-settings-section-title">Writing</h4>
+        <div className="nf-settings-row">
+          <span className="nf-settings-row-label">Spellcheck</span>
+          <div className="nf-settings-control">
+            <div className="nf-segmented" role="group" aria-label="Spellcheck">
+              <button
+                type="button"
+                className="nf-segmented-item"
+                data-spellcheck-option="off"
+                aria-pressed={!spellcheck}
+                onClick={() => setSpellcheckEnabled(false)}
+              >
+                Off
+              </button>
+              <button
+                type="button"
+                className="nf-segmented-item"
+                data-spellcheck-option="on"
+                aria-pressed={spellcheck}
+                onClick={() => setSpellcheckEnabled(true)}
+              >
+                On
+              </button>
+            </div>
+          </div>
+        </div>
+        <p className="nf-settings-help">
+          Uses macOS spellcheck inside active block editors.
         </p>
       </section>
 

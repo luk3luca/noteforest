@@ -20,11 +20,26 @@ import { blockTitle, chapterIdOf, flattenBlocks } from '../lib/tree';
 interface PaletteItem {
   id: string;
   label: string;
-  group: 'Commands' | 'Documents' | 'Blocks';
+  group: 'Commands' | 'Documents' | 'Chapters' | 'Blocks';
   hint?: string;
   reason?: string;
   disabled?: boolean;
   action: () => void;
+}
+
+/**
+ * Score a candidate label against a lowercase query:
+ * 3 = prefix match, 2 = substring match, 1 = ordered fuzzy subsequence match, 0 = no match.
+ */
+export function fuzzyMatchScore(label: string, query: string): number {
+  const lower = label.toLowerCase();
+  if (lower.startsWith(query)) return 3;
+  if (lower.includes(query)) return 2;
+  let qi = 0;
+  for (let i = 0; i < lower.length && qi < query.length; i += 1) {
+    if (lower[i] === query[qi]) qi += 1;
+  }
+  return qi === query.length ? 1 : 0;
 }
 
 /**
@@ -105,6 +120,23 @@ function CommandPaletteModal(): JSX.Element | null {
       });
     }
     if (!documentsOnly && runtime !== null) {
+      for (const chapter of runtime.document.chapters) {
+        const firstBlockId = chapter.topLevelBlockIds[0];
+        if (firstBlockId === undefined) continue;
+        result.push({
+          id: `chapter-${chapter.id}`,
+          label: chapter.title || 'Untitled chapter',
+          hint: `${chapter.topLevelBlockIds.length} ${
+            chapter.topLevelBlockIds.length === 1 ? 'root' : 'roots'
+          }`,
+          group: 'Chapters',
+          action: () => {
+            useShell.getState().setActiveTab(runtime.packagePath);
+            runtime.focusBlock(firstBlockId);
+            runtime.selectBlock(firstBlockId);
+          },
+        });
+      }
       const chapterTitles = new Map(
         runtime.document.chapters.map((chapter) => [chapter.id, chapter.title]),
       );
@@ -134,7 +166,10 @@ function CommandPaletteModal(): JSX.Element | null {
       value.length === 0
         ? items.slice(0, 80)
         : items
-            .filter((item) => item.label.toLowerCase().includes(value))
+            .map((item) => ({ item, score: fuzzyMatchScore(item.label, value) }))
+            .filter((entry) => entry.score > 0)
+            .sort((a, b) => b.score - a.score)
+            .map((entry) => entry.item)
             .slice(0, 80);
     return matched.map((item, index) => ({
       ...item,

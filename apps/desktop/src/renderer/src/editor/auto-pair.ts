@@ -1,0 +1,226 @@
+/**
+ * Obsidian-like typing micro-interactions:
+ *
+ * - Auto-pairing `(`, `[`, `{`, `"` on collapsed carets, overtyping closing
+ *   delimiters, and pair-backspace on empty pairs.
+ * - Wrapping non-empty text selections with `(`, `[`, `{`, `"`, `` ` ``
+ *   (inline code), or `$` (inline math).
+ * - Pasting a URL onto a text selection applies a link mark instead of
+ *   overwriting the selected words.
+ * - Smart Markdown paste: plain-text clipboard payloads containing clear
+ *   Markdown structure (headings, bold, lists, blockquotes, fenced code, links)
+ *   convert into rich ProseMirror nodes while respecting existing table and
+ *   formula paste handlers.
+ */
+
+import { Extension, type JSONContent } from '@tiptap/core';
+import { NodeSelection, Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
+import { parseMarkdown, type MarkdownNodeJson } from '../markdown/markdown-parse';
+
+export const AUTO_PAIR_OPEN: Readonly<Record<string, string>> = {
+  '(': ')',
+  '[': ']',
+  '{': '}',
+  '"': '"',
+};
+
+const AUTO_PAIR_CLOSE = new Set<string>([')', ']', '}', '"']);
+const AUTO_PAIR_NEXT_ALLOWED = /^$|[\s)\]},.;:!?]/;
+
+const obsidianTypingKey = new PluginKey('nfObsidianTyping');
+
+/** Return a normalized http(s) URL when `raw` is a single pasteable URL token. */
+export function isPasteableUrl(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (trimmed.length === 0 || /\s/.test(trimmed)) return null;
+  if (!/^https?:\/\//i.test(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    return parsed.href;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * True when plain text looks like structured Markdown (not plain prose, not a
+ * single GFM table which `TableEditing` handles, and not a lone math snippet).
+ */
+export function looksLikeRichMarkdown(raw: string): boolean {
+  const text = raw.replace(/\r\n?/g, '\n').trim();
+  if (text.length === 0) return false;
+  // Let TableEditing handle pure GFM tables.
+  const lines = text.split('\n');
+  if (
+    lines.length >= 2 &&
+    lines[0]!.includes('|') &&
+    /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(lines[1]!)
+  ) {
+    return false;
+  }
+  if (/^#{1,3}\s+\S/m.test(text)) return true;
+  if (/^```/m.test(text)) return true;
+  if (/^>\s+\S/m.test(text)) return true;
+  if (/^[-*+]\s+\S/m.test(text)) return true;
+  if (/^\d+[.)]\s+\S/m.test(text)) return true;
+  if (/\*\*[^*\n]+\*\*/.test(text)) return true;
+  if (/\[[^\]]+\]\(https?:\/\/[^)\s]+\)/.test(text)) return true;
+  return false;
+}
+
+function sanitizeParsedNodes(nodes: readonly MarkdownNodeJson[]): JSONContent[] {
+  const out: JSONContent[] = [];
+  for (const node of nodes) {
+    // Strip frontmatter and unbacked local markdown images when pasting into a note block.
+    if (node.type === 'frontmatter' || node.type === 'image') continue;
+    const copy: JSONContent = { type: node.type };
+    if (node.attrs !== undefined) copy.attrs = { ...node.attrs };
+    if (node.text !== undefined) copy.text = node.text;
+    if (node.marks !== undefined) {
+      copy.marks = node.marks.map((m) =>
+        m.attrs === undefined ? { type: m.type } : { type: m.type, attrs: { ...m.attrs } },
+      );
+    }
+    if (node.content !== undefined) {
+      copy.content = sanitizeParsedNodes(node.content);
+    }
+    out.push(copy);
+  }
+  return out;
+}
+
+export const ObsidianTyping = Extension.create({
+  name: 'obsidianTyping',
+
+  addProseMirrorPlugins() {
+    const editor = this.editor;
+
+    return [
+      new Plugin({
+        key: obsidianTypingKey,
+        props: {
+          handleTextInput(view, from, to, text) {
+            if (!editor.isEditable || text.length !== 1) return false;
+            if (editor.isActive('codeBlock')) return false;
+            const { state } = view;
+            const { selection } = state;
+            if (selection instanceof NodeSelection) return false;
+
+            // 1. Wrap a non-empty text selection.
+            if (from !== to) {
+              if (text === '$') {
+                const selected = state.doc.textBetween(from, to, ' ').trim();
+                const inlineMath = state.schema.nodes['inlineMath'];
+                if (inlineMath !== undefined && selected.length > 0 && !selected.includes('\n')) {
+                  const node = inlineMath.create({ latex: selected });
+                  const tr = state.tr.replaceRangeWith(from, to, node);
+                  const after = Math.min(from + node.nodeSize, tr.doc.content.size);
+                  tr.setSelection(TextSelection.near(tr.doc.resolve(after), 1));
+                  view.dispatch(tr.scrollIntoView());
+                  return true;
+                }
+              }
+              if (text === '`') {
+                editor.chain().toggleCode().run();
+                return true;
+              }
+              const closing = AUTO_PAIR_OPEN[text];
+              if (closing !== undefined) {
+                const tr = state.tr;
+                tr.insertText(closing, to);
+                tr.insertText(text, from);
+                tr.setSelection(TextSelection.create(tr.doc, from + 1, to + 1));
+                view.dispatch(tr.scrollIntoView());
+                return true;
+              }
+              return false;
+            }
+
+            // 2. Collapsed caret: overtype an existing closing delimiter.
+            const $from = state.doc.resolve(from);
+            const afterChar =
+              $from.parentOffset < $from.parent.content.size
+                ? state.doc.textBetween(from, from + 1)
+                : '';
+
+            if (AUTO_PAIR_CLOSE.has(text) && afterChar === text) {
+              const tr = state.tr.setSelection(TextSelection.create(state.doc, from + 1));
+              view.dispatch(tr);
+              return true;
+            }
+
+            // 3. Collapsed caret: auto-pair opening delimiter when followed by
+            // whitespace, end of block, or closing punctuation.
+            const closing = AUTO_PAIR_OPEN[text];
+            if (closing !== undefined && AUTO_PAIR_NEXT_ALLOWED.test(afterChar)) {
+              // Avoid auto-pairing `"` immediately after a word char (e.g. closing quote).
+              if (text === '"' && $from.parentOffset > 0) {
+                const beforeChar = state.doc.textBetween(from - 1, from);
+                if (/\w/.test(beforeChar)) return false;
+              }
+              const tr = state.tr.insertText(`${text}${closing}`, from, to);
+              tr.setSelection(TextSelection.create(tr.doc, from + 1));
+              view.dispatch(tr.scrollIntoView());
+              return true;
+            }
+
+            return false;
+          },
+
+          handleKeyDown(view, event) {
+            if (!editor.isEditable || event.key !== 'Backspace') return false;
+            if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return false;
+            if (editor.isActive('codeBlock')) return false;
+            const { state } = view;
+            const { selection } = state;
+            if (!selection.empty || selection instanceof NodeSelection) return false;
+            const { $from } = selection;
+            if ($from.parentOffset === 0 || $from.parentOffset >= $from.parent.content.size) {
+              return false;
+            }
+            const before = state.doc.textBetween(selection.from - 1, selection.from);
+            const after = state.doc.textBetween(selection.from, selection.from + 1);
+            if (AUTO_PAIR_OPEN[before] === after) {
+              view.dispatch(state.tr.delete(selection.from - 1, selection.from + 1));
+              return true;
+            }
+            return false;
+          },
+
+          handlePaste(view, event) {
+            if (!view.editable || editor.isActive('codeBlock')) return false;
+            const data = event.clipboardData;
+            if (data === null) return false;
+            const plain = data.getData('text/plain');
+            if (plain.length === 0) return false;
+
+            const { selection } = view.state;
+            // 1. Pasting a URL onto selected text turns it into a link.
+            if (!selection.empty && !(selection instanceof NodeSelection)) {
+              const url = isPasteableUrl(plain);
+              if (url !== null) {
+                event.preventDefault();
+                editor.chain().setLink({ href: url }).run();
+                return true;
+              }
+            }
+
+            // 2. Smart Markdown paste for plain-text clipboard content (outside tables).
+            if (editor.isActive('table')) return false;
+            const html = data.getData('text/html');
+            if (html.trim().length > 0) return false;
+            if (!looksLikeRichMarkdown(plain)) return false;
+
+            const parsed = parseMarkdown(plain);
+            const nodes = sanitizeParsedNodes(parsed.content);
+            if (nodes.length === 0) return false;
+            event.preventDefault();
+            editor.commands.insertContent(nodes);
+            return true;
+          },
+        },
+      }),
+    ];
+  },
+});

@@ -1,0 +1,76 @@
+import { describe, expect, it } from 'vitest';
+import type { ContentNode } from '@noteforest/core';
+import { isPasteableUrl, looksLikeRichMarkdown } from '../src/renderer/src/editor/auto-pair';
+import { filterSlashItems } from '../src/renderer/src/editor/SlashMenu';
+import { replaceInContentNode } from '../src/renderer/src/lib/find-replace';
+import { fuzzyMatchScore } from '../src/renderer/src/shell/CommandPalette';
+
+describe('Obsidian writing UX helpers', () => {
+  it('recognizes pasteable HTTP(S) URLs and rejects prose or invalid schemes', () => {
+    expect(isPasteableUrl('https://example.com/path?a=1')).toBe('https://example.com/path?a=1');
+    expect(isPasteableUrl('  http://localhost:3000  ')).toBe('http://localhost:3000/');
+    expect(isPasteableUrl('not a url')).toBeNull();
+    expect(isPasteableUrl('https://a.com https://b.com')).toBeNull();
+    expect(isPasteableUrl('javascript:alert(1)')).toBeNull();
+  });
+
+  it('detects rich Markdown paste without intercepting plain prose or GFM tables', () => {
+    expect(looksLikeRichMarkdown('## Eigenvalues\nSome text')).toBe(true);
+    expect(looksLikeRichMarkdown('This has **bold** text')).toBe(true);
+    expect(looksLikeRichMarkdown('- first\n- second')).toBe(true);
+    expect(looksLikeRichMarkdown('1. first\n2. second')).toBe(true);
+    expect(looksLikeRichMarkdown('> quote line')).toBe(true);
+    expect(looksLikeRichMarkdown('```ts\nconst x = 1;\n```')).toBe(true);
+    expect(looksLikeRichMarkdown('See [docs](https://example.com)')).toBe(true);
+
+    expect(looksLikeRichMarkdown('Just ordinary plain prose.')).toBe(false);
+    expect(looksLikeRichMarkdown('| A | B |\n| --- | --- |\n| 1 | 2 |')).toBe(false);
+  });
+
+  it('filters slash menu items by label and keyword', () => {
+    expect(filterSlashItems('').length).toBeGreaterThanOrEqual(10);
+    expect(filterSlashItems('tab').some((i) => i.id === 'table')).toBe(true);
+    expect(filterSlashItems('latex').some((i) => i.id === 'inline-math')).toBe(true);
+    expect(filterSlashItems('h2').some((i) => i.id === 'heading-2')).toBe(true);
+    expect(filterSlashItems('zzzzzz')).toHaveLength(0);
+  });
+
+  it('scores fuzzy palette queries in priority order (prefix > substring > fuzzy > none)', () => {
+    expect(fuzzyMatchScore('Linear algebra', 'lin')).toBe(3);
+    expect(fuzzyMatchScore('Linear algebra', 'alg')).toBe(2);
+    expect(fuzzyMatchScore('Linear algebra', 'lnrg')).toBe(1);
+    expect(fuzzyMatchScore('Linear algebra', 'xyz')).toBe(0);
+  });
+
+  it('replaces matches in text and formula LaTeX while preserving marks and whole-word option', () => {
+    const doc: ContentNode = {
+      type: 'doc',
+      children: [
+        {
+          type: 'paragraph',
+          children: [
+            {
+              type: 'text',
+              text: 'alpha and alphabet',
+              marks: [{ type: 'bold' }, { type: 'anchor', attrs: { anchorIds: ['a1'] } }],
+            },
+            { type: 'inlineMath', attrs: { latex: '\\alpha + \\beta' } },
+          ],
+        },
+      ],
+    };
+
+    const once = replaceInContentNode(doc, 'alpha', 'gamma', { wholeWord: true, once: true });
+    expect(once.count).toBe(1);
+    expect(once.content.children![0]!.children![0]!.text).toBe('gamma and alphabet');
+    expect(once.content.children![0]!.children![0]!.marks).toEqual(
+      doc.children![0]!.children![0]!.marks,
+    );
+    expect(once.content.children![0]!.children![1]!.attrs!['latex']).toBe('\\alpha + \\beta');
+
+    const all = replaceInContentNode(doc, 'alpha', 'gamma', { wholeWord: true, once: false });
+    expect(all.count).toBe(2);
+    expect(all.content.children![0]!.children![0]!.text).toBe('gamma and alphabet');
+    expect(all.content.children![0]!.children![1]!.attrs!['latex']).toBe('\\gamma + \\beta');
+  });
+});
