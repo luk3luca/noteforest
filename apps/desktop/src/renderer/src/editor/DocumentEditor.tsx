@@ -447,6 +447,20 @@ function EditorSurface({
         const target = ids[index + direction];
         if (target !== undefined) runtime.focusBlock(target);
       },
+      focusHorizontal: (blockId: string, direction: -1 | 1) => {
+        if (direction === -1) {
+          const ancestors = ancestorPath(runtime.document, blockId);
+          const parentId = ancestors.length >= 2 ? ancestors[ancestors.length - 2] : undefined;
+          if (parentId !== undefined) {
+            runtime.focusBlock(parentId);
+            return;
+          }
+        }
+        const ids = visibleBlockIds(runtime.document, runtime.collapsed);
+        const index = ids.indexOf(blockId);
+        const target = ids[index + direction];
+        if (target !== undefined) runtime.focusBlock(target);
+      },
       reorder: (blockId: string, direction: -1 | 1) => {
         void runtime.reorderSibling(blockId, direction).then((outcome) => {
           if (!outcome.ok) toast.error(outcome.message ?? 'Could not reorder the block.');

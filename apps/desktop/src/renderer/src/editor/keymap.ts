@@ -1,6 +1,6 @@
 import { Extension } from '@tiptap/core';
 import type { Editor } from '@tiptap/core';
-import { NodeSelection } from '@tiptap/pm/state';
+import { NodeSelection, TextSelection } from '@tiptap/pm/state';
 import type { ResolvedPos } from '@tiptap/pm/model';
 import { getEditorBindings, getEditorBlockId } from './bindings';
 import { toggleLastHighlight } from './highlight-mark';
@@ -212,6 +212,21 @@ export const BranchKeymap = Extension.create({
         if (atomicBlockAt(selection.$from) || nodeName === 'codeBlock' || nodeName === 'table') {
           return false;
         }
+        // Collapse a formula NodeSelection into a real blinking text caret on
+        // ArrowLeft/ArrowRight instead of trapping the user on an atom with no
+        // visible cursor.
+        if (
+          (nodeName === 'inlineMath' || nodeName === 'blockMath') &&
+          (key === 'ArrowLeft' || key === 'ArrowRight')
+        ) {
+          const targetPos = key === 'ArrowLeft' ? selection.from : selection.to;
+          const next = TextSelection.near(
+            editor.state.doc.resolve(targetPos),
+            key === 'ArrowLeft' ? -1 : 1,
+          );
+          editor.view.dispatch(editor.state.tr.setSelection(next).scrollIntoView());
+          return true;
+        }
         const depth = blockBodyDepthAt(selection.$from, singleBlockDoc);
         if (depth < 0) return false;
         const action = arrowBoundaryAction({
@@ -284,12 +299,24 @@ export const BranchKeymap = Extension.create({
       ArrowLeft: () => arrowStays('ArrowLeft'),
       ArrowRight: () => arrowStays('ArrowRight'),
 
-      // Enter stays a paragraph split inside the block; at the end of a
-      // heading it creates a normal paragraph so a heading is never sticky.
+      // Enter stays a paragraph split inside the block; on a selected formula
+      // it opens the expanded formula editor; at the end of a heading it
+      // creates a normal paragraph so a heading is never sticky.
       Enter: () => {
         if (!canEdit()) return false;
         const editor = this.editor;
-        if (!editor.state.selection.empty) return false;
+        const sel = editor.state.selection;
+        if (
+          sel instanceof NodeSelection &&
+          (sel.node.type.name === 'inlineMath' || sel.node.type.name === 'blockMath')
+        ) {
+          const domNode = editor.view.nodeDOM(sel.from);
+          if (domNode instanceof HTMLElement) {
+            domNode.dispatchEvent(new CustomEvent('nf-open-formula'));
+            return true;
+          }
+        }
+        if (!sel.empty) return false;
         if (inAtomicContext(editor)) return false;
         const { $from } = editor.state.selection;
         const parent = $from.parent;
@@ -368,44 +395,67 @@ export const BranchKeymap = Extension.create({
         return true;
       },
 
-      // Tab is native indent in lists/code/tables/blockquotes. On a selected
-      // block it is the structural Indent: become the last child of the
-      // previous primary sibling (the same block.move path as the menu and
-      // palette). Every other case returns false so the browser moves focus out
-      // of the editor instead of trapping keyboard users inside the body.
+      // Tab stays text-level inside an active block editor: code blocks and
+      // tables use their own Tab handlers, lists sink/lift without escaping to
+      // toolbar buttons on the first item, and prose inserts/removes a tab
+      // character instead of moving browser focus onto card buttons. Esc exits
+      // the block editor when keyboard users want to tab across card chrome.
       [tipTapKey('indent')]: () => {
         if (!canEdit()) return false;
         const editor = this.editor;
-        if (inAtomicContext(editor)) return false;
-        const selection = selectedBlock(editor);
-        const current = bindings();
-        if (selection === null || current === null) return false;
-        const id = typeof selection.node.attrs['blockId'] === 'string' ? selection.node.attrs['blockId'] : null;
-        if (id === null) return false;
-        const check = indentTarget(current.runtime.document, id);
-        if (!check.ok) {
-          current.notify(check.reason, 'info');
+        if (editor.isActive('codeBlock') || editor.isActive('table')) return false;
+        if (editor.isActive('listItem')) {
+          editor.commands.sinkListItem('listItem');
           return true;
         }
-        current.report(current.runtime.indent(id));
+        const selection = selectedBlock(editor);
+        const current = bindings();
+        if (selection !== null && current !== null) {
+          const id =
+            typeof selection.node.attrs['blockId'] === 'string'
+              ? selection.node.attrs['blockId']
+              : null;
+          if (id === null) return false;
+          const check = indentTarget(current.runtime.document, id);
+          if (!check.ok) {
+            current.notify(check.reason, 'info');
+            return true;
+          }
+          current.report(current.runtime.indent(id));
+          return true;
+        }
+        editor.commands.insertContent('\t');
         return true;
       },
 
       [tipTapKey('outdent')]: () => {
         if (!canEdit()) return false;
         const editor = this.editor;
-        if (inAtomicContext(editor)) return false;
-        const selection = selectedBlock(editor);
-        const current = bindings();
-        if (selection === null || current === null) return false;
-        const id = typeof selection.node.attrs['blockId'] === 'string' ? selection.node.attrs['blockId'] : null;
-        if (id === null) return false;
-        const check = outdentTarget(current.runtime.document, id);
-        if (!check.ok) {
-          current.notify(check.reason, 'info');
+        if (editor.isActive('codeBlock') || editor.isActive('table')) return false;
+        if (editor.isActive('listItem')) {
+          editor.commands.liftListItem('listItem');
           return true;
         }
-        current.report(current.runtime.outdent(id));
+        const selection = selectedBlock(editor);
+        const current = bindings();
+        if (selection !== null && current !== null) {
+          const id =
+            typeof selection.node.attrs['blockId'] === 'string'
+              ? selection.node.attrs['blockId']
+              : null;
+          if (id === null) return false;
+          const check = outdentTarget(current.runtime.document, id);
+          if (!check.ok) {
+            current.notify(check.reason, 'info');
+            return true;
+          }
+          current.report(current.runtime.outdent(id));
+          return true;
+        }
+        const { from, empty } = editor.state.selection;
+        if (empty && from > 1 && editor.state.doc.textBetween(from - 1, from) === '\t') {
+          editor.view.dispatch(editor.state.tr.delete(from - 1, from));
+        }
         return true;
       },
 
@@ -480,6 +530,22 @@ export const BranchKeymap = Extension.create({
         const current = bindings();
         if (id === null || current === null) return false;
         current.focusRelative(id, 1);
+        return true;
+      },
+
+      'Mod-ArrowLeft': () => {
+        const id = currentBlockId(this.editor);
+        const current = bindings();
+        if (id === null || current === null) return false;
+        current.focusHorizontal(id, -1);
+        return true;
+      },
+
+      'Mod-ArrowRight': () => {
+        const id = currentBlockId(this.editor);
+        const current = bindings();
+        if (id === null || current === null) return false;
+        current.focusHorizontal(id, 1);
         return true;
       },
 

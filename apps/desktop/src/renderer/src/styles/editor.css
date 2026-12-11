@@ -894,6 +894,7 @@
   font-size: 15.5px;
   line-height: 1.55;
   color: var(--text-1);
+  caret-color: var(--text-1);
   overflow-wrap: break-word;
 }
 

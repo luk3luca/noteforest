@@ -18,7 +18,7 @@
 
 import type { Editor } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
-import { NodeSelection } from '@tiptap/pm/state';
+import { NodeSelection, TextSelection } from '@tiptap/pm/state';
 import { toast } from 'sonner';
 import { renderKatexInto } from '../../lib/katex-cache';
 import { formulaTermSelection } from '../../lib/anchor-selection';
@@ -94,6 +94,7 @@ export class FormulaNodeView {
     this.renderHost.className = 'nf-formula-render';
     this.dom.appendChild(this.renderHost);
     this.dom.addEventListener('click', this.handleClick);
+    this.dom.addEventListener('nf-open-formula', this.handleOpenEvent);
     this.render();
     // An Inline/Block conversion replaces the node type, so ProseMirror mounts
     // a fresh node view. Only schedule the auto-edit check when a conversion
@@ -134,6 +135,7 @@ export class FormulaNodeView {
 
   destroy(): void {
     this.dom.removeEventListener('click', this.handleClick);
+    this.dom.removeEventListener('nf-open-formula', this.handleOpenEvent);
     this.cleanupEditorUi?.();
     this.cleanupEditorUi = null;
     this.cleanupTextKeys?.();
@@ -172,6 +174,11 @@ export class FormulaNodeView {
     return typeof value === 'string' ? value : '';
   }
 
+  private handleOpenEvent = (): void => {
+    if (this.editing || !this.editor.isEditable) return;
+    this.openSource();
+  };
+
   private handleClick = (event: MouseEvent): void => {
     if (this.editing) return;
     const target = event.target;
@@ -182,8 +189,7 @@ export class FormulaNodeView {
     event.stopPropagation();
     const pos = this.getPos();
     if (typeof pos !== 'number') return;
-    if (event.detail >= 2) {
-      if (!this.editor.isEditable) return;
+    if (this.editor.isEditable) {
       this.openSource();
       return;
     }
@@ -766,6 +772,34 @@ const FORMULA_PALETTE_MORE_GROUPS: ReadonlyArray<{
     }
   }
 
+  /** Place a real blinking text caret right after this formula node. */
+  private placeCaretAfterFormula(pos: number | undefined): void {
+    if (typeof pos !== 'number' || this.editor.isDestroyed) return;
+    const { state } = this.editor;
+    const current = state.doc.nodeAt(pos);
+    if (current === null) return;
+    const afterPos = pos + current.nodeSize;
+    if (this.block) {
+      // If a block formula is the last node in the block, insert a trailing
+      // paragraph so the user lands on a visible blinking text caret.
+      const $after = state.doc.resolve(afterPos);
+      if ($after.nodeAfter === null && $after.parent === state.doc) {
+        const paragraph = state.schema.nodes['paragraph'];
+        if (paragraph !== undefined) {
+          const tr = state.tr.insert(afterPos, paragraph.create());
+          tr.setSelection(TextSelection.create(tr.doc, afterPos + 1));
+          this.editor.view.dispatch(tr.scrollIntoView());
+          return;
+        }
+      }
+      const next = TextSelection.near(state.doc.resolve(afterPos), 1);
+      this.editor.view.dispatch(state.tr.setSelection(next).scrollIntoView());
+      return;
+    }
+    const next = TextSelection.near(state.doc.resolve(afterPos), 1);
+    this.editor.view.dispatch(state.tr.setSelection(next).scrollIntoView());
+  }
+
   private commitSource(refocus: boolean): void {
     // Read mode never writes the source editor, even if a pending blur fires.
     if (!this.editor.isEditable) {
@@ -787,11 +821,16 @@ const FORMULA_PALETTE_MORE_GROUPS: ReadonlyArray<{
       }
     }
     this.closeSource();
-    if (refocus) this.editor.view.focus();
+    if (refocus) {
+      this.placeCaretAfterFormula(pos);
+      this.editor.view.focus();
+    }
   }
 
   private cancelSource(): void {
+    const pos = this.getPos();
     this.closeSource();
+    this.placeCaretAfterFormula(pos);
     this.editor.view.focus();
   }
 

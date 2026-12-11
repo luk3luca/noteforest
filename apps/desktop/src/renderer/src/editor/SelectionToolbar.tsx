@@ -69,11 +69,18 @@ export function SelectionToolbar({ editor, variant = 'forest' }: ToolbarProps): 
   // attributes is `rangeHasMark` for a range). Mixed or absent → none pressed.
   // A selector subscription is required: TipTap v3 does not re-render on every
   // transaction, so a stored mark change would otherwise leave a stale row.
-  const activeTone = useEditorState({
+  const toolbarState = useEditorState({
     editor,
-    selector: ({ editor: current }): HighlightTone | null =>
-      HIGHLIGHT_TONES.find((tone) => current.isActive('highlight', highlightAttrs(tone))) ?? null,
+    selector: ({ editor: current }) => ({
+      activeTone:
+        HIGHLIGHT_TONES.find((tone) => current.isActive('highlight', highlightAttrs(tone))) ?? null,
+      bold: current.isActive('bold'),
+      italic: current.isActive('italic'),
+      code: current.isActive('code'),
+      link: current.isActive('link'),
+    }),
   });
+  const activeTone = toolbarState.activeTone;
 
   const applyHighlight = (tone: HighlightTone): void => {
     rememberHighlightTone(tone);
@@ -164,7 +171,7 @@ export function SelectionToolbar({ editor, variant = 'forest' }: ToolbarProps): 
             type="button"
             className="nf-bubble-button"
             aria-label="Bold"
-            aria-pressed={editor.isActive('bold')}
+            aria-pressed={toolbarState.bold}
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => editor.chain().focus().toggleBold().run()}
           >
@@ -174,7 +181,7 @@ export function SelectionToolbar({ editor, variant = 'forest' }: ToolbarProps): 
             type="button"
             className="nf-bubble-button"
             aria-label="Italic"
-            aria-pressed={editor.isActive('italic')}
+            aria-pressed={toolbarState.italic}
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => editor.chain().focus().toggleItalic().run()}
           >
@@ -184,7 +191,7 @@ export function SelectionToolbar({ editor, variant = 'forest' }: ToolbarProps): 
             type="button"
             className="nf-bubble-button"
             aria-label="Inline code"
-            aria-pressed={editor.isActive('code')}
+            aria-pressed={toolbarState.code}
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => editor.chain().focus().toggleCode().run()}
           >
@@ -194,7 +201,7 @@ export function SelectionToolbar({ editor, variant = 'forest' }: ToolbarProps): 
             type="button"
             className="nf-bubble-button"
             aria-label="Link"
-            aria-pressed={editor.isActive('link')}
+            aria-pressed={toolbarState.link}
             onMouseDown={(event) => event.preventDefault()}
             onClick={openLink}
           >

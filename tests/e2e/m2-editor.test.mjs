@@ -900,9 +900,11 @@ describe('NoteForest M2 editor shell', () => {
     await h.waitSaved();
     assert.equal((await saveStatus.innerText()).trim(), 'Saved');
 
-    // Tab leaves the contenteditable body, Shift+Tab returns, and every card
-    // control between the body and the branch port is a visible tab stop.
+    // Escape leaves the contenteditable body (Tab stays text-level inside
+    // prose/lists/tables), and every card control between the body and the
+    // branch port is a visible tab stop.
     await rootCard.locator('.nf-block-prose').first().click();
+    await page.keyboard.press('Escape');
     await page.keyboard.press('Tab');
     await page.waitForFunction(
       () => document.activeElement?.isContentEditable !== true,
@@ -918,13 +920,6 @@ describe('NoteForest M2 editor shell', () => {
     });
     assert.equal(firstStop.inEditor, true, 'the first stop is a card control in the editor');
     assert.match(firstStop.outline, /solid 2px/, 'the focused card control has a visible focus ring');
-
-    await page.keyboard.press('Shift+Tab');
-    await page.waitForFunction(
-      () => document.activeElement?.isContentEditable === true,
-      undefined,
-      { timeout: 10000 },
-    );
 
     const controlPath = [];
     for (let index = 0; index < 8; index += 1) {

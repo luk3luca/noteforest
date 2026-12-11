@@ -16,6 +16,7 @@
 
 import { Extension, wrappingInputRule, type InputRule } from '@tiptap/core';
 import type { NodeType } from '@tiptap/pm/model';
+import { Plugin, PluginKey } from '@tiptap/pm/state';
 
 /**
  * `1)` + a single space at the start of a text block. The `^` anchor mirrors
@@ -59,6 +60,34 @@ export function parenOrderedListRule(type: NodeType): InputRule {
   });
 }
 
+const BULLET_MARKER_BEFORE_SPACE = /^[-*+]$/;
+const ORDERED_MARKER_BEFORE_SPACE = /^(\d+)[.)]$/;
+const mixedListSwitchKey = new PluginKey('nfMixedListSwitch');
+
+export type MixedListTarget =
+  | { kind: 'bullet' }
+  | { kind: 'ordered'; start: number };
+
+/**
+ * Determine whether typing space after `textBefore` inside `listType` should
+ * convert the current list level to the opposite list type.
+ */
+export function mixedListTarget(
+  listType: string,
+  textBefore: string,
+): MixedListTarget | null {
+  if (listType === 'orderedList' && BULLET_MARKER_BEFORE_SPACE.test(textBefore)) {
+    return { kind: 'bullet' };
+  }
+  if (listType === 'bulletList') {
+    const match = ORDERED_MARKER_BEFORE_SPACE.exec(textBefore);
+    if (match !== null) {
+      return { kind: 'ordered', start: orderedListStart(match[1]) };
+    }
+  }
+  return null;
+}
+
 export const ParenOrderedListInput = Extension.create({
   name: 'parenOrderedListInput',
 
@@ -68,5 +97,51 @@ export const ParenOrderedListInput = Extension.create({
     // instead of throwing at editor creation.
     if (orderedList === undefined) return [];
     return [parenOrderedListRule(orderedList)];
+  },
+
+  addProseMirrorPlugins() {
+    const editor = this.editor;
+    return [
+      new Plugin({
+        key: mixedListSwitchKey,
+        props: {
+          // Inside a list item (especially a nested sublist created by Tab),
+          // typing `- ` inside an orderedList or `1. ` / `1) ` inside a
+          // bulletList cannot trigger TipTap's wrappingInputRule because
+          // listItem requires a leading paragraph. Convert the current list
+          // level to the requested list type instead.
+          handleTextInput: (_view, from, to, text) => {
+            if (!editor.isEditable || text !== ' ') return false;
+            const { state } = editor;
+            const $from = state.doc.resolve(from);
+            if ($from.parent.type.name !== 'paragraph' || $from.depth < 3) return false;
+            const itemNode = $from.node($from.depth - 1);
+            const listNode = $from.node($from.depth - 2);
+            if (itemNode.type.name !== 'listItem') return false;
+            // Only match when the paragraph is the first child of the listItem.
+            if ($from.index($from.depth - 1) !== 0) return false;
+            const before = $from.parent.textBetween(0, $from.parentOffset, '\uFFFC');
+            const target = mixedListTarget(listNode.type.name, before);
+            if (target === null) return false;
+            const markerFrom = from - before.length;
+            if (target.kind === 'bullet') {
+              editor
+                .chain()
+                .deleteRange({ from: markerFrom, to })
+                .toggleBulletList()
+                .run();
+              return true;
+            }
+            editor
+              .chain()
+              .deleteRange({ from: markerFrom, to })
+              .toggleOrderedList()
+              .updateAttributes('orderedList', { start: target.start })
+              .run();
+            return true;
+          },
+        },
+      }),
+    ];
   },
 });
