@@ -27,6 +27,8 @@ import {
 } from './bindings';
 import { setEditorInteractionMode, setEditorSelectedBlock } from './editor-ui';
 import { SelectionToolbar } from './SelectionToolbar';
+import { SlashMenu } from './SlashMenu';
+import { useSpellcheck } from '../lib/spellcheck';
 import { createSingleBlockExtensions } from './single-block-extensions';
 import { BranchKeymap } from './keymap';
 import { TableToolbar } from './TableToolbar';
@@ -217,6 +219,7 @@ export function ActiveBlockEditor({
     }, COMMIT_DEBOUNCE_MS);
   }, [clearCommitTimer, flushCommit]);
 
+  const spellcheck = useSpellcheck();
   const editor = useEditor(
     {
       extensions: [...createSingleBlockExtensions(), BranchKeymap],
@@ -225,7 +228,7 @@ export function ActiveBlockEditor({
       editorProps: {
         attributes: {
           class: 'nf-single-block-prosemirror',
-          spellcheck: 'false',
+          spellcheck: spellcheck ? 'true' : 'false',
           'aria-label': 'Block body',
           role: 'textbox',
           'aria-multiline': 'true',
@@ -521,6 +524,7 @@ export function ActiveBlockEditor({
         <>
           <TableToolbar editor={editor} />
           <SelectionToolbar editor={editor} />
+          <SlashMenu editor={editor} />
         </>
       )}
     </>

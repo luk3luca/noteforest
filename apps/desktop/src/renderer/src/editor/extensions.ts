@@ -18,6 +18,7 @@ import { ImageNodeView } from './views/ImageNodeView';
 import { CodeBlockKeys, CodeBlockNode } from './code-block';
 import { InlineCodeBacktick } from './inline-code';
 import { ParenOrderedListInput } from './lists';
+import { ObsidianTyping } from './auto-pair';
 import { BlockFormulaNode, InlineFormulaNode } from './formulas';
 import { FormulaDollarToggle } from './formula-toggle';
 import { HeadingMarker } from './heading-marker';
@@ -337,6 +338,7 @@ export function createEditorExtensions(options: EditorExtensionOptions = {}) {
     InlineCodeBacktick,
     // `1) ` typed lists; the `1. ` marker stays with StarterKit's orderedList.
     ParenOrderedListInput,
+    ObsidianTyping,
     CanonicalImage,
     ...TableExtensions,
     TableEditing,

@@ -14,10 +14,12 @@
  * and the current index, which the sidebar Search view reads as well.
  */
 
-import { ChevronDown, ChevronUp, X } from 'lucide-react';
-import { useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { ChevronDown, ChevronUp, Replace, X } from 'lucide-react';
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { FindResult } from '../lib/find';
+import { replaceInContentNode } from '../lib/find-replace';
 import { matches, shortcutHint } from '../../../shared/shortcuts';
+import { getRuntime } from '../state/registry';
 import { useShell } from '../state/shell';
 import { closeFind, findNext, findPrevious } from '../actions';
 
@@ -48,7 +50,12 @@ export function FindBar(): JSX.Element | null {
   const results = useShell((state) => state.findResults);
   const truncated = useShell((state) => state.findTruncated);
   const focusRequest = useShell((state) => state.findFocusRequest);
+  const activeTab = useShell((state) => state.activeTab);
+  const findIndex = useShell((state) => state.findIndex);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const [replaceOpen, setReplaceOpen] = useState(false);
+  const [replaceText, setReplaceText] = useState('');
+  const [replacing, setReplacing] = useState(false);
 
   // Open (and every ⌘F while open): focus the shared query and select it, so
   // typing replaces it. The value itself is `findQuery`, shared with the
@@ -106,6 +113,51 @@ export function FindBar(): JSX.Element | null {
   };
 
   const empty = results.length === 0;
+  const runtime = getRuntime(activeTab);
+  const canReplace = !empty && !replacing && runtime !== null && runtime.editable && query.length > 0;
+
+  const replaceCurrent = async (): Promise<void> => {
+    if (!canReplace || runtime === null) return;
+    const current = results[findIndex];
+    if (current === undefined || current.blockId === null) return;
+    const blockId = current.blockId;
+    const block = runtime.document.blocks[blockId];
+    if (block === undefined) return;
+    const updated = replaceInContentNode(block.content, query, replaceText, {
+      wholeWord,
+      once: true,
+    });
+    if (updated.count === 0) return;
+    setReplacing(true);
+    try {
+      await runtime.editBlockContent(blockId, updated.content);
+    } finally {
+      setReplacing(false);
+    }
+  };
+
+  const replaceAll = async (): Promise<void> => {
+    if (!canReplace || runtime === null) return;
+    const uniqueBlockIds = [
+      ...new Set(results.map((r) => r.blockId).filter((id): id is string => id !== null)),
+    ];
+    setReplacing(true);
+    try {
+      for (const blockId of uniqueBlockIds) {
+        const block = runtime.document.blocks[blockId];
+        if (block === undefined) continue;
+        const updated = replaceInContentNode(block.content, query, replaceText, {
+          wholeWord,
+          once: false,
+        });
+        if (updated.count > 0) {
+          await runtime.editBlockContent(blockId, updated.content);
+        }
+      }
+    } finally {
+      setReplacing(false);
+    }
+  };
 
   return (
     <div
@@ -126,6 +178,66 @@ export function FindBar(): JSX.Element | null {
         onChange={(event) => setFindQuery(event.target.value)}
         onKeyDown={onKeyDown}
       />
+      {replaceOpen ? (
+        <>
+          <input
+            className="nf-find-input"
+            type="text"
+            value={replaceText}
+            placeholder="Replace…"
+            aria-label="Replace with"
+            autoComplete="off"
+            spellCheck={false}
+            data-find-replace-input="true"
+            onChange={(event) => setReplaceText(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                void replaceCurrent();
+              } else if (event.key === 'Escape') {
+                event.preventDefault();
+                setReplaceOpen(false);
+              }
+            }}
+          />
+          <button
+            type="button"
+            className="nf-whole-word"
+            aria-label="Replace match"
+            title="Replace current match"
+            disabled={!canReplace}
+            data-find-replace-one="true"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => void replaceCurrent()}
+          >
+            1
+          </button>
+          <button
+            type="button"
+            className="nf-whole-word"
+            aria-label="Replace all matches"
+            title="Replace all matches"
+            disabled={!canReplace}
+            data-find-replace-all="true"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => void replaceAll()}
+          >
+            All
+          </button>
+        </>
+      ) : null}
+      <button
+        type="button"
+        className="nf-find-button"
+        aria-label="Toggle replace"
+        aria-pressed={replaceOpen}
+        title="Find and replace"
+        data-find-replace-toggle="true"
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => setReplaceOpen((prev) => !prev)}
+      >
+        <Replace size={13} strokeWidth={1.5} aria-hidden="true" />
+      </button>
       <button
         type="button"
         className="nf-whole-word"

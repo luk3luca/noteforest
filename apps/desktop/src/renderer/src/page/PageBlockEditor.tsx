@@ -24,6 +24,8 @@ import {
 import type { PageFragment, PageGeometry, PageSettings } from '@noteforest/layout';
 import { pageCssVariables } from '@noteforest/layout';
 import { createSingleBlockExtensions } from '../editor/single-block-extensions';
+import { SlashMenu } from '../editor/SlashMenu';
+import { useSpellcheck } from '../lib/spellcheck';
 import {
   blockBodyContent,
   knownImageAssets,
@@ -99,6 +101,7 @@ export function PageBlockEditor({
   }
   const initial = initialRef.current;
 
+  const spellcheck = useSpellcheck();
   const editor = useEditor(
     {
       extensions: createSingleBlockExtensions({ placeholder: 'Edit this block…' }),
@@ -107,7 +110,7 @@ export function PageBlockEditor({
       editorProps: {
         attributes: {
           class: 'nf-block-prose nf-page-edit-prose',
-          spellcheck: 'false',
+          spellcheck: spellcheck ? 'true' : 'false',
           'aria-label': `Edit ${initial.title}`,
         },
       },
@@ -335,6 +338,7 @@ export function PageBlockEditor({
       )}
       <div className="nf-page-edit-scroll" data-page-edit-scroll="true">
         <EditorContent editor={editor} />
+        {editor === null ? null : <SlashMenu editor={editor} />}
       </div>
     </div>
   );
