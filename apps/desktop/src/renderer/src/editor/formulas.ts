@@ -17,6 +17,7 @@ import { anchorIdsAttribute } from './anchor-attrs';
 import { formulaPasteTransaction } from '../lib/formula-paste';
 import { findInlineMathInput, isBlockMathEnterTrigger } from '../lib/formula-input';
 import { FormulaNodeView } from './views/formula-node-view';
+import { markFormulaAutoEdit } from '../lib/formula-convert';
 
 interface FunctionInputRuleMatch extends Array<string> {
   index: number;
@@ -151,6 +152,7 @@ export const BlockFormulaNode = BlockMath.extend({
         }
         const node = this.type.create({ latex: '' });
         const from = $from.before();
+        markFormulaAutoEdit(this.editor, from);
         const tr = this.editor.state.tr.replaceWith(from, $from.after(), node);
         this.editor.view.dispatch(tr.scrollIntoView());
         this.editor.view.focus();

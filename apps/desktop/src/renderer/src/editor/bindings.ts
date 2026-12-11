@@ -18,6 +18,7 @@ export interface EditorBindings {
   openChapterMenu: (chapterId: string, anchor: MenuAnchor) => void;
   openLinkDialog: () => void;
   focusRelative: (blockId: string, direction: -1 | 1) => void;
+  focusHorizontal: (blockId: string, direction: -1 | 1) => void;
   reorder: (blockId: string, direction: -1 | 1) => void;
   canReorder: (sourceId: string, targetId: string) => boolean;
   canReparent: (sourceId: string, targetId: string) => boolean;

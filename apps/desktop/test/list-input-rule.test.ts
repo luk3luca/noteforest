@@ -4,6 +4,7 @@ import { EditorState } from '@tiptap/pm/state';
 import { describe, expect, it } from 'vitest';
 import { createEditorExtensions } from '../src/renderer/src/editor/extensions';
 import {
+  mixedListTarget,
   PAREN_ORDERED_LIST_INPUT,
   ParenOrderedListInput,
   parenOrderedListRule,
@@ -135,5 +136,18 @@ describe('paren ordered-list input rule', () => {
     );
     expect(registered).toHaveLength(1);
     expect(PAREN_ORDERED_LIST_INPUT.source).toBe('^(\\d+)\\)\\s$');
+  });
+
+  it('detects mixed nested list switches in both directions', () => {
+    expect(mixedListTarget('orderedList', '-')).toEqual({ kind: 'bullet' });
+    expect(mixedListTarget('orderedList', '*')).toEqual({ kind: 'bullet' });
+    expect(mixedListTarget('orderedList', '+')).toEqual({ kind: 'bullet' });
+    expect(mixedListTarget('orderedList', '1.')).toBeNull();
+
+    expect(mixedListTarget('bulletList', '1.')).toEqual({ kind: 'ordered', start: 1 });
+    expect(mixedListTarget('bulletList', '3)')).toEqual({ kind: 'ordered', start: 3 });
+    expect(mixedListTarget('bulletList', '0.')).toEqual({ kind: 'ordered', start: 1 });
+    expect(mixedListTarget('bulletList', '-')).toBeNull();
+    expect(mixedListTarget('paragraph', '-')).toBeNull();
   });
 });

@@ -137,7 +137,8 @@ export const TableEditing = Extension.create({
 
       'Shift-Tab': () => {
         if (!canEdit() || !inTable()) return false;
-        return this.editor.commands.goToPreviousCell();
+        this.editor.commands.goToPreviousCell();
+        return true;
       },
 
       ArrowLeft: () => {
