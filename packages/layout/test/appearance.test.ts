@@ -61,12 +61,13 @@ function contrast(left: string, right: string): number {
 }
 
 const DARK_SURFACES = [
-  '#101113',
-  '#17181a',
-  '#131416',
-  '#1b1d20',
-  '#202329',
-  '#262a30',
+  '#0d0e11',
+  '#111316',
+  '#0e1013',
+  '#181b20',
+  '#1d2128',
+  '#242933',
+  '#252a33',
 ];
 const LIGHT_SURFACES = [
   '#f3f5f7',
@@ -78,7 +79,7 @@ const LIGHT_SURFACES = [
   '#e9f0f5',
 ];
 /** Tertiary text values from the shell theme blocks (12 November 2026 tune). */
-const TEXT_3 = { dark: '#949aa2', light: '#5b6771' } as const;
+const TEXT_3 = { dark: '#98a0aa', light: '#5b6771' } as const;
 
 describe('accent registry', () => {
   it('ships the four pastel and four vivid accents with both theme value sets', () => {

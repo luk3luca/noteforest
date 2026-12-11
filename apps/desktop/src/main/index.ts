@@ -309,7 +309,7 @@ function createMainWindow(): void {
     minWidth: 960,
     minHeight: 640,
     show: false,
-    backgroundColor: '#17181a',
+    backgroundColor: '#111316',
     title: 'NoteForest',
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 16, y: 9 },
