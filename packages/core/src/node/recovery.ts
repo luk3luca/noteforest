@@ -10,7 +10,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { BackupKind } from './backups.js';
-import { BackupManager } from './backups.js';
+import { BackupManager, readBackupText } from './backups.js';
 import type { AtomicWriteHooks } from './atomic.js';
 import { writeFileAtomic } from './atomic.js';
 import {
@@ -130,7 +130,7 @@ export async function inspectRecoveryCandidates(
   for (const backup of backups.slice(0, maxBackups)) {
     let text: string;
     try {
-      text = await fs.readFile(backup.path, 'utf8');
+      text = await readBackupText(backup.path);
     } catch (error) {
       candidates.push({
         kind: backup.kind,
@@ -210,7 +210,7 @@ export async function backupAssetReferences(
       ? backups
       : backups.slice(0, Math.max(0, options.maxBackups));
   for (const backup of selected) {
-    const text = await fs.readFile(backup.path, 'utf8');
+    const text = await readBackupText(backup.path);
     const parsed = parseDocumentJson(text);
     if (!parsed.ok) continue;
     backupPaths.push(backup.path);
@@ -247,7 +247,7 @@ export async function findNewestValidRecovery(
   for (const candidate of candidates) {
     if (!candidate.valid) continue;
     try {
-      const text = await fs.readFile(candidate.path, 'utf8');
+      const text = await readBackupText(candidate.path);
       const parsed = parseDocumentJson(text);
       if (!parsed.ok) continue;
       return { status: 'found', candidate, document: parsed.document };
@@ -290,7 +290,7 @@ export async function restoreCandidateToPackage(
 ): Promise<RestoreSuccess | RestoreFailure> {
   let text: string;
   try {
-    text = await fs.readFile(sourcePath, 'utf8');
+    text = await readBackupText(sourcePath);
   } catch (error) {
     return { ok: false, error: coreError('io-error', `could not read recovery candidate: ${errorMessage(error)}`) };
   }

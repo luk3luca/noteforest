@@ -102,13 +102,13 @@ export function parseDocumentValue(value: unknown): ParseResult {
 }
 
 export interface StringifyOptions {
-  /** Pretty-print with two spaces (default true; canonical files are readable). */
+  /** Pretty-print with two spaces (default false; compact canonical JSON). */
   pretty?: boolean;
 }
 
 /** Serialize a document to canonical JSON, keeping unknown data. */
 export function stringifyDocument(document: Document, options: StringifyOptions = {}): string {
-  const pretty = options.pretty !== false;
+  const pretty = options.pretty === true;
   const json = pretty ? JSON.stringify(document, null, 2) : JSON.stringify(document);
   return `${json}\n`;
 }

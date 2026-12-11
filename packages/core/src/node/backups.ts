@@ -1,7 +1,8 @@
 /**
  * Backup snapshots outside the document package (Node-only).
  *
- * Layout: `<appSupport>/backups/<documentId>/<kind>-<timestamp>-r<revision>.json`.
+ * Layout: `<appSupport>/backups/<documentId>/<kind>-<timestamp>-r<revision>.json.gz`
+ * (legacy uncompressed `.json` snapshots are still listed, rotated, and restored).
  * Backups contain `document.json` only; assets are content-addressed and shared.
  * Defaults follow spec §10.4: 20 autosave snapshots, 7 daily snapshots, and
  * pre-migration snapshots for at least 7 days. The autosave floor is 10.
@@ -9,7 +10,12 @@
 
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import { promisify } from 'node:util';
+import { gunzip as gunzipCb, gzip as gzipCb } from 'node:zlib';
 import { writeFileAtomic } from './atomic.js';
+
+const gzipAsync = promisify(gzipCb);
+const gunzipAsync = promisify(gunzipCb);
 
 export type BackupKind = 'autosave' | 'daily' | 'pre-migration' | 'manual';
 
@@ -42,7 +48,17 @@ export interface BackupRecord {
 }
 
 const FILENAME_PATTERN =
-  /^(autosave|daily|pre-migration|manual)-(\d{8}T\d{9}Z)-r(\d{10})(?:-(\d+))?\.json$/;
+  /^(autosave|daily|pre-migration|manual)-(\d{8}T\d{9}Z)-r(\d{10})(?:-(\d+))?\.json(?:\.gz)?$/;
+
+/** Read a backup or recovery file, transparently gunzipping `.gz` snapshots. */
+export async function readBackupText(filePath: string): Promise<string> {
+  if (filePath.endsWith('.gz')) {
+    const compressed = await fs.readFile(filePath);
+    const plain = await gunzipAsync(compressed);
+    return plain.toString('utf8');
+  }
+  return fs.readFile(filePath, 'utf8');
+}
 
 function stampFor(date: Date): string {
   const iso = date.toISOString();
@@ -115,8 +131,11 @@ export class BackupManager {
     const stamp = stampFor(now);
     const revision = Math.max(0, Math.trunc(meta.revision));
     const base = `${meta.kind}-${stamp}-r${String(revision).padStart(10, '0')}`;
+    const compressed = await gzipAsync(
+      typeof raw === 'string' ? Buffer.from(raw, 'utf8') : raw,
+    );
     for (let suffix = 0; suffix < 1000; suffix += 1) {
-      const filename = suffix === 0 ? `${base}.json` : `${base}-${suffix}.json`;
+      const filename = suffix === 0 ? `${base}.json.gz` : `${base}-${suffix}.json.gz`;
       const target = path.join(this.rootDir, filename);
       try {
         await fs.access(target);
@@ -124,14 +143,13 @@ export class BackupManager {
       } catch {
         // Free name.
       }
-      const bytes = typeof raw === 'string' ? Buffer.byteLength(raw, 'utf8') : raw.byteLength;
-      await writeFileAtomic(target, raw);
+      await writeFileAtomic(target, compressed);
       return {
         path: target,
         kind: meta.kind,
         createdAt: dateFromStamp(stamp) ?? now.toISOString(),
         revision,
-        bytes,
+        bytes: compressed.byteLength,
       };
     }
     throw new Error(`Could not allocate a backup filename in ${this.rootDir}`);

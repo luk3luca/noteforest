@@ -8,6 +8,7 @@ import {
   backupsDirForPackage,
   createDocumentPackage,
   lockPathForPackage,
+  readBackupText,
 } from '@noteforest/core/node';
 import {
   applyCommand,
@@ -402,7 +403,7 @@ describe('restore newest backup from recovery', () => {
     expect((await fs.readFile(path.join(brokenPath, 'document.json'))).equals(brokenBytes)).toBe(
       true,
     );
-    expect((await fs.readFile(older.path)).equals(valid.bytes)).toBe(true);
+    expect(await readBackupText(older.path)).toBe(valid.bytes.toString('utf8'));
   });
 
   it('returns an empty result when no valid backup exists', async () => {

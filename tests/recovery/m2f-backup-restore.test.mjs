@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { chmod, copyFile, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
+import { gunzipSync } from 'node:zlib';
 import {
   artifactsPath,
   createHarness,
@@ -164,13 +165,15 @@ describe('M2f backup restore and destination refusal', () => {
     const backupsDir = backupsDirFor(packagePath, env.NOTEFOREST_APP_SUPPORT);
     await mkdir(backupsDir, { recursive: true });
     const autosaves = (await readdir(backupsDir))
-      .filter((name) => name.startsWith('autosave-') && name.endsWith('.json'))
+      .filter((name) => name.startsWith('autosave-') && (name.endsWith('.json.gz') || name.endsWith('.json')))
       .sort();
     const newestAutosave = autosaves.at(-1);
     assert.ok(newestAutosave, 'normal saves created at least one autosave backup');
-    const manualDocument = JSON.parse(
-      await readFile(resolve(backupsDir, newestAutosave), 'utf8'),
-    );
+    const autosaveRaw = await readFile(resolve(backupsDir, newestAutosave));
+    const autosaveText = newestAutosave.endsWith('.gz')
+      ? gunzipSync(autosaveRaw).toString('utf8')
+      : autosaveRaw.toString('utf8');
+    const manualDocument = JSON.parse(autosaveText);
     manualDocument.revision = 99;
     manualDocument.title = 'Manual snapshot';
     manualDocument.updatedAt = '2099-01-01T00:00:00.000Z';
