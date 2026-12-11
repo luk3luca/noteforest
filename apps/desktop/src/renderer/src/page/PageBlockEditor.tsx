@@ -23,7 +23,7 @@ import {
 } from 'react';
 import type { PageFragment, PageGeometry, PageSettings } from '@noteforest/layout';
 import { pageCssVariables } from '@noteforest/layout';
-import { createEditorExtensions } from '../editor/extensions';
+import { createSingleBlockExtensions } from '../editor/single-block-extensions';
 import {
   blockBodyContent,
   knownImageAssets,
@@ -101,7 +101,7 @@ export function PageBlockEditor({
 
   const editor = useEditor(
     {
-      extensions: createEditorExtensions({ placeholder: 'Edit this block…' }),
+      extensions: createSingleBlockExtensions({ placeholder: 'Edit this block…' }),
       content: { type: 'doc', content: initial.content },
       editable: runtime.editable,
       editorProps: {

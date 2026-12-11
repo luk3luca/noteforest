@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AnchorRecord, ContentNode } from '@noteforest/layout';
 import {
   buildSegments,
+  fullTableHtml,
   katexHtml,
   labelHtml,
   measurementCardHtml,
@@ -391,5 +392,65 @@ describe('static page segments', () => {
     expect(segments[0]!.html.match(/data-anchor-id="a-whole"/g)).toHaveLength(1);
     expect(segments[1]!.html).not.toContain('data-anchor-id="a-whole"');
     expect(segments[0]!.anchorIds).toEqual(['a-whole']);
+  });
+
+  it('preserves table cell column alignment in Page segments and intrinsic table HTML', () => {
+    const table: ContentNode = {
+      type: 'table',
+      children: [
+        {
+          type: 'tableRow',
+          children: [
+            { type: 'tableHeader', attrs: { align: 'left' }, children: [paragraph('L')] },
+            { type: 'tableHeader', attrs: { align: 'center' }, children: [paragraph('C')] },
+            { type: 'tableHeader', attrs: { align: 'right' }, children: [paragraph('R')] },
+          ],
+        },
+        {
+          type: 'tableRow',
+          children: [
+            { type: 'tableCell', attrs: { align: 'left' }, children: [paragraph('1')] },
+            { type: 'tableCell', attrs: { align: 'center' }, children: [paragraph('2')] },
+            { type: 'tableCell', attrs: { align: 'right' }, children: [paragraph('3')] },
+          ],
+        },
+      ],
+    };
+    const segments = buildSegments(block([table]), options());
+    expect(segments).toHaveLength(2);
+    for (const seg of segments) {
+      expect(seg.html).toContain('style="text-align:left"');
+      expect(seg.html).toContain('style="text-align:center"');
+      expect(seg.html).toContain('style="text-align:right"');
+    }
+    const intrinsic = fullTableHtml(table, options());
+    expect(intrinsic).toContain('style="text-align:center"');
+    expect(intrinsic).toContain('style="text-align:right"');
+  });
+
+  it('omits a trailing empty paragraph directly after a table while keeping non-empty text', () => {
+    const table: ContentNode = {
+      type: 'table',
+      children: [
+        {
+          type: 'tableRow',
+          children: [{ type: 'tableCell', children: [paragraph('Cell')] }],
+        },
+      ],
+    };
+    const withEmptyTrailing = buildSegments(
+      block([table, { type: 'paragraph', children: [] }]),
+      options(),
+    );
+    expect(withEmptyTrailing).toHaveLength(1);
+    expect(withEmptyTrailing[0]!.kind).toBe('table-row');
+
+    const withTextTrailing = buildSegments(
+      block([table, paragraph('Caption below table')]),
+      options(),
+    );
+    expect(withTextTrailing).toHaveLength(2);
+    expect(withTextTrailing[1]!.kind).toBe('paragraph');
+    expect(withTextTrailing[1]!.html).toContain('Caption below table');
   });
 });
