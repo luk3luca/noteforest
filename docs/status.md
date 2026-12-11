@@ -1,5 +1,19 @@
 # Status
 
+**Release:** 0.2.2, 11 December 2026.
+
+- Tag `v0.2.2`; dmg `dist/NoteForest-0.2.2-arm64.dmg`.
+- Distribution: local unsigned build, ad-hoc signed by the `afterPack` hook. No Developer ID, no
+  notarization, no auto-update.
+- Repo: public on GitHub, MIT. Bundle id `com.github.luk3luca.noteforest`.
+- Shipped: compact canonical JSON & `.json.gz` backups, Page/PDF table alignment & no trailing blank
+  line, mixed nested lists, text-level `Tab`, formula caret & single-click/Enter open, `⌘←`/`⌘→`
+  block navigation, auto-pair/wrap, `/` slash menu, smart Markdown/URL paste, inline Find & Replace,
+  fuzzy Quick Switcher with chapters, Spellcheck toggle, Continuous top-level gap, and dark/light
+  card contrast + active border polish.
+
+## 0.2.1 — 29 November 2026
+
 **Release:** 0.2.1, 29 November 2026.
 
 - Tag `v0.2.1`; dmg `dist/NoteForest-0.2.1-arm64.dmg`.

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.2 — 11 December 2026
+
+Eighth release. macOS (Apple silicon), local unsigned build.
+
+- **Compact persistence & compressed backups:** canonical `document.json` is now serialized compactly by default (cutting file size ~50–60% while staying 100% compatible with existing notes) and backup snapshots are gzip-compressed (`.json.gz`) with full backward compatibility for legacy `.json` backups.
+- **Page & PDF table parity:** preserved table column alignment (`text-align`) in Page view and PDF export, aligned `PageBlockEditor` with single-block extensions (`trailingNode: false`), and eliminated trailing blank lines below tables.
+- **Writing & navigation UX:** added mixed nested list switching (`- ` inside ordered lists, `1. ` inside bullet lists), kept `Tab`/`Shift+Tab` text-level inside active block editors, fixed formula caret loss and enabled single-click/`Enter` opening for the expanded formula editor, added `⌘←`/`⌘→` horizontal block navigation, and made `SelectionToolbar` active states reactive.
+- **Obsidian-style editing additions:** added auto-pairing and selection wrapping (`(`, `[`, `{`, `"`, `` ` ``, `$`), `/` slash command menu in Continuous and Page Edit, paste URL onto selection → link, smart Markdown paste, inline Find & Replace in `⌘F`, fuzzy Quick Switcher with chapters in `⌘K`, and a Spellcheck toggle in Settings.
+- **Continuous spacing & theme contrast:** restored vertical gap between consecutive top-level blocks in Continuous, deepened the dark canvas and elevated dark note cards with crisp borders, removed the inner editor focus ring, and unified card borders + active accent outlines across dark and light themes.
+
+Known limitations remain in `docs/plan.md`.
+
 ## 0.2.1 — 29 November 2026
 
 Seventh release. macOS (Apple silicon), local unsigned build.
