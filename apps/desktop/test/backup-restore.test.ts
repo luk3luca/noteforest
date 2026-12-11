@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { makeTempDir } from './temp-dir';
-import { createDocumentPackage } from '@noteforest/core/node';
+import { createDocumentPackage, readBackupText } from '@noteforest/core/node';
 import type { RecoveryCandidate } from '@noteforest/core/node';
 import {
   backupCandidates,
@@ -210,8 +210,8 @@ describe('backup restore integration', () => {
     expect(restored.snapshot).toBeDefined();
 
     const restoredBytes = await fs.readFile(path.join(destination, 'document.json'));
-    const backupBytes = await fs.readFile(backup.sourcePath);
-    expect(restoredBytes.equals(backupBytes)).toBe(true);
+    const backupText = await readBackupText(backup.sourcePath);
+    expect(restoredBytes.toString('utf8')).toBe(backupText);
     const restoredDocument = JSON.parse(restoredBytes.toString('utf8')) as {
       blocks: Record<string, unknown>;
       revision: number;

@@ -106,14 +106,14 @@ describe('canonical JSON parsing', () => {
     void context;
   });
 
-  it('serializes pretty by default and compact on request', () => {
+  it('serializes compact by default and pretty on request', () => {
     const { document } = sampleDocument();
-    const pretty = stringifyDocument(document);
-    expect(pretty.endsWith('\n')).toBe(true);
-    expect(pretty).toContain('\n  "schemaVersion"');
-    const compact = stringifyDocument(document, { pretty: false });
-    expect(compact).not.toContain('\n  "schemaVersion"');
+    const compact = stringifyDocument(document);
     expect(compact.endsWith('\n')).toBe(true);
+    expect(compact).not.toContain('\n  "schemaVersion"');
+    const pretty = stringifyDocument(document, { pretty: true });
+    expect(pretty).toContain('\n  "schemaVersion"');
+    expect(pretty.endsWith('\n')).toBe(true);
   });
 });
 

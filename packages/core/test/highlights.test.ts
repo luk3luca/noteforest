@@ -93,7 +93,7 @@ describe('highlight marks across save/load', () => {
         JSON.stringify(document.blocks[id]?.content).includes('"highlight"'),
       );
       expect(blockId).toBeDefined();
-      expect(text).toContain('"tone": "' + tone + '"');
+      expect(text).toContain('"tone":"' + tone + '"');
     }
   });
 

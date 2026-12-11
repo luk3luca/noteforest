@@ -782,4 +782,49 @@ describe('typed failures', () => {
     expect(opened.errors[0]?.issues?.length).toBeGreaterThan(0);
     expect((await fs.readFile(documentPath)).equals(invalidBytes)).toBe(true);
   });
+
+  it('writes gzip-compressed backups and still inspects and restores legacy .json backups', async () => {
+    const created = await createPackage('Compressed');
+    const edit = created.store.apply({
+      type: 'block.create',
+      content: textContent('Repeated study content '.repeat(40)),
+      placement: { kind: 'top-level', chapterId: created.document.chapters[0]!.id },
+    });
+    expect(edit.ok).toBe(true);
+    const saved = await created.store.save();
+    expect(saved.ok).toBe(true);
+
+    const backups = await created.store.listBackups();
+    expect(backups.length).toBeGreaterThan(0);
+    const gzBackup = backups[0]!;
+    expect(gzBackup.path.endsWith('.json.gz')).toBe(true);
+    const rawJsonBytes = Buffer.byteLength(stringifyDocument(currentDocument(created.store)), 'utf8');
+    expect(gzBackup.bytes).toBeLessThan(rawJsonBytes);
+
+    // Also drop a legacy uncompressed .json backup into the same folder.
+    const legacyPath = path.join(
+      path.dirname(gzBackup.path),
+      'autosave-20250101T000000000Z-r0000000000.json',
+    );
+    await fs.writeFile(legacyPath, stringifyDocument(created.document, { pretty: true }), 'utf8');
+
+    const candidates = await inspectRecoveryCandidates(created.packagePath, {
+      appSupportDir: appSupport,
+      includeCanonical: false,
+    });
+    expect(candidates.some((c) => c.path === gzBackup.path && c.valid)).toBe(true);
+    expect(candidates.some((c) => c.path === legacyPath && c.valid)).toBe(true);
+
+    // Restoring a .json.gz backup writes plain UTF-8 JSON to the target package.
+    const restoredDir = path.join(library, 'RestoredFromGz');
+    const restored = await restoreCandidateToPackage(gzBackup.path, restoredDir);
+    expect(restored.ok).toBe(true);
+    const restoredText = await fs.readFile(path.join(restoredDir, 'document.json'), 'utf8');
+    expect(() => JSON.parse(restoredText)).not.toThrow();
+
+    // Restoring a legacy .json backup still works too.
+    const restoredLegacyDir = path.join(library, 'RestoredFromLegacy');
+    const restoredLegacy = await restoreCandidateToPackage(legacyPath, restoredLegacyDir);
+    expect(restoredLegacy.ok).toBe(true);
+  });
 });
