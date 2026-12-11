@@ -842,12 +842,13 @@
   background: var(--note-surface-hover);
 }
 
-html:not([data-theme="light"]) .nf-block-body {
+:where(html:not([data-theme="light"])) .nf-block-body {
   box-shadow: inset 0 0 0 1px var(--border-1);
 }
 
-.nf-block-body[data-active="true"] {
-  box-shadow: inset 0 0 0 1px var(--accent);
+.nf-block-body[data-active="true"],
+.nf-block-body:focus-within {
+  box-shadow: inset 0 0 0 1.5px var(--accent);
 }
 
 /* Wide tables relax beyond the standard prose measure in Continuous so columns
@@ -902,6 +903,12 @@ html:not([data-theme="light"]) .nf-block-body {
   color: var(--text-1);
   caret-color: var(--text-1);
   overflow-wrap: break-word;
+}
+
+.nf-single-block-prosemirror,
+.nf-single-block-prosemirror:focus,
+.nf-single-block-prosemirror:focus-visible {
+  outline: none;
 }
 
 .nf-slash-menu {
