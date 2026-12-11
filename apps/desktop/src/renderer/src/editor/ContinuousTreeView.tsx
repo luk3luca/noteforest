@@ -62,6 +62,59 @@ const VIRTUALIZE_BLOCK_THRESHOLD = 80;
 const VIRTUAL_OVERSCAN_PX = 1200;
 const DEFAULT_VIRTUAL_ROW_HEIGHT_PX = 160;
 
+export interface VirtualViewport {
+  scrollTop: number;
+  viewportHeight: number;
+  chapterTop: number;
+  /** Effective CSS zoom scale of `.nf-canvas` (1 = 100%, 0.9 = 90%). */
+  scale: number;
+  /** Unscaled CSS `row-gap` of `.nf-chapter-blocks` in layout pixels. */
+  rowGap: number;
+}
+
+/**
+ * Compute which top-level block rows should be mounted for a virtualized
+ * chapter. `heights` and `viewport.rowGap` are in unscaled (inner) layout
+ * pixels, whereas `viewport.scrollTop`, `viewport.viewportHeight`, and
+ * `viewport.chapterTop` are in outer viewport pixels; multiplying by
+ * `viewport.scale` keeps both coordinate spaces aligned at any zoom level.
+ */
+export function computeMountedTopLevelIds(input: {
+  topLevelIds: readonly string[];
+  heights: ReadonlyMap<string, number>;
+  viewport: VirtualViewport;
+  forcedIds?: ReadonlySet<string>;
+  overscanPx?: number;
+  defaultRowHeightPx?: number;
+}): Set<string> {
+  const {
+    topLevelIds,
+    heights,
+    viewport,
+    forcedIds,
+    overscanPx = VIRTUAL_OVERSCAN_PX,
+    defaultRowHeightPx = DEFAULT_VIRTUAL_ROW_HEIGHT_PX,
+  } = input;
+  const scale = Number.isFinite(viewport.scale) && viewport.scale > 0 ? viewport.scale : 1;
+  const scaledGap = (Number.isFinite(viewport.rowGap) && viewport.rowGap > 0 ? viewport.rowGap : 0) * scale;
+  const windowTop = viewport.scrollTop - overscanPx;
+  const windowBottom = viewport.scrollTop + viewport.viewportHeight + overscanPx;
+  const mounted = new Set<string>();
+  let offset = 0;
+  for (let i = 0; i < topLevelIds.length; i += 1) {
+    const blockId = topLevelIds[i]!;
+    const unscaledHeight = heights.get(blockId) ?? defaultRowHeightPx;
+    const height = unscaledHeight * scale;
+    const rowTop = viewport.chapterTop + offset;
+    const rowBottom = rowTop + height;
+    offset += height + (i < topLevelIds.length - 1 ? scaledGap : 0);
+    if (forcedIds?.has(blockId) === true || (rowBottom >= windowTop && rowTop <= windowBottom)) {
+      mounted.add(blockId);
+    }
+  }
+  return mounted;
+}
+
 function quoteChipText(kind: string, quote: string): string {
   if (kind !== 'code') return quote;
   const points = Array.from(quote);
@@ -197,14 +250,12 @@ const ChapterSection = memo(function ChapterSection({
   const blocksRef = useRef<HTMLDivElement | null>(null);
   const heightsRef = useRef<Map<string, number>>(new Map());
   const [heightVersion, setHeightVersion] = useState(0);
-  const [viewport, setViewport] = useState<{
-    scrollTop: number;
-    viewportHeight: number;
-    chapterTop: number;
-  }>({
+  const [viewport, setViewport] = useState<VirtualViewport>({
     scrollTop: 0,
     viewportHeight: 800,
     chapterTop: 0,
+    scale: 1,
+    rowGap: 0,
   });
   const prevMountedSignatureRef = useRef<string | null>(null);
 
@@ -315,13 +366,21 @@ const ChapterSection = memo(function ChapterSection({
         blocksEl !== null
           ? blocksEl.getBoundingClientRect().top - scrollerRect.top + scroller.scrollTop
           : 0;
+      const canvasEl = blocksEl?.closest<HTMLElement>('.nf-canvas') ?? null;
+      const rawZoom = canvasEl?.dataset['zoom'];
+      const parsedZoom = rawZoom !== undefined ? Number(rawZoom) / 100 : 1;
+      const nextScale = Number.isFinite(parsedZoom) && parsedZoom > 0 ? parsedZoom : 1;
+      const nextRowGap =
+        blocksEl !== null ? parseFloat(getComputedStyle(blocksEl).rowGap) || 0 : 0;
       const nextScrollTop = scroller.scrollTop;
       const nextViewportHeight = scroller.clientHeight > 0 ? scroller.clientHeight : 800;
       setViewport((prev) => {
         if (
           Math.abs(prev.scrollTop - nextScrollTop) < 1 &&
           Math.abs(prev.viewportHeight - nextViewportHeight) < 1 &&
-          Math.abs(prev.chapterTop - blocksTop) < 1
+          Math.abs(prev.chapterTop - blocksTop) < 1 &&
+          Math.abs(prev.scale - nextScale) < 0.0005 &&
+          Math.abs(prev.rowGap - nextRowGap) < 0.5
         ) {
           return prev;
         }
@@ -329,6 +388,8 @@ const ChapterSection = memo(function ChapterSection({
           scrollTop: nextScrollTop,
           viewportHeight: nextViewportHeight,
           chapterTop: blocksTop,
+          scale: nextScale,
+          rowGap: nextRowGap,
         };
       });
     };
@@ -343,36 +404,36 @@ const ChapterSection = memo(function ChapterSection({
     const observer = new ResizeObserver(schedule);
     observer.observe(scroller);
     if (blocksRef.current !== null) observer.observe(blocksRef.current);
+    const canvasEl = blocksRef.current?.closest<HTMLElement>('.nf-canvas') ?? null;
+    if (canvasEl !== null) observer.observe(canvasEl);
+    const zoomObserver =
+      canvasEl !== null ? new MutationObserver(schedule) : null;
+    if (zoomObserver !== null && canvasEl !== null) {
+      zoomObserver.observe(canvasEl, { attributes: true, attributeFilter: ['data-zoom', 'style'] });
+    }
 
     return () => {
       disposed = true;
       cancelAnimationFrame(frame);
       scroller.removeEventListener('scroll', schedule);
       observer.disconnect();
+      zoomObserver?.disconnect();
     };
   }, [virtualize, scrollContainerRef]);
 
   const mountedSet = useMemo<ReadonlySet<string> | null>(() => {
     if (!virtualize) return null;
-    const windowTop = viewport.scrollTop - VIRTUAL_OVERSCAN_PX;
-    const windowBottom = viewport.scrollTop + viewport.viewportHeight + VIRTUAL_OVERSCAN_PX;
-    const mounted = new Set<string>();
-    let offset = 0;
-    for (const blockId of topLevelIds) {
-      const height = heightsRef.current.get(blockId) ?? DEFAULT_VIRTUAL_ROW_HEIGHT_PX;
-      const rowTop = viewport.chapterTop + offset;
-      const rowBottom = rowTop + height;
-      offset += height;
-      const forced =
-        activeEditPath.has(blockId) ||
-        selectedPath.has(blockId) ||
-        selectedAnchorPath.has(blockId) ||
-        findCurrentPath.has(blockId);
-      if (forced || (rowBottom >= windowTop && rowTop <= windowBottom)) {
-        mounted.add(blockId);
-      }
-    }
-    return mounted;
+    const forcedIds = new Set<string>();
+    for (const id of activeEditPath) forcedIds.add(id);
+    for (const id of selectedPath) forcedIds.add(id);
+    for (const id of selectedAnchorPath) forcedIds.add(id);
+    for (const id of findCurrentPath) forcedIds.add(id);
+    return computeMountedTopLevelIds({
+      topLevelIds,
+      heights: heightsRef.current,
+      viewport,
+      forcedIds,
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     virtualize,
