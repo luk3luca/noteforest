@@ -551,6 +551,14 @@ function codeTokensFor(
   return hints;
 }
 
+function cellAlignStyle(cell: ContentNode): string {
+  const raw = cell.attrs?.['align'] ?? cell.attrs?.['textAlign'];
+  if (raw === 'left' || raw === 'center' || raw === 'right' || raw === 'justify') {
+    return ` style="text-align:${raw}"`;
+  }
+  return '';
+}
+
 function tableCellHtml(cell: ContentNode, options: SegmentOptions): InlineResult {
   const parts: string[] = [];
   const anchorIds: string[] = [];
@@ -577,8 +585,12 @@ function tableRowHtml(
   options: SegmentOptions,
 ): InlineResult {
   const header = tableHeaderRow(table, row, rowIndex);
-  const cells = (row.children ?? []).map((cell) => tableCellHtml(cell, options));
-  const anchorIds = sortedUnique(cells.flatMap((cell) => cell.anchorIds));
+  const rawCells = row.children ?? [];
+  const cells = rawCells.map((cell) => ({
+    rendered: tableCellHtml(cell, options),
+    alignStyle: cellAlignStyle(cell),
+  }));
+  const anchorIds = sortedUnique(cells.flatMap((cell) => cell.rendered.anchorIds));
   const width = columns.reduce((sum, column) => sum + column, 0);
   const colgroup = columns
     .map((column) => `<col style="width:${column.toFixed(2)}px" />`)
@@ -593,7 +605,7 @@ function tableRowHtml(
       ]
         .filter(Boolean)
         .join(' ');
-      return `<td class="${classes}">${cell.html}</td>`;
+      return `<td class="${classes}"${cell.alignStyle}>${cell.rendered.html}</td>`;
     })
     .join('');
   const extra = [
@@ -633,6 +645,18 @@ function pushSegment(out: PageRenderSegment[], input: SegmentInput): void {
   out.push(segment);
 }
 
+function isEmptyParagraphNode(node: ContentNode): boolean {
+  if (node.type !== 'paragraph') return false;
+  const children = node.children ?? [];
+  if (children.length === 0) return true;
+  return children.every(
+    (child) =>
+      child.type === 'text' &&
+      (child.text ?? '') === '' &&
+      (child.marks === undefined || child.marks.length === 0),
+  );
+}
+
 /**
  * Build every segment for one block. The array order is document order and the
  * paginator's segment indices; never reorder or merge entries without updating
@@ -641,10 +665,22 @@ function pushSegment(out: PageRenderSegment[], input: SegmentInput): void {
 export function buildSegments(block: PageContentBlock, options: SegmentOptions): PageRenderSegment[] {
   const segments: PageRenderSegment[] = [];
   const content = block.content;
-  for (const [index, node] of (content.children ?? []).entries()) {
+  const children = content.children ?? [];
+  for (const [index, node] of children.entries()) {
     const path = [index];
     switch (node.type) {
       case 'paragraph': {
+        // A trailing empty paragraph immediately after a table (e.g. from legacy
+        // editor normalization) adds a phantom blank line in Page/PDF that does
+        // not carry any content or anchor.
+        if (
+          index === children.length - 1 &&
+          index > 0 &&
+          children[index - 1]?.type === 'table' &&
+          isEmptyParagraphNode(node)
+        ) {
+          break;
+        }
         const result = paragraphHtml(node, options);
         pushSegment(segments, {
           kind: 'paragraph',
@@ -897,7 +933,7 @@ export function fullTableHtml(table: ContentNode, options: SegmentOptions): stri
     .map(
       (row) =>
         `<tr>${(row.children ?? [])
-          .map((cell) => `<td class="nf-td">${tableCellHtml(cell, options).html}</td>`)
+          .map((cell) => `<td class="nf-td"${cellAlignStyle(cell)}>${tableCellHtml(cell, options).html}</td>`)
           .join('')}</tr>`,
     )
     .join('')}</tbody></table>`;
