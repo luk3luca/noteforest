@@ -59,6 +59,7 @@ import type {
 import { draftIdFromKey } from '../../../shared/drafts';
 import { pmToContent, withBody, type PMNode } from '../lib/adapter';
 import { blockContentFromEditorJson } from '../lib/page-edit';
+import { buildExtractedChildDoc, deleteExtractedRange } from '../lib/extract-selection';
 import { recordPerf } from '../lib/perf';
 import {
   contentWithImage,
@@ -1434,22 +1435,17 @@ export class DocumentRuntime {
     } else if (this.activeEditorBlockId !== blockId) {
       return { ok: false, message: 'Selection must stay inside one block.' };
     }
-    const slice = editor.state.doc.slice(from, to);
-    const sliceJson = (slice.content.toJSON() as PMNode[] | null) ?? [];
-    if (sliceJson.length === 0) {
+    const childDocPm = buildExtractedChildDoc(editor.state.doc, from, to);
+    if (childDocPm === null) {
       return { ok: false, message: 'Select some text first.' };
     }
-    const firstNode = editor.state.schema.nodeFromJSON(sliceJson[0]);
-    const childDocPm: PMNode = firstNode.isInline
-      ? { type: 'doc', content: [{ type: 'paragraph', content: sliceJson }] }
-      : { type: 'doc', content: sliceJson };
     const childContent = pmToContent(childDocPm);
 
     const parentBlock = this.document.blocks[blockId];
     if (parentBlock === undefined) {
       return { ok: false, message: 'This block no longer exists.' };
     }
-    const nextState = editor.state.apply(editor.state.tr.delete(from, to));
+    const nextState = deleteExtractedRange(editor.state, from, to);
     let updatedParentContent: ContentNode;
     if (this.singleBlockMode) {
       updatedParentContent = blockContentFromEditorJson(
