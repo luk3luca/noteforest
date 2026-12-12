@@ -56,6 +56,7 @@ import type {
 import { normalizeFlushResult, normalizeMarkdownFlushResult } from '../shared/flush.js';
 
 const api: NoteForestApi = {
+  platform: process.platform,
   bootstrap: (): Promise<BootstrapResult> => ipcRenderer.invoke('app:bootstrap'),
   editTextCommand: (command: TextEditCommand): Promise<void> =>
     ipcRenderer.invoke('shell:edit-text-command', command),

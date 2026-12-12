@@ -287,7 +287,7 @@ export const DEFAULT_CODE_THEME: CodeThemeSetting = 'auto';
  */
 export const UI_FONT_STACKS: Readonly<Record<UiFontId, string>> = Object.freeze({
   system:
-    '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif',
+    '"Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif',
   serif: 'ui-serif, "New York", "Iowan Old Style", Palatino, Georgia, serif',
 });
 

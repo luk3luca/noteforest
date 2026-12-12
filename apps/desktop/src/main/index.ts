@@ -303,6 +303,7 @@ function createMainWindow(): void {
   // gone, `before-quit` would cancel every quit with no window left to ask.
   allowClose = false;
   quitting = false;
+  const isMac = process.platform === 'darwin';
   mainWindow = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -311,8 +312,20 @@ function createMainWindow(): void {
     show: false,
     backgroundColor: '#111316',
     title: 'NoteForest',
-    titleBarStyle: 'hiddenInset',
-    trafficLightPosition: { x: 16, y: 9 },
+    ...(isMac
+      ? {
+          titleBarStyle: 'hiddenInset' as const,
+          trafficLightPosition: { x: 16, y: 9 },
+        }
+      : {
+          titleBarStyle: 'hidden' as const,
+          titleBarOverlay: {
+            color: '#0d0e11',
+            symbolColor: '#aeb4bd',
+            height: 30,
+          },
+          autoHideMenuBar: true,
+        }),
     webPreferences: webPreferences(),
   });
   attachTextContextMenu(mainWindow);

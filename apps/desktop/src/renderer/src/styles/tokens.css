@@ -34,7 +34,7 @@
    scale. Geometry tokens are applied at boot (`lib/apply-design-tokens.ts`). */
 :root {
   --ui-scale: 1;
-  --ui-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+  --ui-font: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
   --mono-font: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
   --radius-control: 3px;
   --radius-overlay: 6px;
