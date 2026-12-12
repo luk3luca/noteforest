@@ -20,6 +20,12 @@
   user-select: none;
 }
 
+/* Windows/Linux caption buttons sit on the right (titleBarOverlay). */
+html[data-platform="win32"] .nf-titlebar,
+html[data-platform="linux"] .nf-titlebar {
+  padding: 0 144px 0 14px;
+}
+
 .nf-app-name {
   color: var(--text-3);
   font-size: calc(11px * var(--ui-scale));

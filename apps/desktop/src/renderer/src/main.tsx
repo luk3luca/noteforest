@@ -1,5 +1,9 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import '@fontsource/inter/400.css';
+import '@fontsource/inter/500.css';
+import '@fontsource/inter/600.css';
+import '@fontsource/inter/700.css';
 import '@fontsource/jetbrains-mono/400.css';
 import '@fontsource/jetbrains-mono/500.css';
 import 'katex/dist/katex.min.css';
@@ -9,6 +13,7 @@ import { applyDesignTokens } from './lib/apply-design-tokens';
 import { applyAppearance, prefersDarkNow } from './lib/apply-appearance';
 import { DEFAULT_APPEARANCE } from '@noteforest/layout';
 
+document.documentElement.dataset['platform'] = window.noteforest?.platform ?? 'darwin';
 // Geometry tokens become root custom properties before the first render; the
 // stylesheet only reads `var(--nf-*)` for them.
 applyDesignTokens();

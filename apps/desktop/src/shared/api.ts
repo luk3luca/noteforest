@@ -1000,6 +1000,8 @@ export interface LibrarySearchResult {
 }
 
 export interface NoteForestApi {
+  /** Host OS platform (`darwin`, `win32`, `linux`), exposed by preload. */
+  readonly platform?: string;
   bootstrap(): Promise<BootstrapResult>;
   /**
    * Cut/Copy/Paste for the renderer-owned editor context menu. The main

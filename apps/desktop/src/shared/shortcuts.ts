@@ -110,8 +110,55 @@ const KEY_GLYPHS: Readonly<Record<string, string>> = {
   '+': '+',
 };
 
-/** `⇧⌘Z`, `⌃⏎`, `⌥↑`: Apple's order, then the key. */
-export function display(chord: Chord): string {
+export type ShortcutPlatform = 'mac' | 'win';
+
+/**
+ * Resolve the active shortcut platform (`mac` on macOS, `win` on Windows/Linux).
+ * Pure: checks the preload bridge in the renderer or `process.platform` in Node,
+ * defaulting to `'mac'` when neither is present.
+ */
+export function currentShortcutPlatform(): ShortcutPlatform {
+  const g = globalThis as {
+    window?: { noteforest?: { platform?: string } };
+    process?: { platform?: string };
+  };
+  const raw = g.window?.noteforest?.platform ?? g.process?.platform;
+  if (raw === 'win32' || raw === 'linux') return 'win';
+  return 'mac';
+}
+
+const WIN_KEY_LABELS: Readonly<Record<string, string>> = {
+  Enter: 'Enter',
+  Tab: 'Tab',
+  Escape: 'Esc',
+  Backspace: 'Backspace',
+  Delete: 'Del',
+  ArrowUp: '↑',
+  ArrowDown: '↓',
+  ArrowLeft: '←',
+  ArrowRight: '→',
+  ' ': 'Space',
+  '-': '-',
+  '+': '+',
+};
+
+/** `⇧⌘Z`, `⌃⏎`, `⌥↑` on macOS; `Ctrl+Shift+Z`, `Ctrl+Enter`, `Alt+↑` on Windows/Linux. */
+export function display(
+  chord: Chord,
+  platform: ShortcutPlatform = currentShortcutPlatform(),
+): string {
+  if (platform === 'win') {
+    const parts: string[] = [];
+    if (chord.mod === true || chord.ctrl === true) parts.push('Ctrl');
+    if (chord.alt === true) parts.push('Alt');
+    if (chord.shift === true) parts.push('Shift');
+    const keyLabel =
+      chord.glyph ??
+      WIN_KEY_LABELS[chord.key] ??
+      (chord.key.length === 1 ? chord.key.toUpperCase() : chord.key);
+    parts.push(keyLabel);
+    return parts.join('+');
+  }
   let text = '';
   if (chord.ctrl === true) text += '⌃';
   if (chord.alt === true) text += '⌥';
@@ -138,19 +185,31 @@ function keyMatches(event: KeyEventLike, chord: Chord): boolean {
   return false;
 }
 
-function modifiersMatch(event: KeyEventLike, chord: Chord): boolean {
+function modifiersMatch(
+  event: KeyEventLike,
+  chord: Chord,
+  platform: ShortcutPlatform = currentShortcutPlatform(),
+): boolean {
   // A chord whose key *is* a shifted character (`⌘+`) carries its shift in the
   // character, so its shift state is not constrained.
   if (chord.key !== '+' && event.shiftKey !== (chord.shift === true)) return false;
   if (event.altKey !== (chord.alt === true)) return false;
+  if (platform === 'win') {
+    if (chord.ctrl === true || chord.mod === true) return event.ctrlKey && !event.metaKey;
+    return !event.metaKey && !event.ctrlKey;
+  }
   if (chord.ctrl === true) return event.ctrlKey && !event.metaKey;
   if (chord.ctrl === false) return event.metaKey && !event.ctrlKey;
   if (chord.mod === true) return event.metaKey || event.ctrlKey;
   return !event.metaKey && !event.ctrlKey;
 }
 
-function chordMatches(event: KeyEventLike, chord: Chord): boolean {
-  return keyMatches(event, chord) && modifiersMatch(event, chord);
+function chordMatches(
+  event: KeyEventLike,
+  chord: Chord,
+  platform: ShortcutPlatform = currentShortcutPlatform(),
+): boolean {
+  return keyMatches(event, chord) && modifiersMatch(event, chord, platform);
 }
 
 const BY_ID = new Map<string, Shortcut>();
@@ -746,8 +805,12 @@ export function menuAccelerator(id: string): string | undefined {
 }
 
 /** True when `event` is one of the chords of `id`. */
-export function matches(event: KeyEventLike, id: string): boolean {
-  return shortcutFor(id).chords.some((chord) => chordMatches(event, chord));
+export function matches(
+  event: KeyEventLike,
+  id: string,
+  platform: ShortcutPlatform = currentShortcutPlatform(),
+): boolean {
+  return shortcutFor(id).chords.some((chord) => chordMatches(event, chord, platform));
 }
 
 /**
@@ -755,8 +818,11 @@ export function matches(event: KeyEventLike, id: string): boolean {
  * `undefined` for a verb with no key (Fit page), which is exactly what a
  * palette row with no hint needs.
  */
-export function shortcutHint(id: string): string | undefined {
-  const chords = shortcutFor(id).chords.map(display);
+export function shortcutHint(
+  id: string,
+  platform: ShortcutPlatform = currentShortcutPlatform(),
+): string | undefined {
+  const chords = shortcutFor(id).chords.map((chord) => display(chord, platform));
   return chords.length === 0 ? undefined : chords.join(' / ');
 }
 
@@ -807,12 +873,18 @@ const ARIA_KEY_NAMES: Readonly<Record<string, string>> = {
   ArrowRight: 'ArrowRight',
 };
 
-function ariaChord(chord: Chord): string {
+function ariaChord(chord: Chord, platform: ShortcutPlatform): string {
   let text = '';
-  if (chord.ctrl === true) text += 'Control+';
-  if (chord.alt === true) text += 'Alt+';
-  if (chord.shift === true) text += 'Shift+';
-  if (chord.mod === true) text += 'Meta+';
+  if (platform === 'win') {
+    if (chord.mod === true || chord.ctrl === true) text += 'Control+';
+    if (chord.alt === true) text += 'Alt+';
+    if (chord.shift === true) text += 'Shift+';
+  } else {
+    if (chord.ctrl === true) text += 'Control+';
+    if (chord.alt === true) text += 'Alt+';
+    if (chord.shift === true) text += 'Shift+';
+    if (chord.mod === true) text += 'Meta+';
+  }
   return `${text}${ARIA_KEY_NAMES[chord.key] ?? (chord.key.length === 1 ? chord.key.toUpperCase() : chord.key)}`;
 }
 
@@ -821,8 +893,11 @@ function ariaChord(chord: Chord): string {
  * Derived from the catalogue so the advertised keys cannot drift from the ones
  * the handler accepts.
  */
-export function ariaKeyshortcuts(ids: readonly string[]): string {
-  return ids.flatMap((id) => shortcutFor(id).chords.map(ariaChord)).join(' ');
+export function ariaKeyshortcuts(
+  ids: readonly string[],
+  platform: ShortcutPlatform = currentShortcutPlatform(),
+): string {
+  return ids.flatMap((id) => shortcutFor(id).chords.map((chord) => ariaChord(chord, platform))).join(' ');
 }
 
 export interface ShortcutListRow {
@@ -840,7 +915,9 @@ export interface ShortcutListGroup {
 }
 
 /** The curated rows the Settings page renders, in group order. */
-export function shortcutsForList(): ShortcutListGroup[] {
+export function shortcutsForList(
+  platform: ShortcutPlatform = currentShortcutPlatform(),
+): ShortcutListGroup[] {
   const groups: ShortcutListGroup[] = [];
   for (const group of GROUP_ORDER) {
     const seen = new Set<string>();
@@ -860,7 +937,7 @@ export function shortcutsForList(): ShortcutListGroup[] {
         members.find((item) => item.rowLabel !== undefined)?.rowLabel ??
         members.map((item) => item.label).join(' / ');
       const keys = members
-        .map((item) => item.chords.map(display).join(' / '))
+        .map((item) => item.chords.map((chord) => display(chord, platform)).join(' / '))
         .filter((value) => value.length > 0)
         .join(' / ');
       const note = members.find((item) => item.note !== undefined)?.note;

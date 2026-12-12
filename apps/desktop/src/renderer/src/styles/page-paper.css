@@ -29,7 +29,7 @@
   --nf-page-missing-bg: #fff8e8;
   --nf-page-link: #2f5f8a;
   /* Fixed Page font: the paper never reads --ui-font (paper isolation). */
-  --nf-page-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+  --nf-page-font: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
   /* Paper-local interaction colors: selection/focus/caret and defect marks keep
      the same light-skin value under any shell theme or accent. */
   --nf-page-focus: #9bb7d4;

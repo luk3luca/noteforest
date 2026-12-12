@@ -14,7 +14,7 @@ import {
   type VerticalBounds,
 } from '../lib/arrow-boundary';
 import { indentTarget, outdentTarget } from '../lib/indent';
-import { tiptapKeys } from '../../../shared/shortcuts';
+import { currentShortcutPlatform, tiptapKeys } from '../../../shared/shortcuts';
 
 /**
  * The TipTap spellings come from the shortcut catalogue, never from a literal:
@@ -533,7 +533,7 @@ export const BranchKeymap = Extension.create({
         return true;
       },
 
-      'Mod-ArrowLeft': () => {
+      [currentShortcutPlatform() === 'win' ? 'Alt-ArrowLeft' : 'Mod-ArrowLeft']: () => {
         const id = currentBlockId(this.editor);
         const current = bindings();
         if (id === null || current === null) return false;
@@ -541,7 +541,7 @@ export const BranchKeymap = Extension.create({
         return true;
       },
 
-      'Mod-ArrowRight': () => {
+      [currentShortcutPlatform() === 'win' ? 'Alt-ArrowRight' : 'Mod-ArrowRight']: () => {
         const id = currentBlockId(this.editor);
         const current = bindings();
         if (id === null || current === null) return false;

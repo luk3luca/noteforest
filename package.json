@@ -46,6 +46,7 @@
     "test:ui:images": "npm run build && node tests/ui/run.mjs --group images",
     "stage:pdfjs": "node scripts/stage-pdfjs.mjs",
     "dist": "npm run stage:pdfjs && npm run build -w @noteforest/desktop && electron-builder --projectDir apps/desktop --mac dmg",
+    "dist:win": "npm run stage:pdfjs && npm run build -w @noteforest/desktop && electron-builder --projectDir apps/desktop --win nsis portable",
     "install:local": "node scripts/install-local.mjs",
     "update:local": "node scripts/update-local.mjs"
   },

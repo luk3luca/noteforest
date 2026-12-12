@@ -35,6 +35,24 @@ export interface AtomicWriteResult {
   bytes: number;
 }
 
+const RENAME_RETRY_CODES = new Set(['EPERM', 'EBUSY']);
+const RENAME_MAX_ATTEMPTS = 5;
+
+async function renameWithWindowsRetry(source: string, target: string): Promise<void> {
+  for (let attempt = 1; attempt <= RENAME_MAX_ATTEMPTS; attempt += 1) {
+    try {
+      await fs.rename(source, target);
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (attempt === RENAME_MAX_ATTEMPTS || code === undefined || !RENAME_RETRY_CODES.has(code)) {
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, attempt * 25));
+    }
+  }
+}
+
 export async function writeFileAtomic(
   targetPath: string,
   data: string | Uint8Array,
@@ -65,7 +83,7 @@ export async function writeFileAtomic(
     handle = null;
 
     await options.hooks?.beforeRename?.(info);
-    await fs.rename(tempPath, absoluteTarget);
+    await renameWithWindowsRetry(tempPath, absoluteTarget);
 
     if (options.fsyncDir !== false) {
       try {
