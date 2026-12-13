@@ -10,8 +10,10 @@ import {
   TriangleAlert,
 } from 'lucide-react';
 import {
+  createContext,
   memo,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -162,6 +164,14 @@ export interface ContinuousFindHighlight {
   currentOccurrence: number;
 }
 
+interface MultiSelectContextValue {
+  ids: ReadonlySet<string>;
+  onToggle?: (blockId: string, modifiers: { meta: boolean; shift: boolean }) => void;
+}
+
+const EMPTY_MULTI_SELECT: ReadonlySet<string> = new Set();
+const MultiSelectContext = createContext<MultiSelectContextValue>({ ids: EMPTY_MULTI_SELECT });
+
 export interface ContinuousTreeViewProps {
   runtime: DocumentRuntime;
   bindings: EditorBindings;
@@ -171,6 +181,8 @@ export interface ContinuousTreeViewProps {
   belowChildIds: ReadonlySet<string>;
   selectedBlockId: string | null;
   selectedAnchor: EditorAnchorSelection | null;
+  multiSelectedIds?: ReadonlySet<string>;
+  onToggleMultiSelect?: (blockId: string, modifiers: { meta: boolean; shift: boolean }) => void;
   focusChapterId?: string | null;
   scrollContainerRef?: RefObject<HTMLDivElement | null>;
   onVisibleRangeChange?: () => void;
@@ -1567,12 +1579,16 @@ const BlockCard = memo(function BlockCard({
     return () => observer.disconnect();
   }, [blockId, wideFit, runtimeSnapshot]);
 
+  const multiSelect = useContext(MultiSelectContext);
+  const isMultiSelected = multiSelect.ids.has(blockId);
+
   return (
     <div
       ref={cardRef}
       className="nf-block-body"
       data-block-card={blockId}
       data-active={active}
+      data-multi-selected={isMultiSelected ? 'true' : undefined}
       data-top-level={topLevel}
       data-depth={depth}
       data-collapsed={collapsed}
@@ -1582,6 +1598,17 @@ const BlockCard = memo(function BlockCard({
       data-anchor-branch-selected={branchSelected ? 'true' : undefined}
       data-anchor-markers={showMarkers ? 'true' : undefined}
       data-has-references={referenceChipCount > 0 ? 'true' : undefined}
+      onClickCapture={(event) => {
+        if (multiSelect.onToggle === undefined || readOnly) return;
+        const meta = event.metaKey || event.ctrlKey;
+        const shift = event.shiftKey && !isActiveEdit;
+        if ((!meta && !shift) || event.altKey) return;
+        const target = event.target instanceof Element ? event.target : null;
+        if (target?.closest('a, button, input, textarea, select') !== null) return;
+        event.preventDefault();
+        event.stopPropagation();
+        multiSelect.onToggle(blockId, { meta, shift });
+      }}
       onContextMenu={onContextMenu}
     >
       <div className="nf-gutter">
@@ -2211,6 +2238,8 @@ export function ContinuousTreeView({
   belowChildIds,
   selectedBlockId,
   selectedAnchor,
+  multiSelectedIds = EMPTY_MULTI_SELECT,
+  onToggleMultiSelect,
   focusChapterId = null,
   scrollContainerRef,
   onVisibleRangeChange,
@@ -2261,46 +2290,53 @@ export function ContinuousTreeView({
     [runtime.document, findCurrentBlockId],
   );
 
+  const multiSelectValue = useMemo<MultiSelectContextValue>(
+    () => ({ ids: multiSelectedIds, onToggle: onToggleMultiSelect }),
+    [multiSelectedIds, onToggleMultiSelect],
+  );
+
   return (
-    <div
-      className="nf-prosemirror nf-continuous-tree"
-      data-continuous-tree="true"
-      role="textbox"
-      aria-multiline="true"
-      aria-label={readOnly ? 'Document body, read mode' : 'Document body'}
-      aria-readonly={readOnly ? 'true' : undefined}
-    >
-      {runtime.document.chapters.map((chapter) => (
-        <ChapterSection
-          key={chapter.id}
-          chapter={chapter}
-          runtime={runtime}
-          bindings={bindings}
-          readOnly={readOnly}
-          canAuthor={canAuthor}
-          focusRequested={focusChapterId === chapter.id}
-          virtualize={virtualize}
-          scrollContainerRef={scrollContainerRef}
-          onVisibleRangeChange={onVisibleRangeChange}
-          activeEditBlockId={activeEditBlockId}
-          activeEditPath={activeEditPath}
-          initialPlacement={initialPlacement}
-          belowChildIds={belowChildIds}
-          selectedBlockId={selectedBlockId}
-          selectedPath={selectedPath}
-          selectedAnchor={selectedAnchor}
-          selectedAnchorPath={selectedAnchorPath}
-          findHighlight={findHighlight}
-          findCurrentPath={findCurrentPath}
-          onActivateAnchor={onActivateAnchor}
-          onActivateBlock={onActivateBlock}
-          onDeactivateBlock={onDeactivateBlock}
-          onEditorReady={onEditorReady}
-          onEditorDestroy={onEditorDestroy}
-          onContentChange={onContentChange}
-          onClearChapterFocus={onClearChapterFocus}
-        />
-      ))}
-    </div>
+    <MultiSelectContext.Provider value={multiSelectValue}>
+      <div
+        className="nf-prosemirror nf-continuous-tree"
+        data-continuous-tree="true"
+        role="textbox"
+        aria-multiline="true"
+        aria-label={readOnly ? 'Document body, read mode' : 'Document body'}
+        aria-readonly={readOnly ? 'true' : undefined}
+      >
+        {runtime.document.chapters.map((chapter) => (
+          <ChapterSection
+            key={chapter.id}
+            chapter={chapter}
+            runtime={runtime}
+            bindings={bindings}
+            readOnly={readOnly}
+            canAuthor={canAuthor}
+            focusRequested={focusChapterId === chapter.id}
+            virtualize={virtualize}
+            scrollContainerRef={scrollContainerRef}
+            onVisibleRangeChange={onVisibleRangeChange}
+            activeEditBlockId={activeEditBlockId}
+            activeEditPath={activeEditPath}
+            initialPlacement={initialPlacement}
+            belowChildIds={belowChildIds}
+            selectedBlockId={selectedBlockId}
+            selectedPath={selectedPath}
+            selectedAnchor={selectedAnchor}
+            selectedAnchorPath={selectedAnchorPath}
+            findHighlight={findHighlight}
+            findCurrentPath={findCurrentPath}
+            onActivateAnchor={onActivateAnchor}
+            onActivateBlock={onActivateBlock}
+            onDeactivateBlock={onDeactivateBlock}
+            onEditorReady={onEditorReady}
+            onEditorDestroy={onEditorDestroy}
+            onContentChange={onContentChange}
+            onClearChapterFocus={onClearChapterFocus}
+          />
+        ))}
+      </div>
+    </MultiSelectContext.Provider>
   );
 }
