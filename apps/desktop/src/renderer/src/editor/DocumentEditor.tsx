@@ -20,6 +20,11 @@ import {
 import { branchSelectionAnchor } from '../lib/anchor-selection';
 import { indentTarget, outdentTarget } from '../lib/indent';
 import {
+  bulkMoveOrder,
+  nextMultiSelection,
+  prunedRootBlockIds,
+} from '../lib/multi-select';
+import {
   ancestorPath,
   edgePairs,
   linkedAnchorIds,
@@ -532,6 +537,8 @@ function EditorSurface({
       runtime.selectBlock(blockId);
       setInitialPlacement(placement);
       setActiveEditBlockId(blockId);
+      setMultiSelectedIds((prev) => (prev.size === 0 ? prev : new Set()));
+      multiAnchorRef.current = blockId;
     },
     [editingEnabled, runtime],
   );
@@ -1087,18 +1094,123 @@ function EditorSurface({
     return () => window.removeEventListener('nf:fit-width', handler);
   }, [active, visible, fitWidth]);
 
-  const handleCanvasMouseDown = useCallback((event: MouseEvent<HTMLDivElement>) => {
-    const target = event.target instanceof Element ? event.target : null;
-    if (target === null) return;
-    if (
-      target.closest('[data-block-card]') === null &&
-      target.closest('.nf-chapter-head') === null &&
-      target.closest('.nf-chapter-footer') === null &&
-      target.closest('.nf-canvas-footer') === null
-    ) {
-      setActiveEditBlockId(null);
-    }
+  const [multiSelectedIds, setMultiSelectedIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const multiAnchorRef = useRef<string | null>(null);
+
+  const clearMultiSelect = useCallback(() => {
+    setMultiSelectedIds((prev) => (prev.size === 0 ? prev : new Set()));
+    multiAnchorRef.current = null;
   }, []);
+
+  const handleToggleMultiSelect = useCallback(
+    (blockId: string, modifiers: { meta: boolean; shift: boolean }) => {
+      setActiveEditBlockId(null);
+      const visibleOrder = visibleBlockIds(runtime.document, runtime.collapsed);
+      const anchor = multiAnchorRef.current ?? runtime.selectedBlockId;
+      setMultiSelectedIds((prev) => {
+        const next = nextMultiSelection(prev, anchor, blockId, {
+          meta: modifiers.meta,
+          shift: modifiers.shift,
+          visibleOrder,
+        });
+        if (!modifiers.shift) multiAnchorRef.current = blockId;
+        return next;
+      });
+      runtime.focusBlock(blockId, { select: true, scroll: false });
+    },
+    [runtime],
+  );
+
+  // Drop deleted block IDs from multi-selection automatically.
+  useEffect(() => {
+    setMultiSelectedIds((prev) => {
+      if (prev.size === 0) return prev;
+      let changed = false;
+      const next = new Set<string>();
+      for (const id of prev) {
+        if (runtime.document.blocks[id] !== undefined) next.add(id);
+        else changed = true;
+      }
+      return changed ? next : prev;
+    });
+  }, [runtime.document.blocks]);
+
+  // Escape clears multi-selection when no text editor is active.
+  useEffect(() => {
+    if (!active || !visible || multiSelectedIds.size === 0) return undefined;
+    const onKeyDown = (event: globalThis.KeyboardEvent): void => {
+      if (event.key !== 'Escape') return;
+      if (overlayOwnsCommands()) return;
+      clearMultiSelect();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [active, visible, multiSelectedIds.size, clearMultiSelect]);
+
+  const runBulkIndent = useCallback(async () => {
+    const roots = prunedRootBlockIds(runtime.document, multiSelectedIds);
+    let moved = 0;
+    for (const id of roots) {
+      const outcome = await runtime.indent(id);
+      if (outcome.ok) moved += 1;
+    }
+    if (moved === 0) toast.info('Selected blocks cannot be indented further.');
+  }, [runtime, multiSelectedIds]);
+
+  const runBulkOutdent = useCallback(async () => {
+    const roots = prunedRootBlockIds(runtime.document, multiSelectedIds).reverse();
+    let moved = 0;
+    for (const id of roots) {
+      const outcome = await runtime.outdent(id);
+      if (outcome.ok) moved += 1;
+    }
+    if (moved === 0) toast.info('Selected blocks are already top-level.');
+  }, [runtime, multiSelectedIds]);
+
+  const runBulkMove = useCallback(
+    async (direction: -1 | 1) => {
+      const order = bulkMoveOrder(runtime.document, multiSelectedIds, direction);
+      let moved = 0;
+      for (const id of order) {
+        const outcome = await runtime.reorderSibling(id, direction);
+        if (outcome.ok) moved += 1;
+      }
+      if (moved === 0) {
+        toast.info(direction < 0 ? 'Selected blocks are already at the top.' : 'Selected blocks are already at the bottom.');
+      }
+    },
+    [runtime, multiSelectedIds],
+  );
+
+  const runBulkDelete = useCallback(async () => {
+    const roots = prunedRootBlockIds(runtime.document, multiSelectedIds);
+    if (roots.length === 0) return;
+    clearMultiSelect();
+    for (const id of roots) {
+      await runtime.deleteBlock(id, 'delete-subtree');
+    }
+    toast.success(`Deleted ${roots.length} ${roots.length === 1 ? 'block' : 'blocks'}.`);
+  }, [runtime, multiSelectedIds, clearMultiSelect]);
+
+  const handleCanvasMouseDown = useCallback(
+    (event: MouseEvent<HTMLDivElement>) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (target === null) return;
+      if (
+        target.closest('[data-block-card]') === null &&
+        target.closest('.nf-chapter-head') === null &&
+        target.closest('.nf-chapter-footer') === null &&
+        target.closest('.nf-canvas-footer') === null &&
+        target.closest('.nf-bulk-bar') === null
+      ) {
+        setActiveEditBlockId(null);
+        clearMultiSelect();
+      }
+    },
+    [clearMultiSelect],
+  );
 
   return (
     <>
@@ -1127,6 +1239,8 @@ function EditorSurface({
               belowChildIds={belowChildIds}
               selectedBlockId={selectedId}
               selectedAnchor={runtime.selectedAnchor}
+              multiSelectedIds={multiSelectedIds}
+              onToggleMultiSelect={editingEnabled ? handleToggleMultiSelect : undefined}
               focusChapterId={focusChapterId}
               scrollContainerRef={scrollRef}
               onVisibleRangeChange={handleVisibleRangeChange}
@@ -1165,6 +1279,61 @@ function EditorSurface({
           </div>
         </div>
       </div>
+      {active && visible && editingEnabled && multiSelectedIds.size >= 2 ? (
+        <div className="nf-bulk-bar" role="toolbar" aria-label="Bulk block actions" data-bulk-bar="true">
+          <span className="nf-bulk-bar-count">
+            {multiSelectedIds.size} blocks selected
+          </span>
+          <button
+            type="button"
+            className="nf-button"
+            data-bulk-action="outdent"
+            onClick={() => void runBulkOutdent()}
+          >
+            Outdent
+          </button>
+          <button
+            type="button"
+            className="nf-button"
+            data-bulk-action="indent"
+            onClick={() => void runBulkIndent()}
+          >
+            Indent
+          </button>
+          <button
+            type="button"
+            className="nf-button"
+            data-bulk-action="move-up"
+            onClick={() => void runBulkMove(-1)}
+          >
+            Move up
+          </button>
+          <button
+            type="button"
+            className="nf-button"
+            data-bulk-action="move-down"
+            onClick={() => void runBulkMove(1)}
+          >
+            Move down
+          </button>
+          <button
+            type="button"
+            className="nf-button nf-button-danger"
+            data-bulk-action="delete"
+            onClick={() => void runBulkDelete()}
+          >
+            Delete
+          </button>
+          <button
+            type="button"
+            className="nf-button"
+            data-bulk-action="clear"
+            onClick={clearMultiSelect}
+          >
+            Clear
+          </button>
+        </div>
+      ) : null}
     </>
   );
 }
