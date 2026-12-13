@@ -1,7 +1,7 @@
 import { ChevronDown, ChevronRight, FileText, FileWarning, Folder, FolderPlus, MoreHorizontal, NotebookText, Plus, RefreshCw, Search, TriangleAlert } from 'lucide-react';
 import { type LibraryDocumentNode, type LibraryFolderNode, type LibraryTreeNode } from '../../../shared/api';
 import { type MenuEntry, useShell } from '../state/shell';
-import { createNewDocument, libraryMutationsEnabled, locateLibrary, openLibrary, openLibraryMenu, openNewFolderDialog, openPath, openVaultFolderMenu, refreshLibrary, removeRecentLibrary, revealLibraryPath, switchLibrary } from '../actions';
+import { createNewDocument, libraryMutationsEnabled, locateLibrary, moveVaultEntryTo, openLibrary, openLibraryMenu, openNewFolderDialog, openPath, openVaultFolderMenu, refreshLibrary, removeRecentLibrary, revealLibraryPath, switchLibrary } from '../actions';
 import { markdownTitleSuffix } from '../lib/library-rows';
 import { recoveryStatusLabel } from '../lib/recovery';
 import { shortcutHint } from '../../../shared/shortcuts';
@@ -54,16 +54,55 @@ function folderKeys(nodes: LibraryTreeNode[]): string[] {
   return keys;
 }
 
+const VAULT_DND_MIME = 'application/x-noteforest-vault-path';
+
+function trimTrailingSeparators(value: string): string {
+  return value.replace(/[\\/]+$/, '');
+}
+
+function parentDirectoryOf(value: string): string {
+  const trimmed = trimTrailingSeparators(value);
+  const idx = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'));
+  return idx <= 0 ? '' : trimmed.slice(0, idx);
+}
+
+/**
+ * True when dragging `sourcePath` onto `targetFolderPath` is a valid move:
+ * not onto itself, not already directly inside that folder, and not into its
+ * own descendant folder.
+ */
+export function canDropVaultEntry(sourcePath: string, targetFolderPath: string): boolean {
+  const src = trimTrailingSeparators(sourcePath);
+  const dst = trimTrailingSeparators(targetFolderPath);
+  if (src.length === 0 || dst.length === 0) return false;
+  if (src === dst) return false;
+  if (parentDirectoryOf(src) === dst) return false;
+  if (dst.startsWith(`${src}/`) || dst.startsWith(`${src}\\`)) return false;
+  return true;
+}
+
+interface LibraryDndProps {
+  enabled: boolean;
+  dragSource: string | null;
+  dropTarget: string | null;
+  onDragStartPath: (path: string) => void;
+  onDragEndPath: () => void;
+  onDropTargetChange: (path: string | null) => void;
+  onDropEntry: (sourcePath: string, targetFolderPath: string) => void;
+}
+
 function LibraryDocumentRow({
   node,
   depth,
   isOpen,
   isActive,
+  dnd,
 }: {
   node: LibraryDocumentNode;
   depth: number;
   isOpen: boolean;
   isActive: boolean;
+  dnd: LibraryDndProps;
 }): JSX.Element {
   const summary = node.summary;
   const markdown = node.kind === 'markdown' ? markdownTitleSuffix(summary.title) : null;
@@ -76,6 +115,17 @@ function LibraryDocumentRow({
       className="nf-library-row"
       data-active={isActive}
       data-vault-path={node.path}
+      data-dragging={dnd.dragSource === node.path ? 'true' : undefined}
+      draggable={dnd.enabled}
+      onDragStart={(event) => {
+        if (!dnd.enabled) return;
+        event.stopPropagation();
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData(VAULT_DND_MIME, node.path);
+        event.dataTransfer.setData('text/plain', node.path);
+        dnd.onDragStartPath(node.path);
+      }}
+      onDragEnd={() => dnd.onDragEndPath()}
       style={{ paddingInlineStart: sidebarTreeIndent(depth) }}
     >
       <button
@@ -174,6 +224,7 @@ function LibraryFolderItem({
   onToggle,
   isOpen,
   activeTab,
+  dnd,
 }: {
   node: LibraryFolderNode;
   depth: number;
@@ -181,8 +232,11 @@ function LibraryFolderItem({
   onToggle: (relativePath: string) => void;
   isOpen: (path: string) => boolean;
   activeTab: string | null;
+  dnd: LibraryDndProps;
 }): JSX.Element {
   const expanded = expandedKeys.has(node.relativePath);
+  const canDropHere =
+    dnd.enabled && dnd.dragSource !== null && canDropVaultEntry(dnd.dragSource, node.path);
   return (
     <div
       role="treeitem"
@@ -199,7 +253,39 @@ function LibraryFolderItem({
         className="nf-library-folder-row"
         aria-label={node.name}
         aria-expanded={expanded}
+        data-drop-target={dnd.dropTarget === node.path ? 'true' : undefined}
+        data-dragging={dnd.dragSource === node.path ? 'true' : undefined}
+        draggable={dnd.enabled}
         style={{ paddingInlineStart: sidebarTreeIndent(depth) }}
+        onDragStart={(event) => {
+          if (!dnd.enabled) return;
+          event.stopPropagation();
+          event.dataTransfer.effectAllowed = 'move';
+          event.dataTransfer.setData(VAULT_DND_MIME, node.path);
+          event.dataTransfer.setData('text/plain', node.path);
+          dnd.onDragStartPath(node.path);
+        }}
+        onDragEnd={() => dnd.onDragEndPath()}
+        onDragOver={(event) => {
+          if (!canDropHere) return;
+          event.preventDefault();
+          event.stopPropagation();
+          event.dataTransfer.dropEffect = 'move';
+          if (dnd.dropTarget !== node.path) dnd.onDropTargetChange(node.path);
+        }}
+        onDragLeave={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+            if (dnd.dropTarget === node.path) dnd.onDropTargetChange(null);
+          }
+        }}
+        onDrop={(event) => {
+          const source =
+            dnd.dragSource ?? event.dataTransfer.getData(VAULT_DND_MIME);
+          if (!dnd.enabled || !source || !canDropVaultEntry(source, node.path)) return;
+          event.preventDefault();
+          event.stopPropagation();
+          dnd.onDropEntry(source, node.path);
+        }}
         onContextMenu={(event) => {
           event.preventDefault();
           openVaultFolderMenu(node.path, { x: event.clientX, y: event.clientY });
@@ -239,6 +325,7 @@ function LibraryFolderItem({
                 onToggle={onToggle}
                 isOpen={isOpen}
                 activeTab={activeTab}
+                dnd={dnd}
               />
             ) : (
               <LibraryDocumentRow
@@ -247,6 +334,7 @@ function LibraryFolderItem({
                 depth={depth + 1}
                 isOpen={isOpen(child.path)}
                 isActive={activeTab === child.path}
+                dnd={dnd}
               />
             ),
           )}
@@ -264,6 +352,8 @@ export function LibrarySection(): JSX.Element {
   const expanded = useShell((state) => state.expandedLibraryFolders);
   const toggleLibraryFolder = useShell((state) => state.toggleLibraryFolder);
   const [query, setQuery] = useState('');
+  const [dragSource, setDragSource] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<string | null>(null);
 
   const documents = library?.documents ?? [];
   const tree = library?.tree ?? [];
@@ -279,6 +369,25 @@ export function LibrarySection(): JSX.Element {
   );
   // Library organization is app-level: Read mode never disables it (design §6).
   const vaultEnabled = useMemo(() => libraryMutationsEnabled(), [library]);
+  const dnd: LibraryDndProps = {
+    enabled: vaultEnabled && !missing && !noLibrary,
+    dragSource,
+    dropTarget,
+    onDragStartPath: (sourcePath) => {
+      setDragSource(sourcePath);
+      setDropTarget(null);
+    },
+    onDragEndPath: () => {
+      setDragSource(null);
+      setDropTarget(null);
+    },
+    onDropTargetChange: (targetPath) => setDropTarget(targetPath),
+    onDropEntry: (sourcePath, targetFolderPath) => {
+      setDragSource(null);
+      setDropTarget(null);
+      void moveVaultEntryTo(sourcePath, targetFolderPath);
+    },
+  };
 
   const openPaths = useMemo(() => new Set(tabs.map((tab) => tab.packagePath)), [tabs]);
   const isOpen = (path: string): boolean => openPaths.has(path);
@@ -486,7 +595,33 @@ export function LibrarySection(): JSX.Element {
               <RefreshCw size={13} strokeWidth={1.6} aria-hidden="true" />
             </button>
           </div>
-          <div className="nf-library-list" role="tree" aria-label="Library files">
+          <div
+            className="nf-library-list"
+            role="tree"
+            aria-label="Library files"
+            data-drop-target={
+              libraryPath.length > 0 && dropTarget === libraryPath ? 'true' : undefined
+            }
+            onDragOver={(event) => {
+              if (!dnd.enabled || dragSource === null || !canDropVaultEntry(dragSource, libraryPath)) {
+                return;
+              }
+              event.preventDefault();
+              event.dataTransfer.dropEffect = 'move';
+              if (dropTarget !== libraryPath) setDropTarget(libraryPath);
+            }}
+            onDragLeave={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                if (dropTarget === libraryPath) setDropTarget(null);
+              }
+            }}
+            onDrop={(event) => {
+              const source = dragSource ?? event.dataTransfer.getData(VAULT_DND_MIME);
+              if (!dnd.enabled || !source || !canDropVaultEntry(source, libraryPath)) return;
+              event.preventDefault();
+              dnd.onDropEntry(source, libraryPath);
+            }}
+          >
             {filtered.length === 0 ? (
               <p className="nf-empty-line" data-library-empty="true">
                 {documents.length === 0 && tree.length === 0
@@ -506,6 +641,7 @@ export function LibrarySection(): JSX.Element {
                     onToggle={toggleLibraryFolder}
                     isOpen={isOpen}
                     activeTab={activeTab}
+                    dnd={dnd}
                   />
                 ) : (
                   <LibraryDocumentRow
@@ -514,6 +650,7 @@ export function LibrarySection(): JSX.Element {
                     depth={1}
                     isOpen={isOpen(node.path)}
                     isActive={activeTab === node.path}
+                    dnd={dnd}
                   />
                 ),
               )

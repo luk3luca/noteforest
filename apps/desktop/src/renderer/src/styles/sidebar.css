@@ -655,6 +655,21 @@
   box-shadow: inset 0 0 0 1px var(--border-2);
 }
 
+.nf-library-folder-row[data-drop-target="true"] {
+  background: var(--accent-soft, color-mix(in srgb, var(--accent) 14%, transparent));
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+
+.nf-library-list[data-drop-target="true"] {
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+  border-radius: var(--radius-control);
+}
+
+.nf-library-row[data-dragging="true"],
+.nf-library-folder-row[data-dragging="true"] {
+  opacity: 0.5;
+}
+
 .nf-library-folder-chevron {
   flex: 0 0 12px;
   color: var(--text-3);
