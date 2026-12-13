@@ -78,6 +78,7 @@ import {
   emptyPageChrome,
   type ProjectedPageChrome,
 } from './projection';
+import { blockAccentFromContent } from '../lib/block-accent';
 import { DefectBadge, PageFragmentBox } from './PageFragment';
 import { usePageProjection } from './usePageProjection';
 import { registerPrintPageModel, unregisterPrintPageModel } from './print-model-registry';
@@ -198,6 +199,7 @@ function PageFragmentView({
       missing={block === undefined}
       html={html}
       anchorWarning={anchorWarnings.length > 0}
+      blockAccent={blockAccentFromContent(block?.content)}
       role="group"
       tabIndex={0}
       aria-label={`${title}, page ${page.pageNumber}. ${

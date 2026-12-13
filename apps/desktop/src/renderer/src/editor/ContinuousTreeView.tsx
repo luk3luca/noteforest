@@ -39,6 +39,7 @@ import {
 } from '../lib/formula-term-geometry';
 import { calloutLaneWidth, GEOMETRY, placeCallout } from '../lib/geometry';
 import { structureIndexFor } from '../lib/structure-cache';
+import { blockAccentFromContent } from '../lib/block-accent';
 import {
   ancestorPath,
   anchoredChildBranches,
@@ -46,6 +47,7 @@ import {
   anchorState,
   blockTitle,
   chapterIdOf,
+  chapterStats,
   incomingReferenceBranches,
   outgoingReferenceBranches,
 } from '../lib/tree';
@@ -527,6 +529,12 @@ const ChapterSection = memo(function ChapterSection({
     <section className="nf-chapter" data-chapter-id={chapter.id}>
       <div className="nf-chapter-head" ref={headRef} onContextMenu={onContextMenu}>
         <span className="nf-chapter-label">Chapter</span>
+        <span className="nf-chapter-stats" data-chapter-stats={chapter.id}>
+          {(() => {
+            const stats = chapterStats(runtime.document, chapter.id);
+            return `${stats.blocks} ${stats.blocks === 1 ? 'block' : 'blocks'} · ${stats.words.toLocaleString()} ${stats.words === 1 ? 'word' : 'words'}`;
+          })()}
+        </span>
         {editing ? (
           <input
             className="nf-chapter-title-input"
@@ -1581,6 +1589,7 @@ const BlockCard = memo(function BlockCard({
 
   const multiSelect = useContext(MultiSelectContext);
   const isMultiSelected = multiSelect.ids.has(blockId);
+  const blockAccent = blockAccentFromContent(block?.content);
 
   return (
     <div
@@ -1589,6 +1598,7 @@ const BlockCard = memo(function BlockCard({
       data-block-card={blockId}
       data-active={active}
       data-multi-selected={isMultiSelected ? 'true' : undefined}
+      data-block-accent={blockAccent ?? undefined}
       data-top-level={topLevel}
       data-depth={depth}
       data-collapsed={collapsed}

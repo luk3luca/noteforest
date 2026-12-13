@@ -49,6 +49,8 @@ export interface PageFragmentBoxProps extends HTMLAttributes<HTMLDivElement> {
   missing?: boolean;
   /** Page Read anchor-warning flag; sets `data-fragment-anchor-warning`. */
   anchorWarning?: boolean;
+  /** Optional semantic block accent color (`blue` | `green` | `amber` | `rose` | `purple`). */
+  blockAccent?: string | null;
 }
 
 /**
@@ -69,6 +71,7 @@ export function PageFragmentBox({
   html,
   missing = false,
   anchorWarning = false,
+  blockAccent = null,
   children,
   ...rest
 }: PageFragmentBoxProps): JSX.Element {
@@ -117,6 +120,7 @@ export function PageFragmentBox({
       <div
         className="nf-page-card nf-page-fragment-card"
         data-fragment-card="true"
+        data-block-accent={blockAccent ?? undefined}
         dangerouslySetInnerHTML={{ __html: html ?? '' }}
       />
       {blocking.length > 0 ? <DefectBadge defects={blocking} label="Block defect" /> : null}

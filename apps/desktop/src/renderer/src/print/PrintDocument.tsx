@@ -18,6 +18,7 @@ import type { PageFragment } from '@noteforest/layout';
 import { codeFontStack, contentBlockTitle } from '@noteforest/layout';
 import { PageEdges } from '../page/PageEdges';
 import { PageChromeView } from '../page/PageChromeView';
+import { blockAccentFromContent } from '../lib/block-accent';
 import { DefectBadge, PageFragmentBox } from '../page/PageFragment';
 import { projectPageContent, type ProjectedPage } from '../page/projection';
 import {
@@ -63,6 +64,7 @@ function PrintFragment({ model, page, projected, fragment }: PrintFragmentProps)
       blocking={blocking}
       missing={block === undefined}
       html={html}
+      blockAccent={blockAccentFromContent(block?.content)}
       className="nf-print-fragment"
       attributes={{ 'data-print-fragment': 'true' }}
       role="group"

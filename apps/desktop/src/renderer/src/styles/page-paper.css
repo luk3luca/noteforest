@@ -350,6 +350,27 @@
   box-sizing: border-box;
 }
 
+.nf-page-card[data-block-accent="blue"] {
+  border-color: #3b82f6;
+  background: color-mix(in srgb, #3b82f6 5%, #ffffff);
+}
+.nf-page-card[data-block-accent="green"] {
+  border-color: #22c55e;
+  background: color-mix(in srgb, #22c55e 5%, #ffffff);
+}
+.nf-page-card[data-block-accent="amber"] {
+  border-color: #f59e0b;
+  background: color-mix(in srgb, #f59e0b 5%, #ffffff);
+}
+.nf-page-card[data-block-accent="rose"] {
+  border-color: #f43f5e;
+  background: color-mix(in srgb, #f43f5e 5%, #ffffff);
+}
+.nf-page-card[data-block-accent="purple"] {
+  border-color: #a855f7;
+  background: color-mix(in srgb, #a855f7 5%, #ffffff);
+}
+
 .nf-measure-card {
   width: var(--nf-page-max-card-width);
 }

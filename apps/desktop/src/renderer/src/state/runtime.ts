@@ -79,8 +79,16 @@ import {
   type EditorAnchorSelection,
 } from '../editor/editor-ui';
 import {
+  blockAccentFromContent,
+  contentWithBlockAccent,
+  stripCanonicalAnchors,
+  type BlockAccent,
+} from '../lib/block-accent';
+import {
   ancestorPath,
   blockTitle,
+  chapterBlockIds,
+  directChildIds,
   incomingBranch,
   parentIdOf,
   siblingIds,
@@ -2638,6 +2646,122 @@ export class DocumentRuntime {
   setCollapsed(ids: readonly string[]): void {
     this.collapsed.clear();
     for (const id of ids) this.collapsed.add(id);
+  }
+
+  /** Collapse every block with children in one chapter (or the entire document). */
+  collapseAll(chapterId?: string): number {
+    const ids =
+      chapterId === undefined
+        ? Object.keys(this.document.blocks)
+        : chapterBlockIds(this.document, chapterId);
+    let changed = 0;
+    for (const id of ids) {
+      if (directChildIds(this.document, id).length > 0 && !this.collapsed.has(id)) {
+        this.collapsed.add(id);
+        changed += 1;
+      }
+    }
+    if (changed > 0) {
+      this.version += 1;
+      this.notify();
+    }
+    return changed;
+  }
+
+  /** Expand every collapsed block in one chapter (or the entire document). */
+  expandAll(chapterId?: string): number {
+    const ids =
+      chapterId === undefined
+        ? [...this.collapsed]
+        : chapterBlockIds(this.document, chapterId);
+    let changed = 0;
+    for (const id of ids) {
+      if (this.collapsed.delete(id)) changed += 1;
+    }
+    if (changed > 0) {
+      this.version += 1;
+      this.notify();
+    }
+    return changed;
+  }
+
+  /** Set or clear a semantic accent color on a block (single undo step). */
+  async setBlockAccent(blockId: string, accent: BlockAccent | null): Promise<ApplyOutcome> {
+    if (!this.editable) {
+      return { ok: false, message: 'This note is open read-only.' };
+    }
+    const block = this.document.blocks[blockId];
+    if (block === undefined) return { ok: false, message: 'This block no longer exists.' };
+    if (blockAccentFromContent(block.content) === accent) return { ok: true, blockId };
+    const content = contentWithBlockAccent(block.content, accent);
+    return this.editBlockContent(blockId, content);
+  }
+
+  /**
+   * Duplicate a block (and optionally its entire primary subtree) as a new
+   * sibling right after `blockId`, collapsing the whole operation into one undo.
+   */
+  async duplicateBlock(blockId: string, includeChildren = false): Promise<ApplyOutcome> {
+    if (!this.editable) {
+      return { ok: false, message: 'This note is open read-only.' };
+    }
+    const sourceBlock = this.document.blocks[blockId];
+    if (sourceBlock === undefined) {
+      return { ok: false, message: 'This block no longer exists.' };
+    }
+    await this.commitPending();
+
+    interface ClonePlan {
+      content: ContentNode;
+      children: ClonePlan[];
+    }
+    const snapshotPlan = (id: string): ClonePlan | null => {
+      const blk = this.document.blocks[id];
+      if (blk === undefined) return null;
+      const children = includeChildren
+        ? directChildIds(this.document, id)
+            .map((childId) => snapshotPlan(childId))
+            .filter((item): item is ClonePlan => item !== null)
+        : [];
+      return { content: stripCanonicalAnchors(blk.content), children };
+    };
+    const rootPlan = snapshotPlan(blockId);
+    if (rootPlan === null) return { ok: false, message: 'This block no longer exists.' };
+
+    return this.runUndoBatch(async () => {
+      const rootOutcome = await this.applyStructural(
+        {
+          type: 'block.create',
+          content: rootPlan.content,
+          placement: { kind: 'sibling', siblingBlockId: blockId },
+        },
+        { focusBlockId: null },
+      );
+      if (!rootOutcome.ok || rootOutcome.blockId === undefined) return rootOutcome;
+      const newRootId = rootOutcome.blockId;
+
+      const createChildren = async (parentId: string, plans: readonly ClonePlan[]): Promise<void> => {
+        for (const plan of plans) {
+          const childOutcome = await this.applyStructural(
+            {
+              type: 'block.create',
+              content: plan.content,
+              placement: { kind: 'child', parentBlockId: parentId },
+            },
+            { focusBlockId: newRootId },
+          );
+          if (childOutcome.ok && childOutcome.blockId !== undefined && plan.children.length > 0) {
+            await createChildren(childOutcome.blockId, plan.children);
+          }
+        }
+      };
+      if (rootPlan.children.length > 0) {
+        await createChildren(newRootId, rootPlan.children);
+      }
+      this.focusBlock(newRootId);
+      this.selectBlock(newRootId);
+      return { ok: true, blockId: newRootId };
+    });
   }
 
   /**
