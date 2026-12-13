@@ -1,5 +1,20 @@
 # Status
 
+**Release:** 0.2.4, 13 December 2026.
+
+- Tag `v0.2.4`; dmg `dist/NoteForest-0.2.4-arm64.dmg`; Windows x64 NSIS + portable built via
+  `.github/workflows/build-windows.yml`.
+- Distribution: local unsigned build, ad-hoc signed by the `afterPack` hook. No Developer ID, no
+  notarization, no auto-update.
+- Repo: public on GitHub, MIT. Bundle id `com.github.luk3luca.noteforest`.
+- Shipped: PDF chapter & page-range export, extract chapter to new note (with referenced assets only),
+  Library tree drag & drop, multi-block selection & bulk actions, compound single-step undo, Page Edit
+  toolbars & image paste/drop, Windows `titleBarOverlay` theme sync, image `Left`/`Center` alignment,
+  collapse/expand all branches, semantic block accent colors, duplicate block/subtree, and per-chapter
+  block & word counts.
+
+## 0.2.3 — 13 December 2026
+
 **Release:** 0.2.3, 13 December 2026.
 
 - Tag `v0.2.3`; dmg `dist/NoteForest-0.2.3-arm64.dmg`; Windows x64 NSIS + portable built via

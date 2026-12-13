@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.4 — 13 December 2026
+
+Tenth release. macOS (Apple silicon) and Windows (x64 NSIS + portable via GitHub Actions).
+
+- **PDF export range (chapter & page range):** Export PDF now lets you export the whole document, a single chapter (measuring and printing only that chapter), or a 1-based page range (e.g. `1-3, 5`) with live validation.
+- **Extract chapter to new note:** added `Extract chapter to new note` in chapter menus to split any chapter (with its blocks, branches, anchors, and only its referenced image assets) into a new sibling `.noteforest` package and open it immediately.
+- **Library tree drag & drop:** drag notes, Markdown files, and folders directly into other folders or back to the library root with drop-target highlighting and cycle/no-op guards.
+- **Multi-block selection & bulk actions:** `⌘/Ctrl+Click` and `Shift+Click` select multiple blocks in Continuous with a floating toolbar for bulk Outdent, Indent, Move up/down, and Delete.
+- **Compound single-step undo:** `Replace All`, `Move selection to child block`, multi-block bulk operations, and `Duplicate subtree` now undo and redo in a single `⌘Z`/`⇧⌘Z` step.
+- **Page Edit parity, Windows polish & image alignment:** mounted `SelectionToolbar`, `TableToolbar`, and image paste/drop inside the Page Edit overlay; added Windows `titleBarOverlay` light/dark theme sync and platform-aware `Alt` hints; added `Left`/`Center` alignment for scaled images across Continuous, Page, and PDF.
+- **Study workflow features:** added `Collapse all branches` / `Expand all branches` (per chapter and in Command Palette), semantic block accent colors (`Blue — Definition`, `Green — Example`, `Amber — Note`, `Rose — Warning`, `Purple — Theorem`) across Continuous/Page/PDF, `Duplicate block` / `Duplicate subtree`, and per-chapter block & word counts in Continuous headers and the Outline.
+
+Known limitations remain in `docs/plan.md`.
+
 ## 0.2.3 — 13 December 2026
 
 Ninth release. macOS (Apple silicon) and Windows (x64 NSIS + portable via GitHub Actions).
