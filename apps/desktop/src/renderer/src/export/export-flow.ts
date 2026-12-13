@@ -21,11 +21,13 @@ import type {
   ExportJobPhase,
   ExportJobView,
   ExportPdfStartResult,
+  ExportScope,
   ExportWarning,
 } from '../../../shared/export';
 import {
   exportFileName,
   joinExportPath,
+  parsePageRanges,
   pdfBaseNameForTitle,
   pdfFileNameForTitle,
 } from '../../../shared/export';
@@ -65,6 +67,14 @@ export interface ExportUiState {
   layout: DocumentLayout | null;
   pageSetup: PageSetup | null;
   density: number | null;
+  /** Available chapters in the pinned document for single-chapter export. */
+  chapters: ReadonlyArray<{ id: string; title: string }>;
+  /** Selected export scope kind. */
+  scopeKind: 'all' | 'chapter' | 'pages';
+  /** Selected chapter id when `scopeKind === 'chapter'`. */
+  chapterId: string | null;
+  /** 1-based page range expression when `scopeKind === 'pages'`. */
+  pageRange: string;
   /** True only when this flow started the job with `overwrite: true`. */
   overwrite: boolean;
   /** 0..1 progress mirrored from the job. */
@@ -91,6 +101,10 @@ const IDLE: ExportUiState = {
   layout: null,
   pageSetup: null,
   density: null,
+  chapters: [],
+  scopeKind: 'all',
+  chapterId: null,
+  pageRange: '',
   overwrite: false,
   progress: 0,
   phase: null,
@@ -263,6 +277,10 @@ export async function openExportSheet(trigger: HTMLElement | null): Promise<void
       folder = '';
     }
     const baseName = pdfBaseNameForTitle(runtime.title);
+    const chapters = runtime.document.chapters.map((chapter, index) => ({
+      id: chapter.id,
+      title: (chapter.title ?? '').trim() || `Chapter ${index + 1}`,
+    }));
     update({
       ...IDLE,
       status: 'configure',
@@ -273,6 +291,10 @@ export async function openExportSheet(trigger: HTMLElement | null): Promise<void
       layout,
       pageSetup: settings.setup,
       density: settings.theme.density,
+      chapters,
+      scopeKind: 'all',
+      chapterId: chapters[0]?.id ?? null,
+      pageRange: '',
       pageCount: model?.pages.length ?? null,
       outputPath:
         folder.length === 0
@@ -283,6 +305,26 @@ export async function openExportSheet(trigger: HTMLElement | null): Promise<void
   } finally {
     opening = false;
   }
+}
+
+export function setExportScopeKind(scopeKind: 'all' | 'chapter' | 'pages'): void {
+  const state = useExportUi.getState();
+  if (state.status !== 'configure') return;
+  const chapterId =
+    scopeKind === 'chapter' ? (state.chapterId ?? state.chapters[0]?.id ?? null) : state.chapterId;
+  update({ scopeKind, chapterId });
+}
+
+export function setExportChapterId(chapterId: string): void {
+  const state = useExportUi.getState();
+  if (state.status !== 'configure') return;
+  update({ chapterId });
+}
+
+export function setExportPageRange(pageRange: string): void {
+  const state = useExportUi.getState();
+  if (state.status !== 'configure') return;
+  update({ pageRange });
 }
 
 /** Native folder picker; directories only. Never a save dialog. */
@@ -357,6 +399,21 @@ export async function startExport(): Promise<void> {
       });
       return;
     }
+    if (state.scopeKind === 'pages') {
+      const parsed = parsePageRanges(state.pageRange, state.pageCount);
+      if (!parsed.ok) {
+        update({
+          error: {
+            code: 'invalid-input',
+            message: parsed.message,
+            details: [],
+          },
+          status: 'failed',
+        });
+        record();
+        return;
+      }
+    }
     const outputPath = joinExportPath(folder, exportFileName(state.baseName));
     let exists = false;
     try {
@@ -422,12 +479,19 @@ async function runExport(outputPath: string, overwrite: boolean): Promise<void> 
     warnings: [],
   });
   record();
+  const scope: ExportScope | undefined =
+    current.scopeKind === 'chapter' && current.chapterId !== null
+      ? { kind: 'chapter', chapterId: current.chapterId }
+      : current.scopeKind === 'pages'
+        ? { kind: 'pages', range: current.pageRange.trim() }
+        : undefined;
   let started: ExportPdfStartResult;
   try {
     started = await window.noteforest.exportPdf({
       packagePath: runtime.packagePath,
       outputPath,
       ...(overwrite ? { overwrite: true } : {}),
+      ...(scope === undefined ? {} : { scope }),
     });
   } catch (error) {
     if (run !== activeRun) return;

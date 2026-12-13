@@ -1311,6 +1311,22 @@
   gap: 8px;
 }
 
+.nf-export-scope {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.nf-export-scope-btn[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft, color-mix(in srgb, var(--accent) 12%, transparent));
+}
+
+.nf-export-error-inline {
+  color: var(--danger, #e05252);
+}
+
 .nf-export-section-title {
   margin: 0;
   color: var(--text-2);
