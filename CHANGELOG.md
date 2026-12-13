@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.3 — 13 December 2026
+
+Ninth release. macOS (Apple silicon) and Windows (x64 NSIS + portable via GitHub Actions).
+
+- **Windows cross-platform support & bundled Inter font:** added platform-aware keyboard shortcuts and glyphs (`Ctrl`/`Alt` on Windows vs `⌘`/`⌥` on macOS, including `Alt+←`/`Alt+→` horizontal block navigation), bundled `@fontsource/inter` for identical Page and PDF pagination across macOS and Windows, Windows `titleBarOverlay` and `autoHideMenuBar`, NTFS `EPERM`/`EBUSY` retry in atomic writes, Windows app icon, `dist:win`, and `.github/workflows/build-windows.yml`.
+- **Image display scaling:** added relative image scaling (`15%–100%`) with a right-edge drag resize handle, live percentage badge with soft preset snapping (`25% / 50% / 75% / 100%`), quick preset buttons in the image toolbar, single-step undo, and full parity across Continuous (with crop & image anchors), Page, and PDF.
+- **Writing smoothness & click/selection UX:** clicking an inactive block now places the caret at the exact clicked character instead of jumping to the end of the paragraph; dragging to select text on an inactive block activates the editor with that selection preserved; `ArrowLeft`/`ArrowRight` now move freely across table cells; tabs (`\t`) render consistently across Edit and Static/Read blocks.
+- **Extensive editor & parity fixes:** fixed Continuous virtualization zoom/gap pop-in at non-100% zoom, fixed `Move selection to child block` on bullet/ordered lists, fixed `Enter` + `ArrowUp` on an empty top line, fixed `Shift+Enter` and `Tab` in code blocks, fixed SlashMenu key capture, inline Markdown paste, Find & Replace occurrence targeting and Read-mode gating, `SelectionToolbar` Strikethrough and URL normalization, `CommandPalette` group ordering, and Page/PDF image crop, table `colspan`/`rowspan`, and empty paragraph height parity.
+
+Known limitations remain in `docs/plan.md`.
+
 ## 0.2.2 — 11 December 2026
 
 Eighth release. macOS (Apple silicon), local unsigned build.

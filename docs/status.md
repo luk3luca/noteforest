@@ -1,5 +1,19 @@
 # Status
 
+**Release:** 0.2.3, 13 December 2026.
+
+- Tag `v0.2.3`; dmg `dist/NoteForest-0.2.3-arm64.dmg`; Windows x64 NSIS + portable built via
+  `.github/workflows/build-windows.yml`.
+- Distribution: local unsigned build, ad-hoc signed by the `afterPack` hook. No Developer ID, no
+  notarization, no auto-update.
+- Repo: public on GitHub, MIT. Bundle id `com.github.luk3luca.noteforest`.
+- Shipped: Windows cross-platform support + bundled Inter font, image display scaling (`15%–100%`
+  drag handle + presets across Continuous/Page/PDF), exact click & drag-select on inactive blocks,
+  free table cell arrow navigation, consistent `\t` rendering, Continuous virtualization zoom/gap fix,
+  `Move selection to child block` list fix, and extensive editor/Find/Page/PDF edge-case fixes.
+
+## 0.2.2 — 11 December 2026
+
 **Release:** 0.2.2, 11 December 2026.
 
 - Tag `v0.2.2`; dmg `dist/NoteForest-0.2.2-arm64.dmg`.
