@@ -23,6 +23,7 @@ import {
 } from '../editor-ui';
 import {
   displayRectForAnchor,
+  IMAGE_SCALE_PRESETS,
   imageAnchorBinding,
   imageAnchorKindLabel,
   imageAnchorLabel,
@@ -30,6 +31,8 @@ import {
   cropFromImageAttrs,
   normalizedPointFromClient,
   normalizedRegionFromClient,
+  scaleFromImageAttrs,
+  snapImageScale,
   type ClientBox,
   type ClientPoint,
   type ImageAuthoringMode,
@@ -157,6 +160,13 @@ export function ImageNodeView({ node, editor, getPos }: NodeViewProps): JSX.Elem
   const [draft, setDraft] = useState<DisplayDraft | null>(null);
   const [pending, setPending] = useState<PendingImageAnchor | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [resizeScale, setResizeScale] = useState<number | null>(null);
+  const resizeDragRef = useRef<{
+    startX: number;
+    startScale: number;
+    containerWidth: number;
+    latestScale: number;
+  } | null>(null);
   const frameRef = useRef<HTMLDivElement | null>(null);
   const branchButtonRef = useRef<HTMLButtonElement | null>(null);
 
@@ -169,6 +179,8 @@ export function ImageNodeView({ node, editor, getPos }: NodeViewProps): JSX.Elem
   const blockId = location?.blockId ?? '';
   const nodePath = location?.path ?? [];
   const crop = cropFromImageAttrs(node.attrs as Record<string, unknown>);
+  const committedScale = scaleFromImageAttrs(node.attrs as Record<string, unknown>);
+  const displayScale = resizeScale ?? committedScale;
 
   useEffect(() => {
     setFailed(false);
@@ -539,6 +551,57 @@ export function ImageNodeView({ node, editor, getPos }: NodeViewProps): JSX.Elem
       ? (width * crop.width) / (height * crop.height)
       : undefined;
 
+  const canResize = !missing && !readOnly && authoring === null && runtime !== null && location !== null;
+
+  const commitImageScale = (next: number): void => {
+    if (runtime === null || location === null) return;
+    const normalized = next >= 0.995 ? 1 : next;
+    if (Math.abs(normalized - committedScale) < 0.005) return;
+    void runtime.setImageScale(blockId, nodePath, normalized >= 0.995 ? null : normalized);
+  };
+
+  const onResizePointerDown = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    if (!canResize) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const container = frameRef.current?.parentElement;
+    const containerWidth = container?.getBoundingClientRect().width ?? 0;
+    if (containerWidth <= 0) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    resizeDragRef.current = {
+      startX: event.clientX,
+      startScale: committedScale,
+      containerWidth,
+      latestScale: committedScale,
+    };
+    setResizeScale(committedScale);
+  };
+
+  const onResizePointerMove = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    const drag = resizeDragRef.current;
+    if (drag === null) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const delta = (event.clientX - drag.startX) / drag.containerWidth;
+    const next = snapImageScale(drag.startScale + delta);
+    drag.latestScale = next;
+    setResizeScale(next);
+  };
+
+  const onResizePointerEnd = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    const drag = resizeDragRef.current;
+    if (drag === null) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    const finalScale = drag.latestScale;
+    resizeDragRef.current = null;
+    setResizeScale(null);
+    commitImageScale(finalScale);
+  };
+
   return (
     <NodeViewWrapper
       className="nf-image-node"
@@ -546,9 +609,16 @@ export function ImageNodeView({ node, editor, getPos }: NodeViewProps): JSX.Elem
       data-image-asset={assetId}
       data-image-integrity={integrity}
       data-image-alt={alt}
+      data-image-resizing={resizeScale !== null ? 'true' : undefined}
       contentEditable={false}
     >
-      <div className="nf-image-frame" ref={frameRef} data-image-frame={assetId}>
+      <div
+        className="nf-image-frame"
+        ref={frameRef}
+        data-image-frame={assetId}
+        data-image-scale={displayScale < 1 ? String(displayScale) : undefined}
+        style={displayScale < 1 ? { width: `${displayScale * 100}%` } : undefined}
+      >
         {!isFullCrop && !isCropMode ? (
           <div
             className="nf-image-crop-box"
@@ -688,6 +758,27 @@ export function ImageNodeView({ node, editor, getPos }: NodeViewProps): JSX.Elem
             }}
           />
         )}
+        {canResize ? (
+          <div
+            className="nf-image-resize-handle"
+            data-image-resize-handle="true"
+            role="slider"
+            aria-label="Resize image"
+            aria-valuemin={15}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(displayScale * 100)}
+            title="Drag to resize image"
+            onPointerDown={onResizePointerDown}
+            onPointerMove={onResizePointerMove}
+            onPointerUp={onResizePointerEnd}
+            onPointerCancel={onResizePointerEnd}
+          />
+        ) : null}
+        {resizeScale !== null ? (
+          <span className="nf-image-resize-badge" aria-live="polite">
+            {Math.round(displayScale * 100)}%
+          </span>
+        ) : null}
       </div>
       {showToolbar ? (
         <div className="nf-image-actions" contentEditable={false} role="group" aria-label="Image anchors">
@@ -737,6 +828,24 @@ export function ImageNodeView({ node, editor, getPos }: NodeViewProps): JSX.Elem
               >
                 Crop
               </button>
+              <span className="nf-image-scale-presets" role="group" aria-label="Image size">
+                {IMAGE_SCALE_PRESETS.map((preset) => {
+                  const pct = Math.round(preset * 100);
+                  const active = Math.abs(displayScale - preset) < 0.015;
+                  return (
+                    <button
+                      key={pct}
+                      type="button"
+                      className="nf-image-action nf-image-scale-btn"
+                      data-image-scale-preset={String(pct)}
+                      aria-pressed={active}
+                      onClick={() => commitImageScale(preset)}
+                    >
+                      {pct}%
+                    </button>
+                  );
+                })}
+              </span>
             </>
           ) : pending === null ? (
             <>

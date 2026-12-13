@@ -1,0 +1,221 @@
+import { describe, expect, it } from 'vitest';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { createElement } from 'react';
+import { Editor } from '@tiptap/core';
+import { TextSelection } from '@tiptap/pm/state';
+import type { ContentNode } from '@noteforest/core';
+import {
+  IMAGE_SCALE_MAX,
+  IMAGE_SCALE_MIN,
+  scaleFromImageAttrs,
+  snapImageScale,
+} from '../src/renderer/src/lib/image-anchor';
+import { contentWithImageScale } from '../src/renderer/src/lib/image';
+import { buildSegments } from '../src/renderer/src/page/segments';
+import { StaticBlockContent } from '../src/renderer/src/editor/StaticBlockContent';
+import { createSingleBlockExtensions } from '../src/renderer/src/editor/single-block-extensions';
+
+describe('image display scale helpers', () => {
+  it('normalizes image scale attributes and falls back to 1', () => {
+    expect(scaleFromImageAttrs(undefined)).toBe(1);
+    expect(scaleFromImageAttrs({})).toBe(1);
+    expect(scaleFromImageAttrs({ scale: '0.5' })).toBe(1);
+    expect(scaleFromImageAttrs({ scale: Number.NaN })).toBe(1);
+    expect(scaleFromImageAttrs({ scale: 0.05 })).toBe(IMAGE_SCALE_MIN);
+    expect(scaleFromImageAttrs({ scale: 0.5 })).toBe(0.5);
+    expect(scaleFromImageAttrs({ scale: 0.666 })).toBe(0.67);
+    expect(scaleFromImageAttrs({ scale: 0.996 })).toBe(IMAGE_SCALE_MAX);
+    expect(scaleFromImageAttrs({ scale: 1.5 })).toBe(IMAGE_SCALE_MAX);
+  });
+
+  it('snaps dragged ratios softly to standard presets and clamps bounds', () => {
+    expect(snapImageScale(0.24)).toBe(0.25);
+    expect(snapImageScale(0.515)).toBe(0.5);
+    expect(snapImageScale(0.76)).toBe(0.75);
+    expect(snapImageScale(0.985)).toBe(1);
+    expect(snapImageScale(0.62)).toBe(0.62);
+    expect(snapImageScale(0.02)).toBe(IMAGE_SCALE_MIN);
+    expect(snapImageScale(1.4)).toBe(IMAGE_SCALE_MAX);
+  });
+
+  it('sets and clears scale in canonical block content while preserving other attrs', () => {
+    const doc: ContentNode = {
+      type: 'doc',
+      children: [
+        {
+          type: 'image',
+          attrs: {
+            assetId: 'asset-1',
+            alt: 'diagram',
+            width: 800,
+            height: 600,
+            crop: { x: 0.1, y: 0.1, width: 0.8, height: 0.8 },
+          },
+        },
+      ],
+    };
+
+    const scaled = contentWithImageScale(doc, [0], 0.5);
+    expect(scaled.children?.[0]?.attrs).toEqual({
+      assetId: 'asset-1',
+      alt: 'diagram',
+      width: 800,
+      height: 600,
+      crop: { x: 0.1, y: 0.1, width: 0.8, height: 0.8 },
+      scale: 0.5,
+    });
+
+    const reset = contentWithImageScale(scaled, [0], 1);
+    expect(reset.children?.[0]?.attrs).not.toHaveProperty('scale');
+
+    const cleared = contentWithImageScale(scaled, [0], null);
+    expect(cleared.children?.[0]?.attrs).not.toHaveProperty('scale');
+  });
+});
+
+describe('scaled image rendering across StaticBlockContent and Page/PDF segments', () => {
+  it('renders scaled uncropped and cropped images in Page/PDF segments', () => {
+    const uncropped: ContentNode = {
+      type: 'doc',
+      children: [
+        {
+          type: 'image',
+          attrs: { assetId: 'img-1', alt: 'Chart', width: 800, height: 400, scale: 0.5 },
+        },
+      ],
+    };
+    const segs = buildSegments(
+      { id: 'blk-1', content: uncropped },
+      { assets: { 'img-1': 'noteforest-asset://img-1' } },
+    );
+    expect(segs).toHaveLength(1);
+    expect(segs[0]!.html).toContain('data-image-scale="0.5"');
+    expect(segs[0]!.html).toContain('width:50%;height:auto;');
+
+    const cropped: ContentNode = {
+      type: 'doc',
+      children: [
+        {
+          type: 'image',
+          attrs: {
+            assetId: 'img-1',
+            alt: 'Chart',
+            width: 800,
+            height: 400,
+            crop: { x: 0.25, y: 0, width: 0.5, height: 1 },
+            scale: 0.75,
+          },
+        },
+      ],
+    };
+    const croppedSegs = buildSegments(
+      { id: 'blk-1', content: cropped },
+      { assets: { 'img-1': 'noteforest-asset://img-1' } },
+    );
+    expect(croppedSegs).toHaveLength(1);
+    expect(croppedSegs[0]!.html).toContain('data-image-cropped="true"');
+    expect(croppedSegs[0]!.html).toContain('data-image-scale="0.75"');
+    expect(croppedSegs[0]!.html).toContain('width:75%;');
+  });
+
+  it('renders scaled image frame width in StaticBlockContent and omits it at 100%', () => {
+    const scaledContent: ContentNode = {
+      type: 'doc',
+      children: [
+        {
+          type: 'image',
+          attrs: { assetId: 'img-1', alt: 'Photo', width: 600, height: 400, scale: 0.5 },
+        },
+      ],
+    };
+    const html = renderToStaticMarkup(
+      createElement(StaticBlockContent, {
+        content: scaledContent,
+        blockId: 'blk-1',
+        assets: { 'img-1': { id: 'img-1', mime: 'image/png', filename: 'a.png', sha256: 'abc', bytes: 10 } },
+      }),
+    );
+    expect(html).toContain('data-image-scale="0.5"');
+    expect(html).toContain('width:50%');
+
+    const fullContent: ContentNode = {
+      type: 'doc',
+      children: [
+        {
+          type: 'image',
+          attrs: { assetId: 'img-1', alt: 'Photo', width: 600, height: 400 },
+        },
+      ],
+    };
+    const fullHtml = renderToStaticMarkup(
+      createElement(StaticBlockContent, {
+        content: fullContent,
+        blockId: 'blk-1',
+        assets: { 'img-1': { id: 'img-1', mime: 'image/png', filename: 'a.png', sha256: 'abc', bytes: 10 } },
+      }),
+    );
+    expect(fullHtml).not.toContain('data-image-scale');
+  });
+});
+
+describe('table cell arrow navigation smoothness', () => {
+  it('moves across adjacent table cells on ArrowRight at cell end and ArrowLeft at cell start', () => {
+    const editor = new Editor({
+      extensions: createSingleBlockExtensions(),
+      content: {
+        type: 'doc',
+        content: [
+          {
+            type: 'table',
+            content: [
+              {
+                type: 'tableRow',
+                content: [
+                  { type: 'tableCell', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'One' }] }] },
+                  { type: 'tableCell', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Two' }] }] },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+    try {
+      // Find end of first cell ("One")
+      let firstCellEnd = -1;
+      let secondCellStart = -1;
+      editor.state.doc.descendants((node, pos) => {
+        if (node.isText && node.text === 'One') firstCellEnd = pos + node.text.length;
+        if (node.isText && node.text === 'Two') secondCellStart = pos;
+      });
+      expect(firstCellEnd).toBeGreaterThan(0);
+      expect(secondCellStart).toBeGreaterThan(firstCellEnd);
+
+      // Put caret at end of cell 1 -> ArrowRight moves to start of cell 2
+      editor.view.dispatch(
+        editor.state.tr.setSelection(TextSelection.create(editor.state.doc, firstCellEnd)),
+      );
+      const tableExt = editor.extensionManager.extensions.find((e) => e.name === 'tableEditing');
+      const shortcuts = tableExt?.config.addKeyboardShortcuts?.call({
+        name: 'tableEditing',
+        options: {},
+        storage: {},
+        editor,
+        type: null,
+        parent: null,
+      }) as Record<string, () => boolean>;
+
+      expect(shortcuts['ArrowRight']!()).toBe(true);
+      expect(editor.state.selection.empty).toBe(true);
+      expect(editor.state.selection.from).toBe(secondCellStart);
+
+      // Put caret at start of cell 2 -> ArrowLeft moves back to end of cell 1
+      expect(shortcuts['ArrowLeft']!()).toBe(true);
+      expect(editor.state.selection.empty).toBe(true);
+      expect(editor.state.selection.from).toBe(firstCellEnd);
+    } finally {
+      editor.destroy();
+    }
+  });
+});

@@ -52,7 +52,8 @@ function textCaretNear(doc: ProseMirrorNode, pos: number): TextSelection | null 
 }
 
 export type InitialCaretPlacement =
-  | { kind: 'coords'; x: number; y: number }
+  | { kind: 'coords'; x: number; y: number; fallbackPath?: readonly number[] }
+  | { kind: 'rangeCoords'; fromX: number; fromY: number; toX: number; toY: number }
   | { kind: 'node'; path: readonly number[] }
   | { kind: 'start' }
   | { kind: 'end' }
@@ -103,28 +104,29 @@ function applyInitialPlacement(
     return;
   }
   if (placement.kind === 'node') {
-    // Static blocks and the live editor project the same canonical child tree,
-    // so a path captured from the clicked DOM maps to the same editor node
-    // without depending on layout settling or viewport coordinates.
-    let pos = 0;
-    let node = view.state.doc;
-    for (const index of placement.path) {
-      if (index >= node.childCount) break;
-      pos += 1;
-      for (let sibling = 0; sibling < index; sibling += 1) {
-        pos += node.child(sibling).nodeSize;
-      }
-      node = node.child(index);
-    }
-    const atEnd = pos + node.nodeSize - 1;
-    view.dispatch(
-      view.state.tr
-        .setSelection(
-          TextSelection.near(view.state.doc.resolve(Math.min(atEnd, view.state.doc.content.size))),
-        )
-        .setMeta('addToHistory', false),
-    );
+    placeCaretAtNodePath(editor, placement.path);
+    return;
+  }
+  if (placement.kind === 'rangeCoords') {
     view.dom.focus({ preventScroll: true });
+    const fromHit = view.posAtCoords({ left: placement.fromX, top: placement.fromY });
+    const toHit = view.posAtCoords({ left: placement.toX, top: placement.toY });
+    if (fromHit !== null && toHit !== null) {
+      const tr = view.state.tr
+        .setSelection(TextSelection.create(view.state.doc, fromHit.pos, toHit.pos))
+        .setMeta('addToHistory', false);
+      view.dispatch(tr);
+      return;
+    }
+    const singleHit = toHit ?? fromHit;
+    if (singleHit !== null) {
+      const tr = view.state.tr
+        .setSelection(TextSelection.near(view.state.doc.resolve(singleHit.pos)))
+        .setMeta('addToHistory', false);
+      view.dispatch(tr);
+      return;
+    }
+    editor.commands.focus('end', { scrollIntoView: false });
     return;
   }
   view.dom.focus({ preventScroll: true });
@@ -134,9 +136,37 @@ function applyInitialPlacement(
       .setSelection(TextSelection.near(view.state.doc.resolve(hit.pos)))
       .setMeta('addToHistory', false);
     view.dispatch(tr);
+  } else if (placement.fallbackPath !== undefined && placement.fallbackPath.length > 0) {
+    placeCaretAtNodePath(editor, placement.fallbackPath);
   } else {
     editor.commands.focus('end', { scrollIntoView: false });
   }
+}
+
+function placeCaretAtNodePath(editor: Editor, path: readonly number[]): void {
+  const { view } = editor;
+  // Static blocks and the live editor project the same canonical child tree,
+  // so a path captured from the clicked DOM maps to the same editor node
+  // without depending on layout settling or viewport coordinates.
+  let pos = 0;
+  let node = view.state.doc;
+  for (const index of path) {
+    if (index >= node.childCount) break;
+    pos += 1;
+    for (let sibling = 0; sibling < index; sibling += 1) {
+      pos += node.child(sibling).nodeSize;
+    }
+    node = node.child(index);
+  }
+  const atEnd = pos + node.nodeSize - 1;
+  view.dispatch(
+    view.state.tr
+      .setSelection(
+        TextSelection.near(view.state.doc.resolve(Math.min(atEnd, view.state.doc.content.size))),
+      )
+      .setMeta('addToHistory', false),
+  );
+  view.dom.focus({ preventScroll: true });
 }
 
 /**
