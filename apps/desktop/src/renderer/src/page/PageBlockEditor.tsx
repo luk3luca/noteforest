@@ -12,6 +12,7 @@
 
 import { EditorContent, useEditor } from '@tiptap/react';
 import type { Editor } from '@tiptap/core';
+import { Fragment, Slice } from '@tiptap/pm/model';
 import {
   useCallback,
   useEffect,
@@ -29,6 +30,9 @@ import { useSpellcheck } from '../lib/spellcheck';
 import {
   blockBodyContent,
   knownImageAssets,
+  markCrossDocumentImages,
+  stripAnchorBindings,
+  stripUnbackedImages,
   type PMNode,
 } from '../lib/adapter';
 import { blockContentFromEditorJson, editorJsonIsEmpty } from '../lib/page-edit';
@@ -112,6 +116,22 @@ export function PageBlockEditor({
           class: 'nf-block-prose nf-page-edit-prose',
           spellcheck: spellcheck ? 'true' : 'false',
           'aria-label': `Edit ${initial.title}`,
+        },
+        transformPasted: (slice, view) => {
+          const stripped = stripAnchorBindings({
+            type: 'doc',
+            content: slice.content.toJSON() as PMNode[],
+          });
+          const backed = stripUnbackedImages(stripped);
+          const crossDocument = markCrossDocumentImages(
+            backed ?? { type: 'doc' },
+            new Set(Object.keys(runtime.document.assets)),
+          );
+          const fragment = Fragment.fromJSON(
+            view.state.schema,
+            crossDocument.content ?? [],
+          );
+          return new Slice(fragment, slice.openStart, slice.openEnd);
         },
       },
       onCreate: ({ editor: created }) => {

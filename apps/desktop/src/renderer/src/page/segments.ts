@@ -23,6 +23,7 @@ import {
   highlightCodeLineHtml,
   type CodeAnchorHint,
 } from '../lib/code-highlight';
+import { cropFromImageAttrs } from '../lib/image-anchor';
 import { normalizeCodeLanguage } from '../lib/code-fence';
 
 /** Intrinsic-only fallback. Fixed table layout always re-measures real columns. */
@@ -320,13 +321,35 @@ function imageHtml(node: ContentNode, options: SegmentOptions): string {
   const { assetId, alt, width, height } = assetRecord(node.attrs);
   const src = assetId.length > 0 ? options.assets[assetId] : undefined;
   if (src === undefined || src.length === 0) return missingAssetHtml(assetId, alt);
-  const dimensions =
-    (width === undefined ? '' : ` width=${attr(String(Math.round(width)))}`) +
-    (height === undefined ? '' : ` height=${attr(String(Math.round(height)))}`);
+  const crop = cropFromImageAttrs(node.attrs);
+  const isCropped =
+    crop.x > 0 || crop.y > 0 || crop.width < 1 || crop.height < 1;
   const source =
     options.requestIntrinsicImages === false && width !== undefined && height !== undefined
       ? ''
       : ` src=${attr(src)}`;
+  if (isCropped) {
+    const croppedWidth = width !== undefined ? Math.round(width * crop.width) : undefined;
+    const croppedHeight = height !== undefined ? Math.round(height * crop.height) : undefined;
+    const aspect =
+      width !== undefined && height !== undefined && width > 0 && height > 0
+        ? `aspect-ratio:${(width * crop.width) / (height * crop.height)};`
+        : '';
+    const boxStyle = `${aspect}${croppedWidth !== undefined ? `width:${croppedWidth}px;` : ''}${
+      croppedHeight !== undefined && aspect.length === 0 ? `height:${croppedHeight}px;` : ''
+    }`;
+    const imgStyle = `left:${(-crop.x / crop.width) * 100}%;top:${
+      (-crop.y / crop.height) * 100
+    }%;width:${(1 / crop.width) * 100}%;height:${(1 / crop.height) * 100}%;`;
+    return `<div class="nf-image-crop-box" data-image-cropped="true" style=${attr(
+      boxStyle,
+    )}><img class="nf-image nf-image-cropped"${source} alt=${attr(alt)} data-asset-id=${attr(
+      assetId,
+    )} style=${attr(imgStyle)} draggable="false" /></div>`;
+  }
+  const dimensions =
+    (width === undefined ? '' : ` width=${attr(String(Math.round(width)))}`) +
+    (height === undefined ? '' : ` height=${attr(String(Math.round(height)))}`);
   return `<img class="nf-image"${source} alt=${attr(alt)}${dimensions} data-asset-id=${attr(
     assetId,
   )} draggable="false" />`;
@@ -342,7 +365,10 @@ function imageInlineHtml(node: ContentNode, options: SegmentOptions): InlineResu
 
 function paragraphHtml(node: ContentNode, options: SegmentOptions): InlineResult {
   const inline = inlineNodesHtml(node.children ?? [], options);
-  return { html: `<p class="nf-p">${inline.html}</p>`, anchorIds: inline.anchorIds };
+  return {
+    html: `<p class="nf-p">${inline.html.length === 0 ? '<br />' : inline.html}</p>`,
+    anchorIds: inline.anchorIds,
+  };
 }
 
 function headingHtml(node: ContentNode, options: SegmentOptions): InlineResult {
@@ -365,7 +391,7 @@ function blockInCellHtml(node: ContentNode, options: SegmentOptions): InlineResu
   if (node.type === 'paragraph') {
     const inline = inlineNodesHtml(node.children ?? [], options);
     return {
-      html: `<div class="nf-cell-paragraph">${inline.html}</div>`,
+      html: `<div class="nf-cell-paragraph">${inline.html.length === 0 ? '<br />' : inline.html}</div>`,
       anchorIds: inline.anchorIds,
     };
   }
@@ -576,6 +602,15 @@ function tableHeaderRow(table: ContentNode, row: ContentNode, rowIndex: number):
   return (row.children ?? []).some((cell) => cell.type === 'tableHeader');
 }
 
+function cellSpanAttrs(cell: ContentNode): string {
+  const colspan = numberAttr(cell.attrs, 'colspan');
+  const rowspan = numberAttr(cell.attrs, 'rowspan');
+  return (
+    (colspan !== undefined && colspan > 1 ? ` colspan=${attr(String(Math.trunc(colspan)))}` : '') +
+    (rowspan !== undefined && rowspan > 1 ? ` rowspan=${attr(String(Math.trunc(rowspan)))}` : '')
+  );
+}
+
 function tableRowHtml(
   table: ContentNode,
   row: ContentNode,
@@ -589,6 +624,8 @@ function tableRowHtml(
   const cells = rawCells.map((cell) => ({
     rendered: tableCellHtml(cell, options),
     alignStyle: cellAlignStyle(cell),
+    spanAttrs: cellSpanAttrs(cell),
+    isHeader: header || cell.type === 'tableHeader',
   }));
   const anchorIds = sortedUnique(cells.flatMap((cell) => cell.rendered.anchorIds));
   const width = columns.reduce((sum, column) => sum + column, 0);
@@ -599,13 +636,13 @@ function tableRowHtml(
     .map((cell, index) => {
       const classes = [
         'nf-td',
-        header ? 'nf-td-header' : '',
+        cell.isHeader ? 'nf-td-header' : '',
         index === 0 ? 'nf-td-first' : '',
         index === cells.length - 1 ? 'nf-td-last' : '',
       ]
         .filter(Boolean)
         .join(' ');
-      return `<td class="${classes}"${cell.alignStyle}>${cell.rendered.html}</td>`;
+      return `<td class="${classes}"${cell.spanAttrs}${cell.alignStyle}>${cell.rendered.html}</td>`;
     })
     .join('');
   const extra = [
@@ -930,11 +967,17 @@ export function fullTableHtml(table: ContentNode, options: SegmentOptions): stri
   const rows = table.children ?? [];
   const columns = Math.max(1, ...rows.map((row) => row.children?.length ?? 0));
   return `<table class="nf-table nf-table-auto" data-columns=${attr(String(columns))}><tbody>${rows
-    .map(
-      (row) =>
-        `<tr>${(row.children ?? [])
-          .map((cell) => `<td class="nf-td"${cellAlignStyle(cell)}>${tableCellHtml(cell, options).html}</td>`)
-          .join('')}</tr>`,
-    )
+    .map((row, rowIndex) => {
+      const header = tableHeaderRow(table, row, rowIndex);
+      return `<tr>${(row.children ?? [])
+        .map((cell) => {
+          const isHeader = header || cell.type === 'tableHeader';
+          const cls = isHeader ? 'nf-td nf-td-header' : 'nf-td';
+          return `<td class="${cls}"${cellSpanAttrs(cell)}${cellAlignStyle(cell)}>${
+            tableCellHtml(cell, options).html
+          }</td>`;
+        })
+        .join('')}</tr>`;
+    })
     .join('')}</tbody></table>`;
 }

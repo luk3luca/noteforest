@@ -453,4 +453,45 @@ describe('static page segments', () => {
     expect(withTextTrailing[1]!.kind).toBe('paragraph');
     expect(withTextTrailing[1]!.html).toContain('Caption below table');
   });
+
+  it('renders cropped images, table colspan/rowspan, and non-collapsing empty paragraphs in Page/PDF', () => {
+    const croppedImage: ContentNode = {
+      type: 'image',
+      attrs: {
+        assetId: 'asset-image',
+        alt: 'Cropped',
+        width: 400,
+        height: 200,
+        crop: { x: 0.25, y: 0, width: 0.5, height: 1 },
+      },
+    };
+    const spannedTable: ContentNode = {
+      type: 'table',
+      children: [
+        {
+          type: 'tableRow',
+          children: [
+            { type: 'tableHeader', attrs: { colspan: 2 }, children: [paragraph('Merged Header')] },
+          ],
+        },
+        {
+          type: 'tableRow',
+          children: [
+            { type: 'tableCell', attrs: { rowspan: 2 }, children: [paragraph('Tall')] },
+            { type: 'tableCell', children: [paragraph('Right')] },
+          ],
+        },
+      ],
+    };
+    const segments = buildSegments(
+      block([croppedImage, { type: 'paragraph', children: [] }, spannedTable]),
+      options(),
+    );
+    expect(segments[0]!.html).toContain('data-image-cropped="true"');
+    expect(segments[0]!.html).toContain('nf-image-crop-box');
+    expect(segments[1]!.html).toContain('<p class="nf-p"><br /></p>');
+    expect(segments[2]!.html).toContain('colspan="2"');
+    expect(segments[2]!.html).toContain('nf-td-header');
+    expect(segments[3]!.html).toContain('rowspan="2"');
+  });
 });
