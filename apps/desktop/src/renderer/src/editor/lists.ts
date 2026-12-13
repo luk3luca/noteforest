@@ -111,7 +111,7 @@ export const ParenOrderedListInput = Extension.create({
           // listItem requires a leading paragraph. Convert the current list
           // level to the requested list type instead.
           handleTextInput: (_view, from, to, text) => {
-            if (!editor.isEditable || text !== ' ') return false;
+            if (!editor.isEditable || text !== ' ' || from !== to) return false;
             const { state } = editor;
             const $from = state.doc.resolve(from);
             if ($from.parent.type.name !== 'paragraph' || $from.depth < 3) return false;

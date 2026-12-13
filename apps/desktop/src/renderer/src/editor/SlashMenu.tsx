@@ -69,6 +69,7 @@ const SLASH_ITEMS: readonly SlashCommandItem[] = [
     keywords: ['h1', 'heading', 'title'],
     icon: <Heading1 size={14} strokeWidth={1.6} aria-hidden="true" />,
     run: (editor, trigger) => {
+      if (!editor.can().setHeading({ level: 1 })) return;
       editor
         .chain()
         .focus()
@@ -84,6 +85,7 @@ const SLASH_ITEMS: readonly SlashCommandItem[] = [
     keywords: ['h2', 'heading', 'subtitle'],
     icon: <Heading2 size={14} strokeWidth={1.6} aria-hidden="true" />,
     run: (editor, trigger) => {
+      if (!editor.can().setHeading({ level: 2 })) return;
       editor
         .chain()
         .focus()
@@ -99,6 +101,7 @@ const SLASH_ITEMS: readonly SlashCommandItem[] = [
     keywords: ['h3', 'heading'],
     icon: <Heading3 size={14} strokeWidth={1.6} aria-hidden="true" />,
     run: (editor, trigger) => {
+      if (!editor.can().setHeading({ level: 3 })) return;
       editor
         .chain()
         .focus()
@@ -181,15 +184,37 @@ const SLASH_ITEMS: readonly SlashCommandItem[] = [
       const blockMath = editor.state.schema.nodes['blockMath'];
       if (blockMath === undefined) return;
       const $from = editor.state.doc.resolve(trigger.from);
-      const from = $from.before();
-      markFormulaAutoEdit(editor, from);
-      const tr = editor.state.tr.replaceWith(
-        from,
-        $from.after(),
-        blockMath.create({ latex: '' }),
-      );
-      editor.view.dispatch(tr.scrollIntoView());
-      editor.view.focus();
+      const paragraphEmpty =
+        $from.parent.type.name === 'paragraph' &&
+        trigger.from === $from.start() &&
+        trigger.to === $from.end();
+      const canReplace =
+        paragraphEmpty &&
+        $from.depth > 0 &&
+        $from.node(-1).canReplaceWith($from.index(-1), $from.indexAfter(-1), blockMath);
+      if (canReplace) {
+        const from = $from.before();
+        markFormulaAutoEdit(editor, from);
+        const tr = editor.state.tr.replaceWith(
+          from,
+          $from.after(),
+          blockMath.create({ latex: '' }),
+        );
+        editor.view.dispatch(tr.scrollIntoView());
+        editor.view.focus();
+        return;
+      }
+      // Mid-paragraph or inside a listItem: delete only `/query` and insert
+      // the block formula right after the current paragraph.
+      const tr = editor.state.tr.delete(trigger.from, trigger.to);
+      const insertPos = tr.mapping.map($from.after());
+      const $insert = tr.doc.resolve(insertPos);
+      if ($insert.parent.canReplaceWith($insert.index(), $insert.index(), blockMath)) {
+        markFormulaAutoEdit(editor, insertPos);
+        tr.insert(insertPos, blockMath.create({ latex: '' }));
+        editor.view.dispatch(tr.scrollIntoView());
+        editor.view.focus();
+      }
     },
   },
   {
@@ -297,13 +322,18 @@ export function SlashMenu({ editor }: { editor: Editor }): JSX.Element | null {
     };
 
     const handleBlur = (): void => setTrigger(null);
+    const handleScrollOrResize = (): void => setTrigger(null);
     editor.on('selectionUpdate', update);
     editor.on('update', update);
     editor.on('blur', handleBlur);
+    window.addEventListener('scroll', handleScrollOrResize, true);
+    window.addEventListener('resize', handleScrollOrResize);
     return () => {
       editor.off('selectionUpdate', update);
       editor.off('update', update);
       editor.off('blur', handleBlur);
+      window.removeEventListener('scroll', handleScrollOrResize, true);
+      window.removeEventListener('resize', handleScrollOrResize);
     };
   }, [editor]);
 
@@ -327,26 +357,26 @@ export function SlashMenu({ editor }: { editor: Editor }): JSX.Element | null {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key === 'ArrowDown') {
         event.preventDefault();
-        event.stopPropagation();
+        event.stopImmediatePropagation();
         setSelectedIndex((prev) => (prev + 1) % items.length);
         return;
       }
       if (event.key === 'ArrowUp') {
         event.preventDefault();
-        event.stopPropagation();
+        event.stopImmediatePropagation();
         setSelectedIndex((prev) => (prev - 1 + items.length) % items.length);
         return;
       }
       if (event.key === 'Enter' || event.key === 'Tab') {
         event.preventDefault();
-        event.stopPropagation();
+        event.stopImmediatePropagation();
         const item = items[selectedIndex];
         if (item !== undefined) execute(item);
         return;
       }
       if (event.key === 'Escape') {
         event.preventDefault();
-        event.stopPropagation();
+        event.stopImmediatePropagation();
         dismissedAtRef.current = trigger.from;
         setTrigger(null);
       }

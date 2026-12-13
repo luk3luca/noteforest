@@ -89,8 +89,12 @@ function visualLineAt(editor: Editor, $from: ResolvedPos): ArrowVisualLine | nul
   const anchor = dom !== null && dom.rangeCount > 0 ? dom.anchorNode : null;
   if (anchor === null) return null;
   const element = anchor instanceof HTMLElement ? anchor : anchor.parentElement;
-  const content = element?.closest<HTMLElement>('.nf-block-prose') ?? null;
-  if (content === null) return null;
+  const prose = element?.closest<HTMLElement>('.nf-block-prose') ?? null;
+  if (prose === null) return null;
+  // Measure from the actual ProseMirror content root rather than the outer
+  // `.nf-block-prose` wrapper (whose only direct child is `.ProseMirror`).
+  const content =
+    prose.querySelector<HTMLElement>('.ProseMirror, [data-node-view-content-react]') ?? prose;
   const caret = caretBox(editor, $from);
   if (caret === null) return null;
   const bands = visualLineBands(contentLineRects(content));
@@ -133,13 +137,26 @@ function contentLineRects(content: HTMLElement): VerticalBounds[] {
       if (rect.height > 0) rects.push(rect);
     }
   }
-  for (const child of content.children) {
-    if (!(child instanceof HTMLElement)) continue;
-    const box = child.getBoundingClientRect();
+  // Include empty textblocks (e.g. `<p><br class="ProseMirror-trailingBreak"></p>`)
+  // and non-text leaf blocks (block math, images, dividers, code blocks, tables)
+  // at any nesting depth so ArrowUp/ArrowDown can always reach them.
+  for (const el of content.querySelectorAll<HTMLElement>(
+    'p, h1, h2, h3, [data-type="block-math"], img, hr, pre, table',
+  )) {
+    const box = el.getBoundingClientRect();
     if (box.height <= 0) continue;
-    const childRange = document.createRange();
-    childRange.selectNodeContents(child);
-    if (childRange.getClientRects().length === 0) rects.push(box);
+    if (
+      el.tagName === 'P' ||
+      el.tagName === 'H1' ||
+      el.tagName === 'H2' ||
+      el.tagName === 'H3'
+    ) {
+      if ((el.textContent ?? '').length === 0) {
+        rects.push(box);
+      }
+      continue;
+    }
+    rects.push(box);
   }
   return rects;
 }
@@ -276,16 +293,19 @@ export const BranchKeymap = Extension.create({
         !atomic && (key === 'ArrowUp' || key === 'ArrowDown')
           ? visualLineAt(editor, $from)
           : null;
+      const atFirstChild = $from.index(depth) === 0;
+      const atLastChild = $from.index(depth) === body.childCount - 1;
       const action = arrowBoundaryAction({
         key,
         selectionEmpty: domPoint !== null ? domPoint.isCollapsed : selection.empty,
         atomic,
-        atBlockStart: $from.parentOffset === 0 && $from.index(depth) === 0,
+        atBlockStart: $from.parentOffset === 0 && atFirstChild,
         atBlockEnd:
-          $from.parentOffset === $from.parent.content.size &&
-          $from.index(depth) === body.childCount - 1,
-        atFirstLine: line?.atFirstLine,
-        atLastLine: line?.atLastLine,
+          $from.parentOffset === $from.parent.content.size && atLastChild,
+        // A child with a sibling block above/below it can never be the first or
+        // last visual line of the block, even if that sibling is an empty `<p>`.
+        atFirstLine: atFirstChild ? line?.atFirstLine : false,
+        atLastLine: atLastChild ? line?.atLastLine : false,
       });
       return action === 'stay';
     };
@@ -340,11 +360,12 @@ export const BranchKeymap = Extension.create({
         return true;
       },
 
-      // Shift+Enter is the hard line break, not a new block.
+      // Shift+Enter is the hard line break, not a new block; inside a code block
+      // let the native code newline run instead of swallowing it.
       'Shift-Enter': () => {
         if (!canEdit()) return false;
-        this.editor.commands.setHardBreak();
-        return true;
+        if (this.editor.isActive('codeBlock')) return false;
+        return this.editor.commands.setHardBreak();
       },
 
       // ⇧⌘Return branches from the selected text (M3). With no text selection

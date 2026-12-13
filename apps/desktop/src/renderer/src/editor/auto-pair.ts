@@ -75,7 +75,13 @@ function sanitizeParsedNodes(nodes: readonly MarkdownNodeJson[]): JSONContent[] 
     // Strip frontmatter and unbacked local markdown images when pasting into a note block.
     if (node.type === 'frontmatter' || node.type === 'image') continue;
     const copy: JSONContent = { type: node.type };
-    if (node.attrs !== undefined) copy.attrs = { ...node.attrs };
+    if (node.attrs !== undefined) {
+      const attrs = { ...node.attrs };
+      if (node.type === 'heading' && typeof attrs['level'] === 'number') {
+        attrs['level'] = Math.min(3, Math.max(1, attrs['level']));
+      }
+      copy.attrs = attrs;
+    }
     if (node.text !== undefined) copy.text = node.text;
     if (node.marks !== undefined) {
       copy.marks = node.marks.map((m) =>
@@ -154,10 +160,11 @@ export const ObsidianTyping = Extension.create({
             // whitespace, end of block, or closing punctuation.
             const closing = AUTO_PAIR_OPEN[text];
             if (closing !== undefined && AUTO_PAIR_NEXT_ALLOWED.test(afterChar)) {
-              // Avoid auto-pairing `"` immediately after a word char (e.g. closing quote).
+              // Avoid auto-pairing `"` immediately after a word char (Unicode-aware,
+              // e.g. Italian `città"` or `perché"`).
               if (text === '"' && $from.parentOffset > 0) {
                 const beforeChar = state.doc.textBetween(from - 1, from);
-                if (/\w/.test(beforeChar)) return false;
+                if (/[\p{L}\p{N}_]/u.test(beforeChar)) return false;
               }
               const tr = state.tr.insertText(`${text}${closing}`, from, to);
               tr.setSelection(TextSelection.create(tr.doc, from + 1));
@@ -216,6 +223,19 @@ export const ObsidianTyping = Extension.create({
             const nodes = sanitizeParsedNodes(parsed.content);
             if (nodes.length === 0) return false;
             event.preventDefault();
+            // Pasting a single inline-Markdown paragraph (e.g. `**bold**` or
+            // `[docs](https://...)`) mid-sentence should insert inline instead
+            // of splitting the current paragraph into three.
+            if (
+              nodes.length === 1 &&
+              nodes[0]!.type === 'paragraph' &&
+              Array.isArray(nodes[0]!.content) &&
+              selection.$from.parent.isTextblock &&
+              selection.$from.parent.content.size > 0
+            ) {
+              editor.commands.insertContent(nodes[0]!.content);
+              return true;
+            }
             editor.commands.insertContent(nodes);
             return true;
           },
