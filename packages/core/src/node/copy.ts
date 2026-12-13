@@ -25,6 +25,8 @@ export interface CopyDocumentPackageInput {
   targetPackagePath: string;
   /** Canonical in-memory document to write. */
   document: Document;
+  /** When true, only copy asset files referenced by `document.assets`. */
+  onlyReferencedAssets?: boolean;
   hooks?: AtomicWriteHooks;
 }
 
@@ -100,7 +102,22 @@ export async function writeDocumentPackageCopy(
   let assetsCopied = false;
   try {
     await fs.mkdir(assetsDirPath(target), { recursive: true });
-    assetsCopied = await copyPackageAssets(assetsDirPath(source), assetsDirPath(target));
+    if (input.onlyReferencedAssets === true) {
+      const sourceAssetsDir = assetsDirPath(source);
+      const targetAssetsDir = assetsDirPath(target);
+      for (const asset of Object.values(input.document.assets)) {
+        const filename = path.basename(asset.path);
+        if (filename.length === 0) continue;
+        try {
+          await fs.copyFile(path.join(sourceAssetsDir, filename), path.join(targetAssetsDir, filename));
+          assetsCopied = true;
+        } catch (copyError) {
+          if ((copyError as NodeJS.ErrnoException).code !== 'ENOENT') throw copyError;
+        }
+      }
+    } else {
+      assetsCopied = await copyPackageAssets(assetsDirPath(source), assetsDirPath(target));
+    }
     await writeFileAtomic(targetDocument, stringifyDocument(input.document), {
       ...(input.hooks === undefined ? {} : { hooks: input.hooks }),
     });

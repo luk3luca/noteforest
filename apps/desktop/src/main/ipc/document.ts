@@ -25,6 +25,7 @@ import {
   restoreBackup,
   restoreNewestBackup,
   saveDocument,
+  extractChapterToNote,
   saveDocumentCopy,
   takeOverStaleLock,
   trashDocument,
@@ -90,6 +91,21 @@ export function registerDocumentIpc(getMainWindow: MainWindowProvider): void {
 
   handleFromMainWindow(getMainWindow, 'document:save', (_event, packagePath: string, options) =>
     saveDocument(packagePath, options),
+  );
+
+  handleFromMainWindow(
+    getMainWindow,
+    'document:extract-chapter',
+    async (_event, packagePath: string, chapterId: string, title?: string) => {
+      if (typeof packagePath !== 'string' || typeof chapterId !== 'string' || chapterId.length === 0) {
+        return { ok: false as const, message: 'Invalid chapter extraction request.' };
+      }
+      return extractChapterToNote(
+        packagePath,
+        chapterId,
+        typeof title === 'string' ? title : undefined,
+      );
+    },
   );
 
   handleFromMainWindow(getMainWindow, 'document:save-copy', async (_event, packagePath: string) => {
