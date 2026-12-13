@@ -1,6 +1,7 @@
 import { Dialog, Modal, ModalOverlay } from 'react-aria-components';
 import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
+import { shortcutHint } from '../../../shared/shortcuts';
 import { useShell } from '../state/shell';
 import { useSettingsStore } from '../state/settings';
 import { useRuntime } from '../state/registry';
@@ -390,7 +391,9 @@ export function SettingsDialog({
                   <h3 className="nf-settings-page-title">General</h3>
                   <section className="nf-settings-section">
                     <h4 className="nf-settings-section-title">Saving</h4>
-                    <p className="nf-settings-help">Saves automatically. ⌘S saves now.</p>
+                    <p className="nf-settings-help">
+                      Saves automatically. {shortcutHint('save')} saves now.
+                    </p>
                   </section>
                   <section className="nf-settings-section">
                     <h4 className="nf-settings-section-title">Shortcuts</h4>

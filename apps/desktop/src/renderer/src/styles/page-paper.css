@@ -265,6 +265,18 @@
   height: auto;
 }
 
+.nf-page-scope .nf-image-crop-box {
+  position: relative;
+  overflow: hidden;
+  max-width: 100%;
+}
+
+.nf-page-scope .nf-image-cropped {
+  position: absolute;
+  max-width: none;
+  height: auto;
+}
+
 .nf-page-scope .nf-missing-asset {
   display: block;
   border: 1px dashed var(--nf-page-missing-line);
