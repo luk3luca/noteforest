@@ -568,8 +568,8 @@ export function ImageNodeView({ node, editor, getPos }: NodeViewProps): JSX.Elem
     if (!canResize) return;
     event.preventDefault();
     event.stopPropagation();
-    const container = frameRef.current?.parentElement;
-    const containerWidth = container?.getBoundingClientRect().width ?? 0;
+    const frameWidth = frameRef.current?.getBoundingClientRect().width ?? 0;
+    const containerWidth = committedScale > 0 ? frameWidth / committedScale : frameWidth;
     if (containerWidth <= 0) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     resizeDragRef.current = {
@@ -622,7 +622,16 @@ export function ImageNodeView({ node, editor, getPos }: NodeViewProps): JSX.Elem
         ref={frameRef}
         data-image-frame={assetId}
         data-image-scale={displayScale < 1 ? String(displayScale) : undefined}
-        style={displayScale < 1 ? { width: `${displayScale * 100}%` } : undefined}
+        style={
+          displayScale < 1
+            ? {
+                width:
+                  width !== undefined
+                    ? `calc(min(${width}px, var(--nf-image-base-width)) * ${displayScale})`
+                    : `calc(var(--nf-image-base-width) * ${displayScale})`,
+              }
+            : undefined
+        }
       >
         {!isFullCrop && !isCropMode ? (
           <div

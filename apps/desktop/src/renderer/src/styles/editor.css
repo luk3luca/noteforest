@@ -824,6 +824,7 @@
   flex: 0 0 auto;
   min-width: var(--nf-child-min-width);
   max-width: var(--nf-child-max-width);
+  --nf-image-base-width: calc(var(--nf-child-max-width) - 2 * var(--nf-card-padding));
   padding: var(--nf-card-padding);
   /* Continuous note-card surface; Page cards/print keep the shared radius. */
   border-radius: var(--nf-note-radius);
@@ -836,6 +837,7 @@
 .nf-block-body[data-top-level="true"] {
   min-width: var(--nf-top-level-min-width);
   max-width: var(--nf-top-level-max-width);
+  --nf-image-base-width: calc(var(--nf-top-level-max-width) - 2 * var(--nf-card-padding));
 }
 
 .nf-block-body:hover {
@@ -1838,6 +1840,8 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
+  width: 0;
+  min-width: 100%;
   min-height: 24px;
   margin-top: 6px;
   color: var(--text-2);

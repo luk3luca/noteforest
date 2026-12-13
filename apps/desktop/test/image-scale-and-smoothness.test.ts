@@ -99,7 +99,9 @@ describe('scaled image rendering across StaticBlockContent and Page/PDF segments
     expect(segs).toHaveLength(1);
     expect(segs[0]!.html).toContain('data-image-scale="0.5"');
     expect(segs[0]!.html).toContain('data-image-align="center"');
-    expect(segs[0]!.html).toContain('width:50%;height:auto;');
+    expect(segs[0]!.html).toContain(
+      'width:calc(min(800px, var(--nf-page-max-card-width) - 2 * var(--nf-page-card-padding)) * 0.5);height:auto;',
+    );
 
     const cropped: ContentNode = {
       type: 'doc',
@@ -124,7 +126,9 @@ describe('scaled image rendering across StaticBlockContent and Page/PDF segments
     expect(croppedSegs).toHaveLength(1);
     expect(croppedSegs[0]!.html).toContain('data-image-cropped="true"');
     expect(croppedSegs[0]!.html).toContain('data-image-scale="0.75"');
-    expect(croppedSegs[0]!.html).toContain('width:75%;');
+    expect(croppedSegs[0]!.html).toContain(
+      'width:calc(min(800px, var(--nf-page-max-card-width) - 2 * var(--nf-page-card-padding)) * 0.75);',
+    );
   });
 
   it('renders scaled image frame width in StaticBlockContent and omits it at 100%', () => {
@@ -145,7 +149,7 @@ describe('scaled image rendering across StaticBlockContent and Page/PDF segments
       }),
     );
     expect(html).toContain('data-image-scale="0.5"');
-    expect(html).toContain('width:50%');
+    expect(html).toContain('calc(min(600px, var(--nf-image-base-width)) * 0.5)');
 
     const fullContent: ContentNode = {
       type: 'doc',
