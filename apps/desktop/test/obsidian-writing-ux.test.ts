@@ -72,5 +72,24 @@ describe('Obsidian writing UX helpers', () => {
     expect(all.count).toBe(2);
     expect(all.content.children![0]!.children![0]!.text).toBe('gamma and alphabet');
     expect(all.content.children![0]!.children![1]!.attrs!['latex']).toBe('\\gamma + \\beta');
+
+    // Targeting a specific occurrence replaces only that match.
+    const secondOnly = replaceInContentNode(doc, 'alpha', 'delta', {
+      wholeWord: true,
+      once: true,
+      targetOccurrence: 1,
+    });
+    expect(secondOnly.count).toBe(1);
+    expect(secondOnly.content.children![0]!.children![0]!.text).toBe('alpha and alphabet');
+    expect(secondOnly.content.children![0]!.children![1]!.attrs!['latex']).toBe('\\delta + \\beta');
+
+    // Replacing with empty string prunes empty text nodes (no illegal empty text nodes).
+    const deleteAllDoc: ContentNode = {
+      type: 'doc',
+      children: [{ type: 'paragraph', children: [{ type: 'text', text: 'perché' }] }],
+    };
+    const deleted = replaceInContentNode(deleteAllDoc, 'perché', '', { wholeWord: true });
+    expect(deleted.count).toBe(1);
+    expect(deleted.content.children![0]!.children).toEqual([]);
   });
 });

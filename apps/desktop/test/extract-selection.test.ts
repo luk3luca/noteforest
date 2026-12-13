@@ -86,4 +86,28 @@ describe('extract selection to child block', () => {
       content: [{ type: 'paragraph', content: [{ type: 'text', text: 'world' }] }],
     });
   });
+
+  it('strips anchor marks and preserves codeBlock language when extracting from code', () => {
+    const anchorMark = schema.marks['anchor']!.create({ anchorIds: ['a-1'] });
+    const doc = schema.node('doc', null, [
+      schema.node('paragraph', null, [schema.text('Anchored', [anchorMark])]),
+      schema.node('codeBlock', { language: 'typescript' }, [schema.text('const x = 42;')]),
+    ]);
+    // Extract anchored text: anchor mark must be stripped in child.
+    const anchoredChild = buildExtractedChildDoc(doc, 1, 9);
+    expect(JSON.stringify(anchoredChild)).not.toContain('a-1');
+
+    // Extract code snippet: enclosing codeBlock + language must be preserved.
+    let codeFrom = -1;
+    let codeTo = -1;
+    doc.descendants((node, pos) => {
+      if (node.isText && node.text === 'const x = 42;') {
+        codeFrom = pos;
+        codeTo = pos + node.nodeSize;
+      }
+    });
+    const codeChild = buildExtractedChildDoc(doc, codeFrom, codeTo);
+    expect(codeChild!.content![0]!.type).toBe('codeBlock');
+    expect(codeChild!.content![0]!.attrs?.['language']).toBe('typescript');
+  });
 });

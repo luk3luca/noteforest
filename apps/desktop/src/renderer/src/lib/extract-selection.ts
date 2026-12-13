@@ -2,17 +2,19 @@
  * Pure ProseMirror selection extraction helpers for "Move selection to child block".
  *
  * 1. `buildExtractedChildDoc`: turns a `[from, to]` slice into a valid canonical
- *    ProseMirror `doc` JSON, wrapping orphan `listItem` nodes back into their
- *    enclosing `bulletList` or `orderedList` (preserving list type & `start`).
- * 2. `deleteExtractedRange`: deletes `[from, to]` from `state` and removes any
- *    dangling empty `listItem` / empty list left behind by extracting all items
- *    of a list, while ensuring the parent document always keeps at least one
- *    valid block node.
+ *    ProseMirror `doc` JSON:
+ *    - strips anchor bindings so extracted text never duplicates parent anchors;
+ *    - preserves enclosing `codeBlock` (with `language`) for intra-code selections;
+ *    - wraps orphan `listItem` nodes back into their enclosing `bulletList`/`orderedList`;
+ *    - wraps orphan `tableRow`/`tableCell`/`tableHeader` nodes into a valid `table`.
+ * 2. `deleteExtractedRange`: deletes `[from, to]` from `state` and recursively
+ *    prunes any dangling empty `listItem` / empty list / empty `blockquote` left
+ *    behind, while ensuring the parent document keeps at least one valid block node.
  */
 
 import type { Node as ProseNode } from '@tiptap/pm/model';
 import type { EditorState } from '@tiptap/pm/state';
-import type { PMNode } from './adapter';
+import { stripAnchorBindings, type PMNode } from './adapter';
 
 function enclosingListAt(
   doc: ProseNode,
@@ -31,7 +33,6 @@ function enclosingListAt(
       };
     }
   }
-  // Fallback: check ancestors of `from` if selection crossed out of a list.
   for (let d = $from.depth; d >= 1; d -= 1) {
     const name = $from.node(d).type.name;
     if (name === 'bulletList' || name === 'orderedList') {
@@ -45,12 +46,25 @@ function enclosingListAt(
   return null;
 }
 
-/**
- * Wrap any contiguous top-level `listItem` runs in `nodes` into a `bulletList`
- * or `orderedList` node so the resulting `doc` is schema-valid and renders
- * with proper list indentation.
- */
-function wrapOrphanListItems(
+function enclosingCodeBlockAt(
+  doc: ProseNode,
+  from: number,
+  to: number,
+): Record<string, unknown> | null {
+  const $from = doc.resolve(from);
+  const shared = $from.sharedDepth(to);
+  for (let d = shared; d >= 1; d -= 1) {
+    const node = $from.node(d);
+    if (node.type.name === 'codeBlock') {
+      const attrs = { ...(node.attrs as Record<string, unknown>) };
+      delete attrs['anchorIds'];
+      return attrs;
+    }
+  }
+  return null;
+}
+
+function wrapOrphanNodes(
   nodes: PMNode[],
   listSpec: { type: 'bulletList' | 'orderedList'; attrs?: Record<string, unknown> } | null,
 ): PMNode[] {
@@ -58,8 +72,10 @@ function wrapOrphanListItems(
   const listAttrs = listSpec?.attrs;
   const out: PMNode[] = [];
   let pendingItems: PMNode[] = [];
+  let pendingRows: PMNode[] = [];
+  let pendingCells: PMNode[] = [];
 
-  const flush = (): void => {
+  const flushItems = (): void => {
     if (pendingItems.length === 0) return;
     out.push({
       type: listType,
@@ -69,15 +85,38 @@ function wrapOrphanListItems(
     pendingItems = [];
   };
 
+  const flushCells = (): void => {
+    if (pendingCells.length === 0) return;
+    pendingRows.push({ type: 'tableRow', content: pendingCells });
+    pendingCells = [];
+  };
+
+  const flushRows = (): void => {
+    flushCells();
+    if (pendingRows.length === 0) return;
+    out.push({ type: 'table', content: pendingRows });
+    pendingRows = [];
+  };
+
   for (const node of nodes) {
     if (node.type === 'listItem') {
+      flushRows();
       pendingItems.push(node);
+    } else if (node.type === 'tableCell' || node.type === 'tableHeader') {
+      flushItems();
+      pendingCells.push(node);
+    } else if (node.type === 'tableRow') {
+      flushItems();
+      flushCells();
+      pendingRows.push(node);
     } else {
-      flush();
+      flushItems();
+      flushRows();
       out.push(node);
     }
   }
-  flush();
+  flushItems();
+  flushRows();
   return out;
 }
 
@@ -95,20 +134,31 @@ export function buildExtractedChildDoc(
   if (rawNodes.length === 0) return null;
 
   const first = doc.type.schema.nodeFromJSON(rawNodes[0]);
+  let childDoc: PMNode;
   if (first.isInline) {
-    return { type: 'doc', content: [{ type: 'paragraph', content: rawNodes }] };
+    const codeAttrs = enclosingCodeBlockAt(doc, from, to);
+    childDoc =
+      codeAttrs !== null
+        ? { type: 'doc', content: [{ type: 'codeBlock', attrs: codeAttrs, content: rawNodes }] }
+        : { type: 'doc', content: [{ type: 'paragraph', content: rawNodes }] };
+  } else {
+    const hasOrphan = rawNodes.some(
+      (node) =>
+        node.type === 'listItem' ||
+        node.type === 'tableRow' ||
+        node.type === 'tableCell' ||
+        node.type === 'tableHeader',
+    );
+    const content = hasOrphan
+      ? wrapOrphanNodes(rawNodes, enclosingListAt(doc, from, to))
+      : rawNodes;
+    childDoc = { type: 'doc', content };
   }
 
-  const hasOrphanListItem = rawNodes.some((node) => node.type === 'listItem');
-  const content = hasOrphanListItem
-    ? wrapOrphanListItems(rawNodes, enclosingListAt(doc, from, to))
-    : rawNodes;
-
-  return { type: 'doc', content };
+  return stripAnchorBindings(childDoc) ?? childDoc;
 }
 
-function isEmptyListItem(node: ProseNode): boolean {
-  if (node.type.name !== 'listItem') return false;
+function isEmptyContainer(node: ProseNode): boolean {
   if (node.childCount === 0) return true;
   if (node.childCount === 1) {
     const only = node.firstChild!;
@@ -118,8 +168,9 @@ function isEmptyListItem(node: ProseNode): boolean {
 }
 
 /**
- * Delete `[from, to]` from `state` and clean up any empty dangling `listItem`
- * (or entire empty `bulletList`/`orderedList`) left at the deletion point.
+ * Delete `[from, to]` from `state` and recursively clean up any empty dangling
+ * `listItem`, empty `bulletList`/`orderedList`, or empty `blockquote` left at
+ * the deletion point.
  */
 export function deleteExtractedRange(
   state: EditorState,
@@ -127,45 +178,68 @@ export function deleteExtractedRange(
   to: number,
 ): EditorState {
   const deleteTr = state.tr.delete(from, to);
-  const mappedPos = Math.min(deleteTr.mapping.map(from), deleteTr.doc.content.size);
+  let pos = Math.min(deleteTr.mapping.map(from), deleteTr.doc.content.size);
   let next = state.apply(deleteTr);
 
-  // If the deletion collapsed inside an empty listItem, prune that empty item
-  // (or its enclosing list if no other items remain).
-  const $pos = next.doc.resolve(mappedPos);
-  let itemDepth = -1;
-  for (let d = $pos.depth; d >= 1; d -= 1) {
-    if ($pos.node(d).type.name === 'listItem') {
-      itemDepth = d;
-      break;
-    }
-  }
-  if (itemDepth < 2) return next;
+  // Iteratively prune empty innermost listItem / list / blockquote containers.
+  for (let guard = 0; guard < 8; guard += 1) {
+    pos = Math.min(pos, next.doc.content.size);
+    const $pos = next.doc.resolve(pos);
+    let pruned = false;
 
-  const itemNode = $pos.node(itemDepth);
-  if (!isEmptyListItem(itemNode)) return next;
-
-  const listDepth = itemDepth - 1;
-  const listNode = $pos.node(listDepth);
-  if (listNode.type.name !== 'bulletList' && listNode.type.name !== 'orderedList') {
-    return next;
-  }
-
-  if (listNode.childCount === 1) {
-    const listFrom = $pos.before(listDepth);
-    const listTo = $pos.after(listDepth);
-    const parent = $pos.node(listDepth - 1);
-    if (parent.childCount === 1) {
-      // Keep a single empty paragraph so the block body remains schema-valid.
-      const paragraph = next.schema.nodes['paragraph'];
-      if (paragraph !== undefined) {
-        next = next.apply(next.tr.replaceWith(listFrom, listTo, paragraph.create()));
+    for (let d = $pos.depth; d >= 1; d -= 1) {
+      const node = $pos.node(d);
+      if (node.type.name === 'listItem' && isEmptyContainer(node) && d >= 2) {
+        const listDepth = d - 1;
+        const listNode = $pos.node(listDepth);
+        if (listNode.type.name === 'bulletList' || listNode.type.name === 'orderedList') {
+          if (listNode.childCount === 1) {
+            const listFrom = $pos.before(listDepth);
+            const listTo = $pos.after(listDepth);
+            const parent = $pos.node(listDepth - 1);
+            if (parent.childCount === 1 && listDepth === 1) {
+              const paragraph = next.schema.nodes['paragraph'];
+              if (paragraph !== undefined) {
+                const tr = next.tr.replaceWith(listFrom, listTo, paragraph.create());
+                pos = Math.min(tr.mapping.map(listFrom), tr.doc.content.size);
+                next = next.apply(tr);
+              }
+              return next;
+            }
+            const tr = next.tr.delete(listFrom, listTo);
+            pos = Math.min(tr.mapping.map(listFrom), tr.doc.content.size);
+            next = next.apply(tr);
+            pruned = true;
+            break;
+          }
+          const itemFrom = $pos.before(d);
+          const tr = next.tr.delete(itemFrom, $pos.after(d));
+          pos = Math.min(tr.mapping.map(itemFrom), tr.doc.content.size);
+          next = next.apply(tr);
+          pruned = true;
+          break;
+        }
       }
-    } else {
-      next = next.apply(next.tr.delete(listFrom, listTo));
+      if (node.type.name === 'blockquote' && isEmptyContainer(node)) {
+        const bqFrom = $pos.before(d);
+        const bqTo = $pos.after(d);
+        const parent = $pos.node(d - 1);
+        if (parent.childCount === 1 && d === 1) {
+          const paragraph = next.schema.nodes['paragraph'];
+          if (paragraph !== undefined) {
+            next = next.apply(next.tr.replaceWith(bqFrom, bqTo, paragraph.create()));
+          }
+          return next;
+        }
+        const tr = next.tr.delete(bqFrom, bqTo);
+        pos = Math.min(tr.mapping.map(bqFrom), tr.doc.content.size);
+        next = next.apply(tr);
+        pruned = true;
+        break;
+      }
     }
-  } else {
-    next = next.apply(next.tr.delete($pos.before(itemDepth), $pos.after(itemDepth)));
+
+    if (!pruned) break;
   }
 
   return next;
