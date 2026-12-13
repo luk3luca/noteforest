@@ -207,6 +207,25 @@ export function contentWithImageCrop(
   });
 }
 
+/** Set or clear the relative display scale (0.15..1) on the image at `path`. */
+export function contentWithImageScale(
+  content: ContentNode,
+  path: readonly number[],
+  scale: number | null,
+): ContentNode {
+  return withNodeAtPath(content, path, (node) => {
+    if (node.type !== 'image') return node;
+    const attrs = { ...(node.attrs ?? {}) };
+    if (scale === null || !Number.isFinite(scale) || scale >= 0.995) {
+      delete attrs['scale'];
+    } else {
+      const clamped = Math.max(0.15, Math.min(1, scale));
+      attrs['scale'] = Math.round(clamped * 100) / 100;
+    }
+    return { ...node, attrs };
+  });
+}
+
 /**
  * Point an existing image node at a new asset. The old alt text is deliberately
  * preserved: replacing the bytes must never delete user-authored text, and the

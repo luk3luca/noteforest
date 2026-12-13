@@ -1747,18 +1747,54 @@ const BlockCard = memo(function BlockCard({
               return;
             }
             const target = event.target instanceof Element ? event.target : null;
-            if (target === null || target.closest('.nf-block-prose') === null) return;
+            const prose = target?.closest('.nf-block-prose') ?? null;
+            if (target === null || prose === null) return;
             if (target.closest('a') !== null) return;
+            // Preserve a drag-selection made directly on an inactive block so
+            // selecting text and formatting it works in one gesture.
+            const domSel = window.getSelection();
+            if (
+              domSel !== null &&
+              !domSel.isCollapsed &&
+              domSel.rangeCount > 0 &&
+              prose.contains(domSel.anchorNode) &&
+              prose.contains(domSel.focusNode)
+            ) {
+              const range = domSel.getRangeAt(0);
+              const startRange = document.createRange();
+              startRange.setStart(range.startContainer, range.startOffset);
+              startRange.collapse(true);
+              const endRange = document.createRange();
+              endRange.setStart(range.endContainer, range.endOffset);
+              endRange.collapse(true);
+              const startRect = startRange.getBoundingClientRect();
+              const endRect = endRange.getBoundingClientRect();
+              if (startRect.height > 0 && endRect.height > 0) {
+                onActivateBlock(blockId, {
+                  kind: 'rangeCoords',
+                  fromX: startRect.left,
+                  fromY: startRect.top + startRect.height / 2,
+                  toX: endRect.left,
+                  toY: endRect.top + endRect.height / 2,
+                });
+                return;
+              }
+            }
             const pathEl = target.closest<HTMLElement>('[data-nf-path]');
             const path = pathEl?.dataset['nfPath']
               ?.split('.')
               .map((part) => Number(part))
               .filter((part) => Number.isInteger(part) && part >= 0);
-            if (path !== undefined && path.length > 0) {
+            if (event.clientX === 0 && event.clientY === 0 && path !== undefined && path.length > 0) {
               onActivateBlock(blockId, { kind: 'node', path });
               return;
             }
-            onActivateBlock(blockId, { kind: 'coords', x: event.clientX, y: event.clientY });
+            onActivateBlock(blockId, {
+              kind: 'coords',
+              x: event.clientX,
+              y: event.clientY,
+              fallbackPath: path !== undefined && path.length > 0 ? path : undefined,
+            });
           }}
         >
           <StaticBlockContent

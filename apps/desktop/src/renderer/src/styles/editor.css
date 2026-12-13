@@ -1317,6 +1317,8 @@
 
 .nf-block-prose p {
   margin: 0 0 8px;
+  white-space: break-spaces;
+  tab-size: 4;
 }
 
 .nf-block-prose h1,
@@ -1326,6 +1328,8 @@
   font-weight: 600;
   color: var(--text-1);
   margin: 12px 0 6px;
+  white-space: break-spaces;
+  tab-size: 4;
 }
 
 .nf-block-prose h1 {
@@ -1569,7 +1573,70 @@
 .nf-image-frame {
   position: relative;
   display: block;
+  max-width: 100%;
   line-height: 0;
+}
+
+.nf-image-resize-handle {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  z-index: 4;
+  width: 6px;
+  height: 36px;
+  max-height: 60%;
+  transform: translateY(-50%);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface-1) 88%, transparent);
+  border: 1px solid var(--border-2);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  cursor: ew-resize;
+  opacity: 0;
+  transition: opacity 120ms var(--motion), background 120ms var(--motion), border-color 120ms var(--motion);
+  touch-action: none;
+}
+
+.nf-image-frame:hover .nf-image-resize-handle,
+.ProseMirror-selectednode .nf-image-resize-handle,
+.nf-image-node[data-image-resizing="true"] .nf-image-resize-handle {
+  opacity: 1;
+}
+
+.nf-image-resize-handle:hover,
+.nf-image-node[data-image-resizing="true"] .nf-image-resize-handle {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.nf-image-resize-badge {
+  position: absolute;
+  right: 14px;
+  bottom: 8px;
+  z-index: 5;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface-0, #111316) 86%, transparent);
+  color: var(--text-1);
+  border: 1px solid var(--border-2);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  pointer-events: none;
+}
+
+.nf-image-scale-presets {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 4px;
+  padding-left: 6px;
+  border-left: 1px solid var(--border-1);
+}
+
+.nf-image-scale-btn[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft, color-mix(in srgb, var(--accent) 12%, transparent));
 }
 
 .nf-image-regions {

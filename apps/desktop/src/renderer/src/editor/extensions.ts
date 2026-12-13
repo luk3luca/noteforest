@@ -96,6 +96,24 @@ const CanonicalImage = Image.extend({
         default: null,
         rendered: false,
       },
+      scale: {
+        default: null,
+        parseHTML: (element: HTMLElement) => {
+          const raw = element.getAttribute('data-scale');
+          if (raw === null) return null;
+          const value = Number(raw);
+          return Number.isFinite(value) && value >= 0.15 && value < 0.995
+            ? Math.round(value * 100) / 100
+            : null;
+        },
+        renderHTML: (attributes: Record<string, unknown>) =>
+          typeof attributes['scale'] === 'number' &&
+          Number.isFinite(attributes['scale']) &&
+          attributes['scale'] >= 0.15 &&
+          attributes['scale'] < 0.995
+            ? { 'data-scale': String(attributes['scale']) }
+            : {},
+      },
       anchorIds: anchorIdsAttribute(),
     };
   },

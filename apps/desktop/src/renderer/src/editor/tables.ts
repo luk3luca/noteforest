@@ -147,14 +147,28 @@ export const TableEditing = Extension.create({
         if (!canEdit() || !inTable()) return false;
         const { selection } = this.editor.state;
         if (!selection.empty) return false;
-        return selection.$from.parentOffset === 0;
+        if (selection.$from.parentOffset !== 0) return false;
+        if (!this.editor.can().goToPreviousCell()) return false;
+        this.editor.commands.goToPreviousCell();
+        const { $to } = this.editor.state.selection;
+        this.editor.view.dispatch(
+          this.editor.state.tr.setSelection(TextSelection.create(this.editor.state.doc, $to.pos)),
+        );
+        return true;
       },
 
       ArrowRight: () => {
         if (!canEdit() || !inTable()) return false;
         const { selection } = this.editor.state;
         if (!selection.empty) return false;
-        return selection.$from.parentOffset === selection.$from.parent.content.size;
+        if (selection.$from.parentOffset !== selection.$from.parent.content.size) return false;
+        if (!this.editor.can().goToNextCell()) return false;
+        this.editor.commands.goToNextCell();
+        const { $from } = this.editor.state.selection;
+        this.editor.view.dispatch(
+          this.editor.state.tr.setSelection(TextSelection.create(this.editor.state.doc, $from.pos)),
+        );
+        return true;
       },
 
       'Mod-Enter': () => {

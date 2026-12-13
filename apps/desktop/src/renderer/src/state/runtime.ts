@@ -66,6 +66,7 @@ import {
   contentWithImageAlt,
   contentWithImageAsset,
   contentWithImageCrop,
+  contentWithImageScale,
   defaultImageAlt,
   imageNodeFor,
 } from '../lib/image';
@@ -1185,6 +1186,30 @@ export class DocumentRuntime {
       const block = this.document.blocks[blockId];
       if (block === undefined) return { ok: false, message: 'This block no longer exists.' };
       const content = contentWithImageCrop(block.content, path, crop);
+      return this.applyStructuralLocked(
+        { type: 'block.editContent', blockId, content },
+        { focusBlockId: blockId },
+      );
+    });
+  }
+
+  /** Set or clear one image's relative display scale (0.15..1) through block content. */
+  async setImageScale(
+    blockId: string,
+    path: readonly number[],
+    scale: number | null,
+  ): Promise<ApplyOutcome> {
+    if (!this.editable) {
+      return { ok: false, message: 'This note is open read-only.' };
+    }
+    return this.session.queue.run(async () => {
+      const committed = await this.commitContentInternal();
+      if (!committed) {
+        return { ok: false, message: this.saveError ?? 'The pending edit wasn’t saved.' };
+      }
+      const block = this.document.blocks[blockId];
+      if (block === undefined) return { ok: false, message: 'This block no longer exists.' };
+      const content = contentWithImageScale(block.content, path, scale);
       return this.applyStructuralLocked(
         { type: 'block.editContent', blockId, content },
         { focusBlockId: blockId },

@@ -26,6 +26,7 @@ import {
   cropFromImageAttrs,
   displayRectForAnchor,
   imageAnchorKindLabel,
+  scaleFromImageAttrs,
   type NormalizedRect,
 } from '../lib/image-anchor';
 import { renderKatexToHtml } from '../lib/katex-cache';
@@ -568,6 +569,7 @@ function renderImage(node: ContentNode, context: RenderContext, key: string): Re
   }
 
   const crop = cropFromImageAttrs(attrs);
+  const scale = scaleFromImageAttrs(attrs);
   const isFullCrop =
     crop.x <= 0.001 && crop.y <= 0.001 && crop.width >= 0.999 && crop.height >= 0.999;
   const croppedAspect =
@@ -586,7 +588,12 @@ function renderImage(node: ContentNode, context: RenderContext, key: string): Re
       data-image-integrity={integrity}
       data-image-alt={alt}
     >
-      <div className="nf-image-frame" data-image-frame={assetId}>
+      <div
+        className="nf-image-frame"
+        data-image-frame={assetId}
+        data-image-scale={scale < 1 ? String(scale) : undefined}
+        style={scale < 1 ? { width: `${scale * 100}%` } : undefined}
+      >
         {!isFullCrop ? (
           <div
             className="nf-image-crop-box"
