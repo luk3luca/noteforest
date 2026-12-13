@@ -444,11 +444,13 @@ export class FormulaNodeView {
         overlay.dispatchEvent(new CustomEvent(PAGE_EDIT_SHORTCUT_COMMIT_EVENT));
         return;
       }
-      if (event.key === 'Enter' && !event.shiftKey) {
+      if (event.key === 'Enter' && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey) {
         event.preventDefault();
+        event.stopPropagation();
         this.commitSource(true);
       } else if (event.key === 'Escape') {
         event.preventDefault();
+        event.stopPropagation();
         this.cancelSource();
       }
     });
@@ -780,17 +782,20 @@ const FORMULA_PALETTE_MORE_GROUPS: ReadonlyArray<{
     if (current === null) return;
     const afterPos = pos + current.nodeSize;
     if (this.block) {
-      // If a block formula is the last node in the block, insert a trailing
-      // paragraph so the user lands on a visible blinking text caret.
+      // If a block formula is the last node in its container (doc, blockquote,
+      // or listItem), insert a trailing paragraph so the user lands on a
+      // visible blinking text caret.
       const $after = state.doc.resolve(afterPos);
-      if ($after.nodeAfter === null && $after.parent === state.doc) {
-        const paragraph = state.schema.nodes['paragraph'];
-        if (paragraph !== undefined) {
-          const tr = state.tr.insert(afterPos, paragraph.create());
-          tr.setSelection(TextSelection.create(tr.doc, afterPos + 1));
-          this.editor.view.dispatch(tr.scrollIntoView());
-          return;
-        }
+      const paragraph = state.schema.nodes['paragraph'];
+      if (
+        $after.nodeAfter === null &&
+        paragraph !== undefined &&
+        $after.parent.canReplaceWith($after.index(), $after.index(), paragraph)
+      ) {
+        const tr = state.tr.insert(afterPos, paragraph.create());
+        tr.setSelection(TextSelection.create(tr.doc, afterPos + 1));
+        this.editor.view.dispatch(tr.scrollIntoView());
+        return;
       }
       const next = TextSelection.near(state.doc.resolve(afterPos), 1);
       this.editor.view.dispatch(state.tr.setSelection(next).scrollIntoView());

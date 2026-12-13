@@ -43,8 +43,8 @@ function blockMathInputRule(getType: () => NodeType): InputRule {
   return new InputRule({
     find: /^\$\$([^$]+)\$\$$/,
     handler: ({ state, range, match }) => {
-      const latex = match[1];
-      if (typeof latex !== 'string') return null;
+      const latex = match[1]?.trim();
+      if (typeof latex !== 'string' || latex.length === 0) return null;
       const $from = state.doc.resolve(range.from);
       const node = getType().create({ latex });
       const replacement =

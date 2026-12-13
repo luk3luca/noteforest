@@ -54,6 +54,8 @@ export const CodeBlockNode = CodeBlockLowlight.extend({
 }).configure({
   lowlight,
   defaultLanguage: PLAINTEXT_LANGUAGE,
+  enableTabIndentation: true,
+  tabSize: 2,
   HTMLAttributes: { 'data-anchor-kind': 'code' },
 });
 

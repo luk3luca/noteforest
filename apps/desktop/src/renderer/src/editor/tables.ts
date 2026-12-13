@@ -121,7 +121,9 @@ export const TableEditing = Extension.create({
       Enter: () => {
         if (!canEdit()) return false;
         if (inTable()) {
-          if (!this.editor.state.selection.empty) return false;
+          // Only skip multi-cell CellSelection; a single-cell TextSelection
+          // (empty or non-empty) replaces with a hard break inside the cell.
+          if (this.editor.state.selection.toJSON().type === 'cell') return false;
           return this.editor.commands.setHardBreak();
         }
         if (this.editor.isActive('codeBlock')) return false;
