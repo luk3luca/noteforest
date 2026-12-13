@@ -324,7 +324,12 @@ function imageHtml(node: ContentNode, options: SegmentOptions): string {
   const crop = cropFromImageAttrs(node.attrs);
   const scale = scaleFromImageAttrs(node.attrs);
   const imageAlign = alignFromImageAttrs(node.attrs);
-  const scalePct = scale < 1 ? `${Math.round(scale * 1000) / 10}%` : null;
+  const scaledWidthCss =
+    scale < 1
+      ? width !== undefined
+        ? `calc(min(${Math.round(width)}px, var(--nf-page-max-card-width) - 2 * var(--nf-page-card-padding)) * ${scale})`
+        : `calc((var(--nf-page-max-card-width) - 2 * var(--nf-page-card-padding)) * ${scale})`
+      : null;
   const scaleAttr = scale < 1 ? ` data-image-scale=${attr(String(scale))}` : '';
   const alignAttr = imageAlign === 'center' ? ' data-image-align="center"' : '';
   const isCropped =
@@ -341,13 +346,13 @@ function imageHtml(node: ContentNode, options: SegmentOptions): string {
         ? `aspect-ratio:${(width * crop.width) / (height * crop.height)};`
         : '';
     const boxWidth =
-      scalePct !== null
-        ? `width:${scalePct};`
+      scaledWidthCss !== null
+        ? `width:${scaledWidthCss};`
         : croppedWidth !== undefined
           ? `width:${croppedWidth}px;`
           : '';
     const boxStyle = `${aspect}${boxWidth}${
-      croppedHeight !== undefined && aspect.length === 0 && scalePct === null
+      croppedHeight !== undefined && aspect.length === 0 && scaledWidthCss === null
         ? `height:${croppedHeight}px;`
         : ''
     }`;
@@ -360,10 +365,13 @@ function imageHtml(node: ContentNode, options: SegmentOptions): string {
       assetId,
     )} style=${attr(imgStyle)} draggable="false" /></div>`;
   }
+  const scaledW = width === undefined ? undefined : Math.round(width * scale);
+  const scaledH = height === undefined ? undefined : Math.round(height * scale);
   const dimensions =
-    (width === undefined ? '' : ` width=${attr(String(Math.round(width)))}`) +
-    (height === undefined ? '' : ` height=${attr(String(Math.round(height)))}`);
-  const scaleStyle = scalePct !== null ? ` style=${attr(`width:${scalePct};height:auto;`)}` : '';
+    (scaledW === undefined ? '' : ` width=${attr(String(scaledW))}`) +
+    (scaledH === undefined ? '' : ` height=${attr(String(scaledH))}`);
+  const scaleStyle =
+    scaledWidthCss !== null ? ` style=${attr(`width:${scaledWidthCss};height:auto;`)}` : '';
   return `<img class="nf-image"${source} alt=${attr(alt)}${dimensions}${scaleAttr}${alignAttr}${scaleStyle} data-asset-id=${attr(
     assetId,
   )} draggable="false" />`;

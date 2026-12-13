@@ -595,7 +595,16 @@ function renderImage(node: ContentNode, context: RenderContext, key: string): Re
         className="nf-image-frame"
         data-image-frame={assetId}
         data-image-scale={scale < 1 ? String(scale) : undefined}
-        style={scale < 1 ? { width: `${scale * 100}%` } : undefined}
+        style={
+          scale < 1
+            ? {
+                width:
+                  width !== undefined
+                    ? `calc(min(${width}px, var(--nf-image-base-width)) * ${scale})`
+                    : `calc(var(--nf-image-base-width) * ${scale})`,
+              }
+            : undefined
+        }
       >
         {!isFullCrop ? (
           <div
