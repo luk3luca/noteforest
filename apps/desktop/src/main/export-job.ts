@@ -32,7 +32,7 @@ import type {
   PrintPdfOptions,
   PrintRunSummary,
 } from '../shared/export.js';
-import { isPrintRunSummary } from '../shared/export.js';
+import { isExportScope, isPrintRunSummary } from '../shared/export.js';
 import { evaluatePreflight, pdfOptionsFor, validateProducedPdf } from './export-preflight.js';
 
 export class ExportJobError extends Error {
@@ -218,6 +218,7 @@ function normalizeInput(value: unknown): NormalizedInput | { error: string } {
   const packagePath = value['packagePath'];
   const outputPath = value['outputPath'];
   const overwrite = value['overwrite'];
+  const scope = value['scope'];
   if (typeof packagePath !== 'string' || packagePath.length === 0) {
     return { error: 'No document package was provided.' };
   }
@@ -229,6 +230,9 @@ function normalizeInput(value: unknown): NormalizedInput | { error: string } {
   }
   if (overwrite !== undefined && typeof overwrite !== 'boolean') {
     return { error: 'The overwrite flag must be a boolean.' };
+  }
+  if (scope !== undefined && !isExportScope(scope)) {
+    return { error: 'The export scope is invalid.' };
   }
   const packageRoot = resolve(packagePath);
   const resolvedOutput = resolve(outputPath);
@@ -247,6 +251,7 @@ function normalizeInput(value: unknown): NormalizedInput | { error: string } {
       packagePath,
       outputPath: resolvedOutput,
       ...(overwrite === undefined ? {} : { overwrite }),
+      ...(scope === undefined ? {} : { scope }),
     },
   };
 }
@@ -391,10 +396,12 @@ export class PdfExportManager {
         );
       }
       this.setPhase(job, 'snapshot', 0.05);
-      const snapshot = await this.race(
+      const rawSnapshot = await this.race(
         job,
         this.deps.requestSnapshot(view.id, input.packagePath, job.controller.signal),
       );
+      const snapshot: ExportSnapshot =
+        input.scope === undefined ? rawSnapshot : { ...rawSnapshot, scope: input.scope };
       this.throwIfCancelled(job);
       this.applySnapshot(job, snapshot);
 

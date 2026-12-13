@@ -8,7 +8,7 @@ import { Dialog, Modal, ModalOverlay } from 'react-aria-components';
 import { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 import type { ExportWarning } from '../../../shared/export';
-import { exportFileName, joinExportPath, pdfBaseNameForTitle } from '../../../shared/export';
+import { exportFileName, joinExportPath, parsePageRanges, pdfBaseNameForTitle } from '../../../shared/export';
 import { Details } from '../shell/Details';
 import {
   exportFailureMessage,
@@ -29,6 +29,9 @@ import {
   retryExport,
   revealExportedPdf,
   setExportBaseName,
+  setExportChapterId,
+  setExportPageRange,
+  setExportScopeKind,
   startExport,
   useExportUi,
   type ExportUiStatus,
@@ -102,6 +105,10 @@ function ExportSheetModal(): JSX.Element | null {
   const layout = useExportUi((state) => state.layout);
   const pageSetup = useExportUi((state) => state.pageSetup);
   const density = useExportUi((state) => state.density);
+  const chapters = useExportUi((state) => state.chapters);
+  const scopeKind = useExportUi((state) => state.scopeKind);
+  const chapterId = useExportUi((state) => state.chapterId);
+  const pageRange = useExportUi((state) => state.pageRange);
   const phase = useExportUi((state) => state.phase);
   const progress = useExportUi((state) => state.progress);
   const pageCount = useExportUi((state) => state.pageCount);
@@ -162,6 +169,11 @@ function ExportSheetModal(): JSX.Element | null {
         pageSetup.orientation === 'landscape' ? 'landscape' : 'portrait'
       } · ${pageSetup.margins.top} mm`;
   const densityPercent = density === null ? null : Math.round(density * 100);
+  const pageRangeCheck =
+    scopeKind === 'pages' ? parsePageRanges(pageRange, pageCount) : null;
+  const scopeInvalid =
+    (scopeKind === 'pages' && (pageRangeCheck === null || !pageRangeCheck.ok)) ||
+    (scopeKind === 'chapter' && chapterId === null);
   // Retry returns to Configure with the same destination. A sheet that failed
   // before a folder existed (an export that could not open at all) has nothing
   // to retry here; the user closes it and starts a fresh export.
@@ -283,9 +295,79 @@ function ExportSheetModal(): JSX.Element | null {
                   </p>
                   <p className="nf-export-help">
                     {pageCount === null
-                      ? 'Page count is calculated at export · whole document'
-                      : `${pageCount} ${pageCount === 1 ? 'page' : 'pages'} · whole document`}
+                      ? 'Page count is calculated at export'
+                      : `${pageCount} ${pageCount === 1 ? 'page' : 'pages'} in document`}
                   </p>
+                  <div className="nf-export-scope" role="radiogroup" aria-label="Export range">
+                    <button
+                      type="button"
+                      className="nf-button nf-export-scope-btn"
+                      data-export-scope="all"
+                      aria-pressed={scopeKind === 'all'}
+                      onClick={() => setExportScopeKind('all')}
+                    >
+                      Whole document
+                    </button>
+                    {chapters.length > 0 ? (
+                      <button
+                        type="button"
+                        className="nf-button nf-export-scope-btn"
+                        data-export-scope="chapter"
+                        aria-pressed={scopeKind === 'chapter'}
+                        onClick={() => setExportScopeKind('chapter')}
+                      >
+                        Chapter
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="nf-button nf-export-scope-btn"
+                      data-export-scope="pages"
+                      aria-pressed={scopeKind === 'pages'}
+                      onClick={() => setExportScopeKind('pages')}
+                    >
+                      Page range
+                    </button>
+                  </div>
+                  {scopeKind === 'chapter' && chapters.length > 0 ? (
+                    <label className="nf-export-field">
+                      <span className="nf-export-label">Chapter</span>
+                      <select
+                        className="nf-input"
+                        data-export-chapter-select="true"
+                        value={chapterId ?? chapters[0]!.id}
+                        onChange={(event) => setExportChapterId(event.target.value)}
+                      >
+                        {chapters.map((chapter, index) => (
+                          <option key={chapter.id} value={chapter.id}>
+                            {index + 1}. {chapter.title}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : null}
+                  {scopeKind === 'pages' ? (
+                    <label className="nf-export-field">
+                      <span className="nf-export-label">Pages</span>
+                      <input
+                        className="nf-input"
+                        data-export-page-range="true"
+                        value={pageRange}
+                        placeholder="e.g. 1-3, 5"
+                        onChange={(event) => setExportPageRange(event.target.value)}
+                      />
+                      {pageRangeCheck !== null && !pageRangeCheck.ok ? (
+                        <span className="nf-export-help nf-export-error-inline" role="alert">
+                          {pageRangeCheck.message}
+                        </span>
+                      ) : pageRangeCheck !== null && pageRangeCheck.ok ? (
+                        <span className="nf-export-help">
+                          {pageRangeCheck.pages.length}{' '}
+                          {pageRangeCheck.pages.length === 1 ? 'page' : 'pages'} selected
+                        </span>
+                      ) : null}
+                    </label>
+                  ) : null}
                 </section>
               </>
             ) : null}
@@ -426,6 +508,7 @@ function ExportSheetModal(): JSX.Element | null {
                   type="button"
                   className="nf-button nf-button-primary"
                   data-export-start="true"
+                  disabled={scopeInvalid}
                   onClick={() => void startExport()}
                 >
                   Export

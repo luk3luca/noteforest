@@ -44,7 +44,11 @@ import {
   PrintModelIdentityError,
   type PrintModel,
 } from '@noteforest/pdf';
-import { isAnchorResolutionView } from '../../../shared/export';
+import {
+  filterDocumentToChapter,
+  isAnchorResolutionView,
+  parsePageRanges,
+} from '../../../shared/export';
 import type {
   ExportFailureCode,
   ExportSnapshot,
@@ -346,6 +350,7 @@ function probeMetrics(printRoot: HTMLElement, settings: PageSettings): PrintRunM
 
 function summarize(input: {
   model: PrintModel;
+  fullModel?: PrintModel;
   document: NoteDocument;
   rendered: boolean;
   framesSettled: boolean;
@@ -380,7 +385,7 @@ function summarize(input: {
     missingAssetIds: uniqueSorted(model.missingAssetIds),
     overflowPages: model.pages.filter((page) => page.overflow).map((page) => page.pageNumber),
     pages: summarizePages(model),
-    modelChecks: modelChecks(model),
+    modelChecks: modelChecks(input.fullModel ?? model),
     rendered: input.rendered,
     framesSettled: input.framesSettled,
     imagesSettled: input.imagesSettled ?? true,
@@ -438,32 +443,41 @@ async function build(snapshot: ExportSnapshot): Promise<PrintBuildResult> {
     );
   }
 
+  const effectiveDocument =
+    snapshot.scope?.kind === 'chapter'
+      ? filterDocumentToChapter(snapshot.document, snapshot.scope.chapterId)
+      : snapshot.document;
+  if (effectiveDocument === null) {
+    return failed('empty-document', 'The selected chapter has no blocks to export.');
+  }
+
   const measureStart = performance.now();
   // C-06: `styles.css` hardcodes `:root` to JetBrains Mono. Publish the selected
   // code font on the document root before the measurement host settles its
   // fonts, so the measured code metrics are the ones the paper prints.
   document.documentElement.style.setProperty('--mono-font', codeFontStack(snapshot.codeFont));
   const measurement = createDomPageMeasurement(
-    snapshot.document,
+    effectiveDocument,
     snapshot.assetUrls,
     snapshot.settings,
     snapshot.codeFont,
   );
   let measured: PageModelData;
+  let fullModel: PrintModel;
   let model: PrintModel;
   let measuredFailedAssetIds: string[] = [];
   try {
-    await measurement.prepare(Object.values(snapshot.document.blocks));
+    await measurement.prepare(Object.values(effectiveDocument.blocks));
     measuredFailedAssetIds = [...measurement.failedAssetIds];
     measured = computePageModel(
-      snapshot.document,
+      effectiveDocument,
       measurement,
       snapshot.settings,
       snapshot.codeFont,
       snapshot.anchorView,
     );
-    model = buildPrintModel(
-      snapshot.document,
+    fullModel = buildPrintModel(
+      effectiveDocument,
       measured.layout,
       {
         pages: measured.pages,
@@ -480,6 +494,7 @@ async function build(snapshot: ExportSnapshot): Promise<PrintBuildResult> {
         assetUrls: snapshot.assetUrls,
       },
     );
+    model = fullModel;
   } catch (error) {
     const code: ExportFailureCode =
       error instanceof PrintModelIdentityError ? 'model-mismatch' : 'model-error';
@@ -489,8 +504,25 @@ async function build(snapshot: ExportSnapshot): Promise<PrintBuildResult> {
   }
   const measureMs = performance.now() - measureStart;
 
-  if (model.pageCount === 0) {
+  if (fullModel.pageCount === 0) {
     return failed('empty-document', 'The document has no page content to export.');
+  }
+
+  if (snapshot.scope?.kind === 'pages') {
+    const parsed = parsePageRanges(snapshot.scope.range, fullModel.pageCount);
+    if (!parsed.ok) {
+      return failed('invalid-input', parsed.message);
+    }
+    const allowed = new Set(parsed.pages);
+    const slicedPages = fullModel.pages.filter((page) => allowed.has(page.pageNumber));
+    if (slicedPages.length === 0) {
+      return failed('invalid-input', 'No pages matched the requested range.');
+    }
+    model = {
+      ...fullModel,
+      pages: slicedPages,
+      pageCount: slicedPages.length,
+    };
   }
 
   const blocked =
@@ -501,7 +533,8 @@ async function build(snapshot: ExportSnapshot): Promise<PrintBuildResult> {
       ok: true,
       summary: summarize({
         model,
-        document: snapshot.document,
+        fullModel,
+        document: effectiveDocument,
         rendered: false,
         framesSettled: false,
         metrics: null,
@@ -586,7 +619,8 @@ async function build(snapshot: ExportSnapshot): Promise<PrintBuildResult> {
     ok: true,
     summary: summarize({
       model,
-      document: snapshot.document,
+      fullModel,
+      document: effectiveDocument,
       rendered: true,
       framesSettled,
       metrics,

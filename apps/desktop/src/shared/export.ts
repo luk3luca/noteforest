@@ -53,6 +53,146 @@ export type ExportJobPhase =
 
 export type ExportJobStatus = 'running' | 'done' | 'failed' | 'cancelled';
 
+export type ExportScope =
+  | { kind: 'all' }
+  | { kind: 'chapter'; chapterId: string }
+  | { kind: 'pages'; range: string };
+
+export function isExportScope(value: unknown): value is ExportScope {
+  if (typeof value !== 'object' || value === null) return false;
+  const record = value as Record<string, unknown>;
+  if (record['kind'] === 'all') return true;
+  if (record['kind'] === 'chapter') {
+    return typeof record['chapterId'] === 'string' && record['chapterId'].length > 0;
+  }
+  if (record['kind'] === 'pages') {
+    return typeof record['range'] === 'string' && record['range'].trim().length > 0;
+  }
+  return false;
+}
+
+/**
+ * Parse a 1-based page range string such as `"1-3, 5, 8-10"` against
+ * `totalPages` (when known). Returns sorted unique 1-based page numbers.
+ */
+export function parsePageRanges(
+  raw: string,
+  totalPages: number | null,
+): { ok: true; pages: number[] } | { ok: false; message: string } {
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) {
+    return { ok: false, message: 'Enter at least one page or range (e.g. 1-3, 5).' };
+  }
+  const tokens = trimmed.split(',');
+  const result = new Set<number>();
+  for (const rawToken of tokens) {
+    const token = rawToken.trim();
+    if (token.length === 0) {
+      return { ok: false, message: 'Remove empty entries between commas.' };
+    }
+    const rangeMatch = /^(\d+)\s*-\s*(\d+)$/.exec(token);
+    if (rangeMatch !== null) {
+      const start = Number.parseInt(rangeMatch[1]!, 10);
+      const end = Number.parseInt(rangeMatch[2]!, 10);
+      if (start < 1 || end < 1) {
+        return { ok: false, message: 'Page numbers must start at 1.' };
+      }
+      if (end < start) {
+        return { ok: false, message: `Invalid range “${token}”: start must not exceed end.` };
+      }
+      if (totalPages !== null && end > totalPages) {
+        return {
+          ok: false,
+          message: `Page ${end} is out of range (this document has ${totalPages} ${totalPages === 1 ? 'page' : 'pages'}).`,
+        };
+      }
+      const cap = totalPages ?? Math.min(end, start + 10000);
+      for (let p = start; p <= Math.min(end, cap); p += 1) {
+        result.add(p);
+      }
+      continue;
+    }
+    if (/^\d+$/.test(token)) {
+      const page = Number.parseInt(token, 10);
+      if (page < 1) {
+        return { ok: false, message: 'Page numbers must start at 1.' };
+      }
+      if (totalPages !== null && page > totalPages) {
+        return {
+          ok: false,
+          message: `Page ${page} is out of range (this document has ${totalPages} ${totalPages === 1 ? 'page' : 'pages'}).`,
+        };
+      }
+      result.add(page);
+      continue;
+    }
+    return { ok: false, message: `Invalid page range “${token}”. Use numbers like 1-3, 5.` };
+  }
+  if (result.size === 0) {
+    return { ok: false, message: 'No pages matched the requested range.' };
+  }
+  return { ok: true, pages: [...result].sort((a, b) => a - b) };
+}
+
+/**
+ * Filter a `NoteDocument` down to a single chapter and its reachable blocks,
+ * branches, and anchors so single-chapter PDF export only measures and prints
+ * that chapter.
+ */
+export function filterDocumentToChapter(
+  document: NoteDocument,
+  chapterId: string,
+): NoteDocument | null {
+  const chapter = document.chapters.find((c) => c.id === chapterId);
+  if (chapter === undefined) return null;
+
+  const primaryChildren = new Map<string, string[]>();
+  for (const branch of Object.values(document.branches)) {
+    if (branch.role !== 'primary') continue;
+    const list = primaryChildren.get(branch.source.blockId) ?? [];
+    list.push(branch.targetBlockId);
+    primaryChildren.set(branch.source.blockId, list);
+  }
+
+  const keptBlockIds = new Set<string>();
+  const queue = [...chapter.topLevelBlockIds];
+  while (queue.length > 0) {
+    const id = queue.shift()!;
+    if (keptBlockIds.has(id) || document.blocks[id] === undefined) continue;
+    keptBlockIds.add(id);
+    for (const childId of primaryChildren.get(id) ?? []) {
+      if (!keptBlockIds.has(childId)) queue.push(childId);
+    }
+  }
+
+  if (keptBlockIds.size === 0) return null;
+
+  const blocks: NoteDocument['blocks'] = {};
+  for (const id of keptBlockIds) {
+    blocks[id] = document.blocks[id]!;
+  }
+  const branches: NoteDocument['branches'] = {};
+  for (const [id, branch] of Object.entries(document.branches)) {
+    if (keptBlockIds.has(branch.source.blockId) && keptBlockIds.has(branch.targetBlockId)) {
+      branches[id] = branch;
+    }
+  }
+  const anchors: NoteDocument['anchors'] = {};
+  for (const [id, anchor] of Object.entries(document.anchors)) {
+    if (keptBlockIds.has(anchor.blockId)) {
+      anchors[id] = anchor;
+    }
+  }
+
+  return {
+    ...document,
+    chapters: [{ ...chapter, topLevelBlockIds: chapter.topLevelBlockIds.filter((id) => keptBlockIds.has(id)) }],
+    blocks,
+    branches,
+    anchors,
+  };
+}
+
 export interface ExportPdfInput {
   /** Open document package; the renderer supplies the current in-memory revision. */
   packagePath: string;
@@ -60,6 +200,8 @@ export interface ExportPdfInput {
   outputPath: string;
   /** Default false: an existing output file fails before the print starts. */
   overwrite?: boolean;
+  /** Optional export scope: whole document (default), one chapter, or a page range. */
+  scope?: ExportScope;
 }
 
 /** Global settings default destination for the Export sheet (R4). */
@@ -161,6 +303,8 @@ export interface ExportSnapshot {
   assetUrls: Record<string, string>;
   /** Assets already known missing/changed in the open session. */
   failedAssetIds: string[];
+  /** Optional export scope forwarded from the export request. */
+  scope?: ExportScope;
 }
 
 /** One layout defect or manual-break warning carried across the window boundary. */
