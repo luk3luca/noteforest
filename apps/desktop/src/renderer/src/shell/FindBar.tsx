@@ -114,22 +114,29 @@ export function FindBar(): JSX.Element | null {
 
   const empty = results.length === 0;
   const runtime = getRuntime(activeTab);
-  const canReplace = !empty && !replacing && runtime !== null && runtime.editable && query.length > 0;
+  const editable = runtime !== null && runtime.editable;
+  const canReplace = !empty && !replacing && editable && query.length > 0;
+
+  useEffect(() => {
+    if (!editable && replaceOpen) setReplaceOpen(false);
+  }, [editable, replaceOpen]);
 
   const replaceCurrent = async (): Promise<void> => {
     if (!canReplace || runtime === null) return;
     const current = results[findIndex];
     if (current === undefined || current.blockId === null) return;
     const blockId = current.blockId;
-    const block = runtime.document.blocks[blockId];
-    if (block === undefined) return;
-    const updated = replaceInContentNode(block.content, query, replaceText, {
-      wholeWord,
-      once: true,
-    });
-    if (updated.count === 0) return;
     setReplacing(true);
     try {
+      await runtime.commitPending();
+      const block = runtime.document.blocks[blockId];
+      if (block === undefined) return;
+      const updated = replaceInContentNode(block.content, query, replaceText, {
+        wholeWord,
+        once: true,
+        targetOccurrence: current.occurrence,
+      });
+      if (updated.count === 0) return;
       await runtime.editBlockContent(blockId, updated.content);
     } finally {
       setReplacing(false);
@@ -138,12 +145,11 @@ export function FindBar(): JSX.Element | null {
 
   const replaceAll = async (): Promise<void> => {
     if (!canReplace || runtime === null) return;
-    const uniqueBlockIds = [
-      ...new Set(results.map((r) => r.blockId).filter((id): id is string => id !== null)),
-    ];
     setReplacing(true);
     try {
-      for (const blockId of uniqueBlockIds) {
+      await runtime.commitPending();
+      // Scan every block in the canonical document (not just the 100-result Find preview).
+      for (const blockId of Object.keys(runtime.document.blocks)) {
         const block = runtime.document.blocks[blockId];
         if (block === undefined) continue;
         const updated = replaceInContentNode(block.content, query, replaceText, {
@@ -197,6 +203,7 @@ export function FindBar(): JSX.Element | null {
               } else if (event.key === 'Escape') {
                 event.preventDefault();
                 setReplaceOpen(false);
+                inputRef.current?.focus();
               }
             }}
           />
@@ -226,18 +233,20 @@ export function FindBar(): JSX.Element | null {
           </button>
         </>
       ) : null}
-      <button
-        type="button"
-        className="nf-find-button"
-        aria-label="Toggle replace"
-        aria-pressed={replaceOpen}
-        title="Find and replace"
-        data-find-replace-toggle="true"
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={() => setReplaceOpen((prev) => !prev)}
-      >
-        <Replace size={13} strokeWidth={1.5} aria-hidden="true" />
-      </button>
+      {editable ? (
+        <button
+          type="button"
+          className="nf-find-button"
+          aria-label="Toggle replace"
+          aria-pressed={replaceOpen}
+          title="Find and replace"
+          data-find-replace-toggle="true"
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => setReplaceOpen((prev) => !prev)}
+        >
+          <Replace size={13} strokeWidth={1.5} aria-hidden="true" />
+        </button>
+      ) : null}
       <button
         type="button"
         className="nf-whole-word"

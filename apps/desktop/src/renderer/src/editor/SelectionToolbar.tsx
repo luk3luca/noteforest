@@ -1,4 +1,4 @@
-import { Bold, Code, Eraser, GitBranch, Italic, Link2, Sigma } from 'lucide-react';
+import { Bold, Code, Eraser, GitBranch, Italic, Link2, Sigma, Strikethrough } from 'lucide-react';
 import { useEditorState } from '@tiptap/react';
 import { BubbleMenu } from '@tiptap/react/menus';
 import type { Editor } from '@tiptap/core';
@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { getEditorBindings } from './bindings';
 import { highlightAttrs } from './highlight-mark';
 import { HIGHLIGHT_TONE_LABELS, lastHighlightTone, rememberHighlightTone } from '../lib/highlight';
-import { shortcutHint } from '../../../shared/shortcuts';
+import { ariaKeyshortcuts, shortcutHint } from '../../../shared/shortcuts';
 import { useShell } from '../state/shell';
 import { overlayOwnsCommands, useOverlayOwnsCommands } from '../shell/overlay-owner';
 
@@ -21,9 +21,6 @@ interface ToolbarProps {
    */
   variant?: 'forest' | 'markdown';
 }
-
-/** Formula atoms own their actions in the source-editor row, not here. */
-const FORMULA_NODE_TYPES = new Set(['inlineMath', 'blockMath', 'mathBlock']);
 
 export function SelectionToolbar({ editor, variant = 'forest' }: ToolbarProps): JSX.Element | null {
   const [linkOpen, setLinkOpen] = useState(false);
@@ -56,11 +53,15 @@ export function SelectionToolbar({ editor, variant = 'forest' }: ToolbarProps): 
   };
 
   const applyLink = (): void => {
-    const value = href.trim();
-    if (value.length === 0) {
+    const raw = href.trim();
+    if (raw.length === 0) {
       editor.chain().focus().extendMarkRange('link').unsetLink().run();
     } else {
-      editor.chain().focus().extendMarkRange('link').setLink({ href: value }).run();
+      // Prepend https:// for bare domains (e.g. `example.com`) so saved links
+      // pass `isSafeHref` in StaticBlockContent and Page/PDF instead of degrading
+      // into inert spans.
+      const normalized = /^[a-zA-Z][a-zA-Z\d+.-]*:/.test(raw) ? raw : `https://${raw}`;
+      editor.chain().focus().extendMarkRange('link').setLink({ href: normalized }).run();
     }
     setLinkOpen(false);
   };
@@ -76,6 +77,7 @@ export function SelectionToolbar({ editor, variant = 'forest' }: ToolbarProps): 
         HIGHLIGHT_TONES.find((tone) => current.isActive('highlight', highlightAttrs(tone))) ?? null,
       bold: current.isActive('bold'),
       italic: current.isActive('italic'),
+      strike: current.isActive('strike'),
       code: current.isActive('code'),
       link: current.isActive('link'),
     }),
@@ -113,7 +115,7 @@ export function SelectionToolbar({ editor, variant = 'forest' }: ToolbarProps): 
         if (overlayOwnsCommands()) return false;
         if (!current.isEditable || state.selection.empty) return false;
         const selection = state.selection;
-        if (selection instanceof NodeSelection && FORMULA_NODE_TYPES.has(selection.node.type.name)) {
+        if (selection instanceof NodeSelection) {
           return false;
         }
         try {
@@ -145,6 +147,7 @@ export function SelectionToolbar({ editor, variant = 'forest' }: ToolbarProps): 
               if (event.key === 'Escape') {
                 event.preventDefault();
                 setLinkOpen(false);
+                editor.commands.focus();
               }
             }}
           />
@@ -186,6 +189,16 @@ export function SelectionToolbar({ editor, variant = 'forest' }: ToolbarProps): 
             onClick={() => editor.chain().focus().toggleItalic().run()}
           >
             <Italic size={14} strokeWidth={1.5} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="nf-bubble-button"
+            aria-label="Strikethrough"
+            aria-pressed={toolbarState.strike}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => editor.chain().focus().toggleStrike().run()}
+          >
+            <Strikethrough size={14} strokeWidth={1.5} aria-hidden="true" />
           </button>
           <button
             type="button"
@@ -253,7 +266,7 @@ export function SelectionToolbar({ editor, variant = 'forest' }: ToolbarProps): 
                       data-highlight-swatch={tone}
                       aria-label={`${label} highlight`}
                       aria-pressed={activeTone === tone}
-                      aria-keyshortcuts={isLast ? 'Meta+Shift+H' : undefined}
+                      aria-keyshortcuts={isLast ? ariaKeyshortcuts(['highlight']) : undefined}
                       title={isLast ? `${label} highlight (${shortcutHint('highlight')})` : `${label} highlight`}
                       onMouseDown={(event) => event.preventDefault()}
                       onClick={() => applyHighlight(tone)}

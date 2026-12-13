@@ -162,13 +162,22 @@ function CommandPaletteModal(): JSX.Element | null {
 
   const filtered = useMemo(() => {
     const value = query.trim().toLowerCase();
+    const groupOrder: Record<PaletteItem['group'], number> = {
+      Commands: 0,
+      Documents: 1,
+      Chapters: 2,
+      Blocks: 3,
+    };
     const matched =
       value.length === 0
         ? items.slice(0, 80)
         : items
             .map((item) => ({ item, score: fuzzyMatchScore(item.label, value) }))
             .filter((entry) => entry.score > 0)
-            .sort((a, b) => b.score - a.score)
+            .sort(
+              (a, b) =>
+                groupOrder[a.item.group] - groupOrder[b.item.group] || b.score - a.score,
+            )
             .map((entry) => entry.item)
             .slice(0, 80);
     return matched.map((item, index) => ({
