@@ -1,5 +1,5 @@
 import { Anchor, BookOpen, ChevronRight, Plus, TriangleAlert } from 'lucide-react';
-import { anchorIsWarning, anchorQuote, anchorState, blockTitle, buildChapterTrees, incomingBranch, incomingReferenceBranches, type BlockNode } from '../lib/tree';
+import { anchorIsWarning, anchorQuote, anchorState, blockTitle, buildChapterTrees, chapterStats, incomingBranch, incomingReferenceBranches, type BlockNode } from '../lib/tree';
 import { Button, Tree, TreeItem, TreeItemContent, type Selection } from 'react-aria-components';
 import { type DocumentRuntime } from '../state/runtime';
 import { editingEnabledFor, readOnlyReasonTitle } from '../lib/editability';
@@ -464,7 +464,12 @@ export function TopicSection(): JSX.Element {
                     ) : (
                       <span className="nf-tree-label">{chapter.title}</span>
                     )}
-                    <span className="nf-tree-count">{chapter.blocks.length}</span>
+                    <span className="nf-tree-count" data-outline-chapter-stats={chapter.id}>
+                      {(() => {
+                        const stats = chapterStats(runtime.document, chapter.id);
+                        return `${stats.blocks} · ${stats.words}w`;
+                      })()}
+                    </span>
                   </div>
                 )}
               </TreeItemContent>

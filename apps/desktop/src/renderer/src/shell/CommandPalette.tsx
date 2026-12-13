@@ -120,6 +120,24 @@ function CommandPaletteModal(): JSX.Element | null {
       });
     }
     if (!documentsOnly && runtime !== null) {
+      result.push(
+        {
+          id: 'cmd-collapse-all',
+          label: 'Collapse all branches',
+          group: 'Commands',
+          action: () => {
+            runtime.collapseAll();
+          },
+        },
+        {
+          id: 'cmd-expand-all',
+          label: 'Expand all branches',
+          group: 'Commands',
+          action: () => {
+            runtime.expandAll();
+          },
+        },
+      );
       for (const chapter of runtime.document.chapters) {
         const firstBlockId = chapter.topLevelBlockIds[0];
         if (firstBlockId === undefined) continue;

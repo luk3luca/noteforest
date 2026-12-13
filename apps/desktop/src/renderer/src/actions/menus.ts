@@ -5,6 +5,7 @@
  */
 
 import { anchoredChildBranches, planBlockMerge, planBlockSplit, primaryParentBranch, subtreeBlockIds, type Branch } from '@noteforest/core';
+import { BLOCK_ACCENTS, blockAccentFromContent } from '../lib/block-accent';
 import { imageActionLabel, imageAnchorAuthoringGate, imageAuthoringDisabledSuffix, imagesInContent, type ContentImage } from '../lib/image';
 import { type DocumentRuntime } from '../state/runtime';
 import { MANUAL_BREAK_LABEL, continuousRowLeaderIds, manualBreakMenuState, pageRowLeaderIds, withManualBreakIds } from '../lib/manual-breaks';
@@ -38,6 +39,8 @@ function readOnlySafeMenuEntry(entry: MenuEntry): boolean {
   return (
     entry.id === 'focus' ||
     entry.id === 'collapse' ||
+    entry.id === 'collapse-all-chapter' ||
+    entry.id === 'expand-all-chapter' ||
     // Page settings, not document content: the entry states its own Read gate
     // and a " — Read mode" rewrite here would duplicate the reason.
     entry.id === 'manual-break' ||
@@ -755,7 +758,43 @@ export function openBlockMenu(
     {
       id: 'submenu-organize',
       label: 'Organize',
-      children: organizeChildren,
+      children: [
+        ...organizeChildren,
+        { id: 'sep-duplicate', label: '', separator: true },
+        {
+          id: 'duplicate-block',
+          label: 'Duplicate block',
+          onSelect: () => report(runtime.duplicateBlock(blockId, false)),
+        },
+        ...(directChildIds(runtime.document, blockId).length > 0
+          ? [
+              {
+                id: 'duplicate-subtree',
+                label: 'Duplicate subtree',
+                onSelect: () => report(runtime.duplicateBlock(blockId, true)),
+              },
+            ]
+          : []),
+      ],
+    },
+    {
+      id: 'submenu-accent',
+      label: 'Accent color',
+      children: [
+        {
+          id: 'accent-none',
+          label: 'None',
+          checked: blockAccentFromContent(runtime.document.blocks[blockId]?.content) === null,
+          onSelect: () => report(runtime.setBlockAccent(blockId, null)),
+        },
+        { id: 'sep-accent', label: '', separator: true },
+        ...BLOCK_ACCENTS.map((accent) => ({
+          id: `accent-${accent.id}`,
+          label: accent.label,
+          checked: blockAccentFromContent(runtime.document.blocks[blockId]?.content) === accent.id,
+          onSelect: () => report(runtime.setBlockAccent(blockId, accent.id)),
+        })),
+      ],
     },
     ...(linkChildren.length > 0
       ? [
@@ -868,6 +907,20 @@ export function openChapterMenu(
           id: 'add-block',
           label: 'Add block',
           onSelect: () => report(runtime.addTopLevel(chapterId)),
+        },
+        {
+          id: 'collapse-all-chapter',
+          label: 'Collapse all branches',
+          onSelect: () => {
+            runtime.collapseAll(chapterId);
+          },
+        },
+        {
+          id: 'expand-all-chapter',
+          label: 'Expand all branches',
+          onSelect: () => {
+            runtime.expandAll(chapterId);
+          },
         },
         {
           id: 'extract-chapter',

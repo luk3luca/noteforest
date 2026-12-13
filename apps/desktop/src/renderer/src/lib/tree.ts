@@ -449,3 +449,34 @@ export function edgePairs(
   }
   return edges;
 }
+
+/** All block IDs reachable inside one chapter (top-level + descendants). */
+export function chapterBlockIds(document: Document, chapterId: string): string[] {
+  const chapter = document.chapters.find((c) => c.id === chapterId);
+  if (chapter === undefined) return [];
+  const index = structureIndexFor(document);
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const walk = (blockId: string): void => {
+    if (seen.has(blockId) || document.blocks[blockId] === undefined) return;
+    seen.add(blockId);
+    out.push(blockId);
+    for (const childId of index.childIds(blockId)) walk(childId);
+  };
+  for (const rootId of chapter.topLevelBlockIds) walk(rootId);
+  return out;
+}
+
+/** Total block count and word count for one chapter (including descendants). */
+export function chapterStats(
+  document: Document,
+  chapterId: string,
+): { blocks: number; words: number } {
+  const ids = chapterBlockIds(document, chapterId);
+  let words = 0;
+  for (const id of ids) {
+    const text = blockPlainText(document.blocks[id]);
+    if (text.length > 0) words += text.split(/\s+/).length;
+  }
+  return { blocks: ids.length, words };
+}
