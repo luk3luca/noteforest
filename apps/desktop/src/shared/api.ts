@@ -1002,6 +1002,8 @@ export interface LibrarySearchResult {
 export interface NoteForestApi {
   /** Host OS platform (`darwin`, `win32`, `linux`), exposed by preload. */
   readonly platform?: string;
+  /** Sync native window chrome (e.g. Windows titleBarOverlay) with the resolved theme. */
+  setWindowTheme?(theme: 'light' | 'dark'): Promise<void>;
   bootstrap(): Promise<BootstrapResult>;
   /**
    * Cut/Copy/Paste for the renderer-owned editor context menu. The main

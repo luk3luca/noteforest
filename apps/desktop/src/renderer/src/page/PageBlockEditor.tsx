@@ -25,7 +25,11 @@ import {
 import type { PageFragment, PageGeometry, PageSettings } from '@noteforest/layout';
 import { pageCssVariables } from '@noteforest/layout';
 import { createSingleBlockExtensions } from '../editor/single-block-extensions';
+import { SelectionToolbar } from '../editor/SelectionToolbar';
 import { SlashMenu } from '../editor/SlashMenu';
+import { TableToolbar } from '../editor/TableToolbar';
+import { assetUrlFor } from '../lib/asset-url';
+import { imageFilesFromDataTransfer, mimeForImageFile } from '../lib/image';
 import { useSpellcheck } from '../lib/spellcheck';
 import {
   blockBodyContent,
@@ -133,6 +137,22 @@ export function PageBlockEditor({
           );
           return new Slice(fragment, slice.openStart, slice.openEnd);
         },
+        handlePaste: (view, event) => {
+          if (!view.editable) return false;
+          const files = imageFilesFromDataTransfer(event.clipboardData);
+          if (files.length === 0) return false;
+          event.preventDefault();
+          void pasteImagesIntoOverlay(files);
+          return true;
+        },
+        handleDrop: (view, event, _slice, moved) => {
+          if (!view.editable || moved) return false;
+          const files = imageFilesFromDataTransfer(event.dataTransfer);
+          if (files.length === 0) return false;
+          event.preventDefault();
+          void pasteImagesIntoOverlay(files);
+          return true;
+        },
       },
       onCreate: ({ editor: created }) => {
         initialJsonRef.current = JSON.stringify(created.getJSON());
@@ -154,6 +174,43 @@ export function PageBlockEditor({
     initialEmptyRef.current = editorJsonIsEmpty(json);
     editor.commands.focus('start', { scrollIntoView: false });
   }, [editor]);
+
+  const pasteImagesIntoOverlay = useCallback(
+    async (files: readonly File[]): Promise<void> => {
+      const currentEditor = editorRef.current;
+      if (currentEditor === null || currentEditor.isDestroyed || !runtime.editable) return;
+      const prepared = await runtime.ensureMaterialized();
+      if (!prepared.ok) return;
+      for (const file of files) {
+        const mime = mimeForImageFile(file);
+        if (mime === undefined) continue;
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const imported = await window.noteforest.importImageBytes(runtime.packagePath, {
+          bytes,
+          mime,
+          originalName: file.name,
+        });
+        if (!imported.ok) continue;
+        await window.noteforest.apply(runtime.packagePath, {
+          type: 'asset.add',
+          asset: imported.asset,
+        });
+        if (editorRef.current !== null && !editorRef.current.isDestroyed) {
+          editorRef.current.commands.insertContent({
+            type: 'image',
+            attrs: {
+              assetId: imported.asset.id,
+              src: assetUrlFor(imported.asset.id),
+              width: imported.asset.width ?? null,
+              height: imported.asset.height ?? null,
+              alt: imported.asset.alt ?? '',
+            },
+          });
+        }
+      }
+    },
+    [runtime],
+  );
 
   const commit = useCallback(
     (reason: PageEditCommitReason): Promise<boolean> => {
@@ -358,7 +415,13 @@ export function PageBlockEditor({
       )}
       <div className="nf-page-edit-scroll" data-page-edit-scroll="true">
         <EditorContent editor={editor} />
-        {editor === null ? null : <SlashMenu editor={editor} />}
+        {editor === null ? null : (
+          <>
+            <TableToolbar editor={editor} />
+            <SelectionToolbar editor={editor} />
+            <SlashMenu editor={editor} />
+          </>
+        )}
       </div>
     </div>
   );

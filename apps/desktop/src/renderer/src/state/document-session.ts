@@ -48,6 +48,8 @@ export type HistoryOperation = 'text' | 'structural';
 /** One structural undo/redo entry plus an optional focus restoration target. */
 export interface StructuralHistoryEntry {
   readonly command: DocumentCommand;
+  /** Additional commands for a compound batch entry (applied after `command`). */
+  readonly batchCommands?: readonly DocumentCommand[];
   readonly focusBlockId?: string | null;
 }
 
@@ -245,8 +247,37 @@ export class DocumentSession {
     this.ports.noteStructuralChange();
   }
 
+  /** Current number of entries on the structural undo stack. */
+  undoStackDepth(): number {
+    return this.undoStack.length;
+  }
+
   /**
-   * Pop the next structural undo entry. A rejected inverse is dropped by the
+   * Collapse all structural undo entries pushed since `startDepth` into one
+   * compound entry executed in reverse order on undo.
+   */
+  collapseUndoBatch(startDepth: number): void {
+    if (this.undoStack.length <= startDepth + 1) return;
+    const pushed = this.undoStack.splice(startDepth);
+    const reversed: DocumentCommand[] = [];
+    for (let i = pushed.length - 1; i >= 0; i -= 1) {
+      const entry = pushed[i]!;
+      reversed.push(entry.command);
+      if (entry.batchCommands !== undefined) {
+        reversed.push(...entry.batchCommands);
+      }
+    }
+    const [first, ...rest] = reversed;
+    if (first === undefined) return;
+    const focusBlockId = pushed[0]?.focusBlockId;
+    this.undoStack.push({
+      command: first,
+      ...(rest.length > 0 ? { batchCommands: rest } : {}),
+      ...(focusBlockId === undefined ? {} : { focusBlockId }),
+    });
+  }
+
+  /** Pop the next structural undo entry. A rejected inverse is dropped by the
    * caller (it is not pushed back), so one broken entry can never hide older
    * history.
    */
@@ -273,16 +304,19 @@ export class DocumentSession {
     return this.popRedoEntry()?.command;
   }
 
-  /** Accept a successful undo: the returned inverse becomes the redo entry. */
+  /** Accept a successful undo: the returned inverse(s) become one redo entry. */
   acceptUndo(
     document: Document,
     inverse: DocumentCommand | null | undefined,
-    options?: { focusBlockId?: string | null },
+    options?: { focusBlockId?: string | null; batchCommands?: readonly DocumentCommand[] },
   ): void {
     this.document = document;
     if (inverse !== undefined && inverse !== null) {
       this.redoStack.push({
         command: inverse,
+        ...(options?.batchCommands !== undefined && options.batchCommands.length > 0
+          ? { batchCommands: options.batchCommands }
+          : {}),
         ...(options?.focusBlockId === undefined ? {} : { focusBlockId: options.focusBlockId }),
       });
     }
@@ -293,16 +327,19 @@ export class DocumentSession {
     this.ports.noteStructuralChange();
   }
 
-  /** Accept a successful redo: the returned inverse becomes the undo entry. */
+  /** Accept a successful redo: the returned inverse(s) become one undo entry. */
   acceptRedo(
     document: Document,
     inverse: DocumentCommand | null | undefined,
-    options?: { focusBlockId?: string | null },
+    options?: { focusBlockId?: string | null; batchCommands?: readonly DocumentCommand[] },
   ): void {
     this.document = document;
     if (inverse !== undefined && inverse !== null) {
       this.undoStack.push({
         command: inverse,
+        ...(options?.batchCommands !== undefined && options.batchCommands.length > 0
+          ? { batchCommands: options.batchCommands }
+          : {}),
         ...(options?.focusBlockId === undefined ? {} : { focusBlockId: options.focusBlockId }),
       });
     }

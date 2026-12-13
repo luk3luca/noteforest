@@ -271,6 +271,11 @@
   max-width: 100%;
 }
 
+.nf-page-scope .nf-image[data-image-align="center"],
+.nf-page-scope .nf-image-crop-box[data-image-align="center"] {
+  margin-inline: auto;
+}
+
 .nf-page-scope .nf-image-cropped {
   position: absolute;
   max-width: none;

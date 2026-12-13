@@ -57,6 +57,8 @@ import { normalizeFlushResult, normalizeMarkdownFlushResult } from '../shared/fl
 
 const api: NoteForestApi = {
   platform: process.platform,
+  setWindowTheme: (theme: 'light' | 'dark'): Promise<void> =>
+    ipcRenderer.invoke('window:set-theme', theme),
   bootstrap: (): Promise<BootstrapResult> => ipcRenderer.invoke('app:bootstrap'),
   editTextCommand: (command: TextEditCommand): Promise<void> =>
     ipcRenderer.invoke('shell:edit-text-command', command),

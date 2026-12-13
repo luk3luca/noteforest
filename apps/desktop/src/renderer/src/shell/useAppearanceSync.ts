@@ -46,9 +46,12 @@ export function useAppearanceSync(): ResolvedTheme {
     return () => query.removeEventListener('change', onChange);
   }, []);
 
+  const resolved = resolveTheme(appearance.theme, prefersDark);
+
   useEffect(() => {
     applyAppearance(appearance, { prefersDark });
-  }, [appearance, prefersDark]);
+    void window.noteforest?.setWindowTheme?.(resolved);
+  }, [appearance, prefersDark, resolved]);
 
-  return resolveTheme(appearance.theme, prefersDark);
+  return resolved;
 }

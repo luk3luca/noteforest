@@ -1606,6 +1606,10 @@
   line-height: 0;
 }
 
+.nf-image-node[data-image-align="center"] .nf-image-frame {
+  margin-inline: auto;
+}
+
 .nf-image-resize-handle {
   position: absolute;
   top: 50%;

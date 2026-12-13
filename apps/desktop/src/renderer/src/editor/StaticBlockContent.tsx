@@ -23,6 +23,7 @@ import { codeLanguageLabel, normalizeCodeLanguage } from '../lib/code-fence';
 import { highlightCodeLineHtml } from '../lib/code-highlight';
 import { findRanges, findSearchUnits } from '../lib/find';
 import {
+  alignFromImageAttrs,
   cropFromImageAttrs,
   displayRectForAnchor,
   imageAnchorKindLabel,
@@ -570,6 +571,7 @@ function renderImage(node: ContentNode, context: RenderContext, key: string): Re
 
   const crop = cropFromImageAttrs(attrs);
   const scale = scaleFromImageAttrs(attrs);
+  const imageAlign = alignFromImageAttrs(attrs);
   const isFullCrop =
     crop.x <= 0.001 && crop.y <= 0.001 && crop.width >= 0.999 && crop.height >= 0.999;
   const croppedAspect =
@@ -587,6 +589,7 @@ function renderImage(node: ContentNode, context: RenderContext, key: string): Re
       data-image-asset={assetId}
       data-image-integrity={integrity}
       data-image-alt={alt}
+      data-image-align={imageAlign === 'center' ? 'center' : undefined}
     >
       <div
         className="nf-image-frame"
