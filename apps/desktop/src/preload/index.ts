@@ -114,6 +114,12 @@ const api: NoteForestApi = {
     ipcRenderer.invoke('document:save', packagePath, options),
   saveCopy: (packagePath: string): Promise<SaveCopyResult> =>
     ipcRenderer.invoke('document:save-copy', packagePath),
+  extractChapterToNote: (
+    packagePath: string,
+    chapterId: string,
+    title?: string,
+  ): Promise<SaveCopyResult> =>
+    ipcRenderer.invoke('document:extract-chapter', packagePath, chapterId, title),
   listBackups: (packagePath: string): Promise<ListBackupsResult> =>
     ipcRenderer.invoke('document:list-backups', packagePath),
   restoreBackup: (packagePath: string, sourcePath: string): Promise<RestoreBackupResult> =>

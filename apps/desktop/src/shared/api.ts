@@ -1082,6 +1082,11 @@ export interface NoteForestApi {
   apply(packagePath: string, command: DocumentCommand): Promise<ApplyResult>;
   save(packagePath: string, options?: SaveRequestOptions): Promise<SaveResult>;
   saveCopy(packagePath: string): Promise<SaveCopyResult>;
+  extractChapterToNote(
+    packagePath: string,
+    chapterId: string,
+    title?: string,
+  ): Promise<SaveCopyResult>;
   listBackups(packagePath: string): Promise<ListBackupsResult>;
   restoreBackup(packagePath: string, sourcePath: string): Promise<RestoreBackupResult>;
   /** Restore the newest valid backup to a unique new package; never overwrites. */

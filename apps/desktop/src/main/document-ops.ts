@@ -4,7 +4,7 @@ let vaultScanCache: { scope: string; root: string; rootMtimeMs: number; scan: Va
 
 import { type ApplyResult, type BackupCandidateView, type DocumentSummary, type LibraryActionResult, type LibraryTreeNode, type LibraryView, type ListBackupsResult, type OpenDocumentResult, type OpenDocumentSnapshot, type RecoveryDocumentView, type ReloadDocumentResult, type RestoreBackupResult, type SaveCopyResult, type SaveRequestOptions, type SaveResult, type TakeOverLockResult } from '../shared/api.js';
 import { backupsDirForPackage, breakStaleLock, documentJsonPath, pathExists, readRecentDocuments, restoreCandidateToPackage, type DocumentStore, type OpenDocumentResult as CoreOpenDocumentResult, type VaultDocumentRow, type VaultNode, type VaultScan, writeDocumentPackageCopy } from '@noteforest/core/node';
-import { createDocumentCopy, parseDocumentJson, type DocumentCommand } from '@noteforest/core';
+import { createDocumentCopy, parseDocumentJson, type ContentNode, type Document, type DocumentCommand } from '@noteforest/core';
 import { SUPPORTED_IMAGE_MIMES } from '../shared/images.js';
 import { activeLibraryPath, currentLibraryCacheKey, ensureLibraryCacheScope, isInsideKnownLibrary, libraryRootForPath, pathIsDirectory, recentLibraryViews, reconcileMovedDocuments } from './library-roots-runtime.js';
 import { appSupportDir, isPathInside } from './path-utils.js';
@@ -725,6 +725,164 @@ export async function saveDocumentCopy(
 
   // Opening is only possible inside a known library; a copy saved elsewhere is
   // revealed in Finder by the caller instead.
+  if (await isInsideKnownLibrary(copied.packagePath)) {
+    const copy = await openStore(copied.packagePath);
+    if (!('error' in copy) && !('recovery' in copy)) {
+      return {
+        ok: true,
+        packagePath: copied.packagePath,
+        snapshot: copy.snapshot,
+        library: await scanLibraryAfterChange(),
+      };
+    }
+  }
+  return {
+    ok: true,
+    packagePath: copied.packagePath,
+    library: await scanLibrary(),
+  };
+}
+
+function collectNodeAssetIds(node: ContentNode | undefined, out: Set<string>): void {
+  if (node === undefined) return;
+  if (node.type === 'image' && typeof node.attrs?.['assetId'] === 'string') {
+    const id = node.attrs['assetId'];
+    if (id.length > 0) out.add(id);
+  }
+  if (Array.isArray(node.children)) {
+    for (const child of node.children) collectNodeAssetIds(child, out);
+  }
+}
+
+/**
+ * Build a standalone canonical `Document` containing a single chapter, its
+ * reachable blocks, internal branches, anchors, and only the assets referenced
+ * by those blocks.
+ */
+export function buildChapterDocument(
+  source: Document,
+  chapterId: string,
+  titleOverride?: string,
+): Document | null {
+  const chapter = source.chapters.find((c) => c.id === chapterId);
+  if (chapter === undefined) return null;
+
+  const primaryChildren = new Map<string, string[]>();
+  for (const branch of Object.values(source.branches)) {
+    if (branch.role !== 'primary') continue;
+    const list = primaryChildren.get(branch.source.blockId) ?? [];
+    list.push(branch.targetBlockId);
+    primaryChildren.set(branch.source.blockId, list);
+  }
+
+  const keptBlockIds = new Set<string>();
+  const queue = [...chapter.topLevelBlockIds];
+  while (queue.length > 0) {
+    const id = queue.shift()!;
+    if (keptBlockIds.has(id) || source.blocks[id] === undefined) continue;
+    keptBlockIds.add(id);
+    for (const childId of primaryChildren.get(id) ?? []) {
+      if (!keptBlockIds.has(childId)) queue.push(childId);
+    }
+  }
+
+  const blocks: Document['blocks'] = {};
+  const referencedAssetIds = new Set<string>();
+  for (const id of keptBlockIds) {
+    const block = source.blocks[id]!;
+    blocks[id] = block;
+    collectNodeAssetIds(block.content, referencedAssetIds);
+  }
+
+  const branches: Document['branches'] = {};
+  for (const [id, branch] of Object.entries(source.branches)) {
+    if (keptBlockIds.has(branch.source.blockId) && keptBlockIds.has(branch.targetBlockId)) {
+      branches[id] = branch;
+    }
+  }
+
+  const anchors: Document['anchors'] = {};
+  for (const [id, anchor] of Object.entries(source.anchors)) {
+    if (keptBlockIds.has(anchor.blockId)) {
+      anchors[id] = anchor;
+    }
+  }
+
+  const assets: Document['assets'] = {};
+  for (const id of referencedAssetIds) {
+    const asset = source.assets[id];
+    if (asset !== undefined) assets[id] = asset;
+  }
+
+  const resolvedTitle =
+    (titleOverride ?? chapter.title ?? '').trim() || `${source.title} — Chapter`;
+
+  const filtered: Document = {
+    ...source,
+    title: resolvedTitle,
+    chapters: [
+      {
+        ...chapter,
+        title: (chapter.title ?? '').trim() || resolvedTitle,
+        topLevelBlockIds: chapter.topLevelBlockIds.filter((id) => keptBlockIds.has(id)),
+      },
+    ],
+    blocks,
+    branches,
+    anchors,
+    assets,
+  };
+
+  return createDocumentCopy(filtered, { title: resolvedTitle });
+}
+
+function slugForExtractedNote(title: string): string {
+  const cleaned = title
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/[\\/:*?"<>|]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return cleaned.length > 0 ? cleaned.slice(0, 80) : 'Extracted chapter';
+}
+
+/**
+ * Extract one chapter from an open document into a brand-new sibling note
+ * package in the same folder, copying only the assets used by that chapter.
+ * The source note is left untouched so the user can verify before deleting.
+ */
+export async function extractChapterToNote(
+  packagePath: string,
+  chapterId: string,
+  titleOverride?: string,
+): Promise<SaveCopyResult> {
+  const opened = await openStore(packagePath);
+  if ('error' in opened) return { ok: false, message: opened.error };
+  if ('recovery' in opened) return { ok: false, message: opened.recovery.reason };
+  const sourceDoc = opened.store.document;
+  if (sourceDoc === null) {
+    return { ok: false, message: 'There is no note to extract from.' };
+  }
+  const chapterDoc = buildChapterDocument(sourceDoc, chapterId, titleOverride);
+  if (chapterDoc === null) {
+    return { ok: false, message: 'Chapter not found.' };
+  }
+  const source = path.resolve(opened.store.packagePath);
+  const parentDir = path.dirname(source);
+  const baseName = slugForExtractedNote(chapterDoc.title);
+  let target = path.join(parentDir, `${baseName}.noteforest`);
+  for (let suffix = 2; suffix < 500; suffix += 1) {
+    if (!(await pathExists(target))) break;
+    target = path.join(parentDir, `${baseName} ${suffix}.noteforest`);
+  }
+
+  const copied = await writeDocumentPackageCopy({
+    sourcePackagePath: source,
+    targetPackagePath: target,
+    document: chapterDoc,
+    onlyReferencedAssets: true,
+  });
+  if (!copied.ok) return { ok: false, message: copied.error.message };
+
   if (await isInsideKnownLibrary(copied.packagePath)) {
     const copy = await openStore(copied.packagePath);
     if (!('error' in copy) && !('recovery' in copy)) {

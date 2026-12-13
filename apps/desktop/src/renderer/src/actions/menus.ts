@@ -21,7 +21,7 @@ import { requestBlockDelete } from './tabs';
 import { captureTextTarget, classifyEditorContextTarget, ensureCellSelection, tableMenuEntries, textMenuEntries } from '../lib/editor-context-menu';
 import { commitPageEdit } from '../page/page-edit-state';
 import { errorToast } from '../lib/toast-details';
-import { getRuntime } from '../state/registry';
+import { getRuntime, registerRuntime } from '../state/registry';
 import { indentTarget, outdentTarget } from '../lib/indent';
 import { insertImageFromDialog, replaceImageFromDialog } from '../lib/image-insert';
 import { isDraftKey } from '../../../shared/drafts';
@@ -868,6 +868,39 @@ export function openChapterMenu(
           id: 'add-block',
           label: 'Add block',
           onSelect: () => report(runtime.addTopLevel(chapterId)),
+        },
+        {
+          id: 'extract-chapter',
+          label: 'Extract chapter to new note',
+          onSelect: () => {
+            void (async () => {
+              await runtime.commitPending();
+              const materialized = await runtime.ensureMaterialized();
+              if (!materialized.ok) {
+                toast.error(materialized.message);
+                return;
+              }
+              const result = await window.noteforest.extractChapterToNote(
+                runtime.packagePath,
+                chapterId,
+              );
+              if (!result.ok) {
+                errorToast(result.message ?? 'Couldn’t extract the chapter.', result.details);
+                return;
+              }
+              shell().setLibrary(result.library);
+              if (result.snapshot !== undefined) {
+                registerRuntime(result.snapshot, undefined, undefined);
+                shell().openTab({
+                  packagePath: result.snapshot.packagePath,
+                  title: result.snapshot.document.title,
+                });
+                toast.success(`Extracted “${result.snapshot.document.title}” to a new note.`);
+              } else {
+                toast.success('Extracted chapter to a new note.');
+              }
+            })();
+          },
         },
         { id: 'sep-chapter-reorder', label: '', separator: true },
         {
