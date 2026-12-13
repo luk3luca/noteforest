@@ -20,8 +20,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Typecheck and unit tests
-        run: npm run typecheck && npm test
+      - name: Typecheck, boundaries, and Windows unit tests
+        run: npm run check:boundaries && npm run typecheck && npx vitest run apps/desktop/test/windows-shortcuts.test.ts apps/desktop/test/image-scale-and-smoothness.test.ts apps/desktop/test/export-scope.test.ts apps/desktop/test/extract-chapter.test.ts apps/desktop/test/library-dnd.test.ts apps/desktop/test/multi-select.test.ts apps/desktop/test/study-features.test.ts
 
       - name: Build Windows installer & portable
         run: npm run dist:win

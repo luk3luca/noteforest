@@ -22,6 +22,7 @@ export function isMarkdownFileName(fileName: string): boolean {
 
 /** Display title for a Markdown file: the full basename, extension included. */
 export function markdownFileTitle(path: string): string {
-  const normalized = path.endsWith('/') ? path.slice(0, -1) : path;
-  return normalized.slice(normalized.lastIndexOf('/') + 1);
+  const normalized = path.replace(/[\\/]+$/, '');
+  const sep = Math.max(normalized.lastIndexOf('/'), normalized.lastIndexOf('\\'));
+  return normalized.slice(sep + 1);
 }
