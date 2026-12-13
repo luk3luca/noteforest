@@ -5,12 +5,13 @@ import { Editor } from '@tiptap/core';
 import { TextSelection } from '@tiptap/pm/state';
 import type { ContentNode } from '@noteforest/core';
 import {
+  alignFromImageAttrs,
   IMAGE_SCALE_MAX,
   IMAGE_SCALE_MIN,
   scaleFromImageAttrs,
   snapImageScale,
 } from '../src/renderer/src/lib/image-anchor';
-import { contentWithImageScale } from '../src/renderer/src/lib/image';
+import { contentWithImageAlign, contentWithImageScale } from '../src/renderer/src/lib/image';
 import { buildSegments } from '../src/renderer/src/page/segments';
 import { StaticBlockContent } from '../src/renderer/src/editor/StaticBlockContent';
 import { createSingleBlockExtensions } from '../src/renderer/src/editor/single-block-extensions';
@@ -70,6 +71,13 @@ describe('image display scale helpers', () => {
 
     const cleared = contentWithImageScale(scaled, [0], null);
     expect(cleared.children?.[0]?.attrs).not.toHaveProperty('scale');
+
+    expect(alignFromImageAttrs(undefined)).toBe('left');
+    expect(alignFromImageAttrs({ align: 'center' })).toBe('center');
+    const centered = contentWithImageAlign(scaled, [0], 'center');
+    expect(centered.children?.[0]?.attrs?.['align']).toBe('center');
+    const leftAligned = contentWithImageAlign(centered, [0], 'left');
+    expect(leftAligned.children?.[0]?.attrs).not.toHaveProperty('align');
   });
 });
 
@@ -80,7 +88,7 @@ describe('scaled image rendering across StaticBlockContent and Page/PDF segments
       children: [
         {
           type: 'image',
-          attrs: { assetId: 'img-1', alt: 'Chart', width: 800, height: 400, scale: 0.5 },
+          attrs: { assetId: 'img-1', alt: 'Chart', width: 800, height: 400, scale: 0.5, align: 'center' },
         },
       ],
     };
@@ -90,6 +98,7 @@ describe('scaled image rendering across StaticBlockContent and Page/PDF segments
     );
     expect(segs).toHaveLength(1);
     expect(segs[0]!.html).toContain('data-image-scale="0.5"');
+    expect(segs[0]!.html).toContain('data-image-align="center"');
     expect(segs[0]!.html).toContain('width:50%;height:auto;');
 
     const cropped: ContentNode = {

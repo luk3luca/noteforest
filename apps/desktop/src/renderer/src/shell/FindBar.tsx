@@ -148,18 +148,20 @@ export function FindBar(): JSX.Element | null {
     setReplacing(true);
     try {
       await runtime.commitPending();
-      // Scan every block in the canonical document (not just the 100-result Find preview).
-      for (const blockId of Object.keys(runtime.document.blocks)) {
-        const block = runtime.document.blocks[blockId];
-        if (block === undefined) continue;
-        const updated = replaceInContentNode(block.content, query, replaceText, {
-          wholeWord,
-          once: false,
-        });
-        if (updated.count > 0) {
-          await runtime.editBlockContent(blockId, updated.content);
+      await runtime.runUndoBatch(async () => {
+        // Scan every block in the canonical document (not just the 100-result Find preview).
+        for (const blockId of Object.keys(runtime.document.blocks)) {
+          const block = runtime.document.blocks[blockId];
+          if (block === undefined) continue;
+          const updated = replaceInContentNode(block.content, query, replaceText, {
+            wholeWord,
+            once: false,
+          });
+          if (updated.count > 0) {
+            await runtime.editBlockContent(blockId, updated.content);
+          }
         }
-      }
+      });
     } finally {
       setReplacing(false);
     }

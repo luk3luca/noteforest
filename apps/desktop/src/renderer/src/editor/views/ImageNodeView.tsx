@@ -22,6 +22,7 @@ import {
   useEditorUi,
 } from '../editor-ui';
 import {
+  alignFromImageAttrs,
   displayRectForAnchor,
   IMAGE_SCALE_PRESETS,
   imageAnchorBinding,
@@ -38,6 +39,7 @@ import {
   type ImageAuthoringMode,
   type NormalizedRect,
 } from '../../lib/image-anchor';
+import { currentShortcutPlatform } from '../../../../shared/shortcuts';
 import { beginImageAnchorAuthoring, beginImageCropAuthoring } from '../../lib/image-authoring';
 import { openImageMenu } from '../../actions';
 import type { ImageSelectionAnchor } from '../../lib/anchor-selection';
@@ -180,6 +182,7 @@ export function ImageNodeView({ node, editor, getPos }: NodeViewProps): JSX.Elem
   const nodePath = location?.path ?? [];
   const crop = cropFromImageAttrs(node.attrs as Record<string, unknown>);
   const committedScale = scaleFromImageAttrs(node.attrs as Record<string, unknown>);
+  const imageAlign = alignFromImageAttrs(node.attrs as Record<string, unknown>);
   const displayScale = resizeScale ?? committedScale;
 
   useEffect(() => {
@@ -538,13 +541,14 @@ export function ImageNodeView({ node, editor, getPos }: NodeViewProps): JSX.Elem
 
   const pendingLabel =
     pending === null ? '' : pending.point ? 'point' : 'region';
+  const altKeyLabel = currentShortcutPlatform() === 'win' ? 'Alt' : '⌥';
   const instruction = isCropMode
     ? 'Drag a rectangle over the image to crop it.'
     : authoring?.anchorId !== undefined
-      ? 'Drag a new rectangle (or hold ⌥ for a point) to update this anchor.'
+      ? `Drag a new rectangle (or hold ${altKeyLabel} for a point) to update this anchor.`
       : authoringMode === 'point'
         ? 'Click the image to place a point, or press Esc to cancel.'
-        : 'Drag a rectangle over the image. Hold ⌥ to place a point instead.';
+        : `Drag a rectangle over the image. Hold ${altKeyLabel} to place a point instead.`;
   const showToolbar = !missing && !readOnly && (ui.selectedBlockId === blockId || authoring !== null);
   const croppedAspect =
     !isFullCrop && !isCropMode && width !== undefined && height !== undefined
@@ -609,6 +613,7 @@ export function ImageNodeView({ node, editor, getPos }: NodeViewProps): JSX.Elem
       data-image-asset={assetId}
       data-image-integrity={integrity}
       data-image-alt={alt}
+      data-image-align={imageAlign === 'center' ? 'center' : undefined}
       data-image-resizing={resizeScale !== null ? 'true' : undefined}
       contentEditable={false}
     >
@@ -846,6 +851,36 @@ export function ImageNodeView({ node, editor, getPos }: NodeViewProps): JSX.Elem
                   );
                 })}
               </span>
+              {displayScale < 1 ? (
+                <span className="nf-image-scale-presets" role="group" aria-label="Image alignment">
+                  <button
+                    type="button"
+                    className="nf-image-action nf-image-scale-btn"
+                    data-image-align-btn="left"
+                    aria-pressed={imageAlign === 'left'}
+                    onClick={() => {
+                      if (runtime !== null && location !== null) {
+                        void runtime.setImageAlign(blockId, nodePath, 'left');
+                      }
+                    }}
+                  >
+                    Left
+                  </button>
+                  <button
+                    type="button"
+                    className="nf-image-action nf-image-scale-btn"
+                    data-image-align-btn="center"
+                    aria-pressed={imageAlign === 'center'}
+                    onClick={() => {
+                      if (runtime !== null && location !== null) {
+                        void runtime.setImageAlign(blockId, nodePath, 'center');
+                      }
+                    }}
+                  >
+                    Center
+                  </button>
+                </span>
+              ) : null}
             </>
           ) : pending === null ? (
             <>

@@ -226,6 +226,24 @@ export function contentWithImageScale(
   });
 }
 
+/** Set or clear horizontal alignment (`left` | `center`) on the image at `path`. */
+export function contentWithImageAlign(
+  content: ContentNode,
+  path: readonly number[],
+  align: 'left' | 'center' | null,
+): ContentNode {
+  return withNodeAtPath(content, path, (node) => {
+    if (node.type !== 'image') return node;
+    const attrs = { ...(node.attrs ?? {}) };
+    if (align !== 'center') {
+      delete attrs['align'];
+    } else {
+      attrs['align'] = 'center';
+    }
+    return { ...node, attrs };
+  });
+}
+
 /**
  * Point an existing image node at a new asset. The old alt text is deliberately
  * preserved: replacing the bytes must never delete user-authored text, and the

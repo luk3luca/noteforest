@@ -71,6 +71,12 @@ function finiteUnit(value: unknown): number | null {
 export const IMAGE_SCALE_MIN = 0.15;
 export const IMAGE_SCALE_MAX = 1;
 export const IMAGE_SCALE_PRESETS = [0.25, 0.5, 0.75, 1] as const;
+export type ImageAlign = 'left' | 'center';
+
+/** Read image alignment (`left` | `center`) from image attrs; default is `left`. */
+export function alignFromImageAttrs(attrs: Record<string, unknown> | undefined): ImageAlign {
+  return attrs?.['align'] === 'center' ? 'center' : 'left';
+}
 
 /** Read a normalized display scale (0.15..1) from image attrs; absent/invalid is 1 (100%). */
 export function scaleFromImageAttrs(attrs: Record<string, unknown> | undefined): number {

@@ -67,6 +67,7 @@ import {
   contentWithImageAsset,
   contentWithImageCrop,
   contentWithImageScale,
+  contentWithImageAlign,
   defaultImageAlt,
   imageNodeFor,
 } from '../lib/image';
@@ -1169,6 +1170,19 @@ export class DocumentRuntime {
     });
   }
 
+  /**
+   * Run a multi-step structural operation and collapse all undo entries it
+   * pushes into a single compound undo/redo step.
+   */
+  async runUndoBatch<T>(fn: () => Promise<T>): Promise<T> {
+    const startDepth = this.session.undoStackDepth();
+    try {
+      return await fn();
+    } finally {
+      this.session.collapseUndoBatch(startDepth);
+    }
+  }
+
   /** Set or clear one image's normalized crop rectangle through block content. */
   async setImageCrop(
     blockId: string,
@@ -1210,6 +1224,30 @@ export class DocumentRuntime {
       const block = this.document.blocks[blockId];
       if (block === undefined) return { ok: false, message: 'This block no longer exists.' };
       const content = contentWithImageScale(block.content, path, scale);
+      return this.applyStructuralLocked(
+        { type: 'block.editContent', blockId, content },
+        { focusBlockId: blockId },
+      );
+    });
+  }
+
+  /** Set or clear one image's horizontal alignment (`left` | `center`) through block content. */
+  async setImageAlign(
+    blockId: string,
+    path: readonly number[],
+    align: 'left' | 'center' | null,
+  ): Promise<ApplyOutcome> {
+    if (!this.editable) {
+      return { ok: false, message: 'This note is open read-only.' };
+    }
+    return this.session.queue.run(async () => {
+      const committed = await this.commitContentInternal();
+      if (!committed) {
+        return { ok: false, message: this.saveError ?? 'The pending edit wasn’t saved.' };
+      }
+      const block = this.document.blocks[blockId];
+      if (block === undefined) return { ok: false, message: 'This block no longer exists.' };
+      const content = contentWithImageAlign(block.content, path, align);
       return this.applyStructuralLocked(
         { type: 'block.editContent', blockId, content },
         { focusBlockId: blockId },
@@ -1486,6 +1524,7 @@ export class DocumentRuntime {
     }
 
     return this.session.queue.run(async () => {
+      const startDepth = this.session.undoStackDepth();
       const edited = await this.runCommandInternal({
         type: 'block.editContent',
         blockId,
@@ -1508,6 +1547,7 @@ export class DocumentRuntime {
       await this.acceptStructural(created.document, created.inverse, createdId, {
         undoFocusBlockId: blockId,
       });
+      this.session.collapseUndoBatch(startDepth);
       this.reconcileEditor(createdId);
       if (createdId !== null) {
         this.focusBlock(createdId);
@@ -2801,28 +2841,38 @@ export class DocumentRuntime {
       const focus = this.projection.captureFocusContext();
       const entry = this.session.popUndoEntry();
       if (entry === undefined) return { ok: false, message: 'Nothing to undo.' };
-      const result = await this.session.apply(entry.command);
-      if (!result.ok || result.document === undefined) {
-        // A rejected inverse is not retryable at the top of the stack: leaving
-        // it there would repeat the same error forever and hide older history.
-        // The error is reported by the caller; the next undo reaches the entry
-        // below this one.
-        this.notify();
-        return failedOutcome(result, 'Undo failed.');
+      const commands = [entry.command, ...(entry.batchCommands ?? [])];
+      let latestDoc = this.document;
+      let latestAvailability: Parameters<DocumentRuntime['mergeAvailability']>[0];
+      const redoInverses: DocumentCommand[] = [];
+      for (const cmd of commands) {
+        const result = await this.session.apply(cmd);
+        if (!result.ok || result.document === undefined) {
+          this.notify();
+          return failedOutcome(result, 'Undo failed.');
+        }
+        latestDoc = result.document;
+        latestAvailability = result.assetAvailability;
+        if (result.inverse !== undefined && result.inverse !== null) {
+          redoInverses.push(result.inverse);
+        }
       }
-      this.mergeAvailability(result.assetAvailability, result.document);
-      this.session.acceptUndo(result.document, result.inverse, {
+      this.mergeAvailability(latestAvailability, latestDoc);
+      const reversedRedo = [...redoInverses].reverse();
+      const [firstRedo, ...restRedo] = reversedRedo;
+      this.session.acceptUndo(latestDoc, firstRedo ?? null, {
         focusBlockId: focus.blockId,
+        ...(restRedo.length > 0 ? { batchCommands: restRedo } : {}),
       });
       this.validateSelectedAnchor();
       this.pruneManualBreaks();
       const focusSurvived =
-        focus.blockId !== null && result.document.blocks[focus.blockId] !== undefined;
+        focus.blockId !== null && latestDoc.blocks[focus.blockId] !== undefined;
       const preferred =
         !focusSurvived &&
         entry.focusBlockId !== undefined &&
         entry.focusBlockId !== null &&
-        result.document.blocks[entry.focusBlockId] !== undefined
+        latestDoc.blocks[entry.focusBlockId] !== undefined
           ? entry.focusBlockId
           : null;
       const target = preferred ?? this.projection.resolveFocusContext(focus);
@@ -2853,23 +2903,35 @@ export class DocumentRuntime {
       const focus = this.projection.captureFocusContext();
       const entry = this.session.popRedoEntry();
       if (entry === undefined) return { ok: false, message: 'Nothing to redo.' };
-      const result = await this.session.apply(entry.command);
-      if (!result.ok || result.document === undefined) {
-        // Same rule as undo: a failed redo is dropped, reported, and never
-        // retried forever at the top of the stack.
-        this.notify();
-        return failedOutcome(result, 'Redo failed.');
+      const commands = [entry.command, ...(entry.batchCommands ?? [])];
+      let latestDoc = this.document;
+      let latestAvailability: Parameters<DocumentRuntime['mergeAvailability']>[0];
+      const undoInverses: DocumentCommand[] = [];
+      for (const cmd of commands) {
+        const result = await this.session.apply(cmd);
+        if (!result.ok || result.document === undefined) {
+          this.notify();
+          return failedOutcome(result, 'Redo failed.');
+        }
+        latestDoc = result.document;
+        latestAvailability = result.assetAvailability;
+        if (result.inverse !== undefined && result.inverse !== null) {
+          undoInverses.push(result.inverse);
+        }
       }
-      this.mergeAvailability(result.assetAvailability, result.document);
-      this.session.acceptRedo(result.document, result.inverse, {
+      this.mergeAvailability(latestAvailability, latestDoc);
+      const reversedUndo = [...undoInverses].reverse();
+      const [firstUndo, ...restUndo] = reversedUndo;
+      this.session.acceptRedo(latestDoc, firstUndo ?? null, {
         focusBlockId: focus.blockId,
+        ...(restUndo.length > 0 ? { batchCommands: restUndo } : {}),
       });
       this.validateSelectedAnchor();
       this.pruneManualBreaks();
       const preferred =
         entry.focusBlockId !== undefined &&
         entry.focusBlockId !== null &&
-        result.document.blocks[entry.focusBlockId] !== undefined
+        latestDoc.blocks[entry.focusBlockId] !== undefined
           ? entry.focusBlockId
           : null;
       const target = preferred ?? this.projection.resolveFocusContext(focus);

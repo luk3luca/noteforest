@@ -114,6 +114,13 @@ const CanonicalImage = Image.extend({
             ? { 'data-scale': String(attributes['scale']) }
             : {},
       },
+      align: {
+        default: null,
+        parseHTML: (element: HTMLElement) =>
+          element.getAttribute('data-align') === 'center' ? 'center' : null,
+        renderHTML: (attributes: Record<string, unknown>) =>
+          attributes['align'] === 'center' ? { 'data-align': 'center' } : {},
+      },
       anchorIds: anchorIdsAttribute(),
     };
   },

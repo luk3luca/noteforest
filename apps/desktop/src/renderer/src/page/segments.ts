@@ -23,7 +23,7 @@ import {
   highlightCodeLineHtml,
   type CodeAnchorHint,
 } from '../lib/code-highlight';
-import { cropFromImageAttrs, scaleFromImageAttrs } from '../lib/image-anchor';
+import { alignFromImageAttrs, cropFromImageAttrs, scaleFromImageAttrs } from '../lib/image-anchor';
 import { normalizeCodeLanguage } from '../lib/code-fence';
 
 /** Intrinsic-only fallback. Fixed table layout always re-measures real columns. */
@@ -323,8 +323,10 @@ function imageHtml(node: ContentNode, options: SegmentOptions): string {
   if (src === undefined || src.length === 0) return missingAssetHtml(assetId, alt);
   const crop = cropFromImageAttrs(node.attrs);
   const scale = scaleFromImageAttrs(node.attrs);
+  const imageAlign = alignFromImageAttrs(node.attrs);
   const scalePct = scale < 1 ? `${Math.round(scale * 1000) / 10}%` : null;
   const scaleAttr = scale < 1 ? ` data-image-scale=${attr(String(scale))}` : '';
+  const alignAttr = imageAlign === 'center' ? ' data-image-align="center"' : '';
   const isCropped =
     crop.x > 0 || crop.y > 0 || crop.width < 1 || crop.height < 1;
   const source =
@@ -352,7 +354,7 @@ function imageHtml(node: ContentNode, options: SegmentOptions): string {
     const imgStyle = `left:${(-crop.x / crop.width) * 100}%;top:${
       (-crop.y / crop.height) * 100
     }%;width:${(1 / crop.width) * 100}%;height:${(1 / crop.height) * 100}%;`;
-    return `<div class="nf-image-crop-box" data-image-cropped="true"${scaleAttr} style=${attr(
+    return `<div class="nf-image-crop-box" data-image-cropped="true"${scaleAttr}${alignAttr} style=${attr(
       boxStyle,
     )}><img class="nf-image nf-image-cropped"${source} alt=${attr(alt)} data-asset-id=${attr(
       assetId,
@@ -362,7 +364,7 @@ function imageHtml(node: ContentNode, options: SegmentOptions): string {
     (width === undefined ? '' : ` width=${attr(String(Math.round(width)))}`) +
     (height === undefined ? '' : ` height=${attr(String(Math.round(height)))}`);
   const scaleStyle = scalePct !== null ? ` style=${attr(`width:${scalePct};height:auto;`)}` : '';
-  return `<img class="nf-image"${source} alt=${attr(alt)}${dimensions}${scaleAttr}${scaleStyle} data-asset-id=${attr(
+  return `<img class="nf-image"${source} alt=${attr(alt)}${dimensions}${scaleAttr}${alignAttr}${scaleStyle} data-asset-id=${attr(
     assetId,
   )} draggable="false" />`;
 }

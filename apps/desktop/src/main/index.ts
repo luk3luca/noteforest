@@ -373,6 +373,21 @@ function registerIpc(): void {
   });
 
   installExportIpc(exportService);
+  ipcMain.handle('window:set-theme', (event, theme: unknown) => {
+    if (process.platform === 'darwin') return;
+    if (theme !== 'light' && theme !== 'dark') return;
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (win === null || win.isDestroyed()) return;
+    try {
+      win.setTitleBarOverlay({
+        color: theme === 'light' ? '#f5f6f8' : '#0d0e11',
+        symbolColor: theme === 'light' ? '#3d424b' : '#aeb4bd',
+        height: 30,
+      });
+    } catch {
+      // Platforms without titleBarOverlay support ignore this cleanly.
+    }
+  });
 }
 
 app.on('before-quit', (event) => {

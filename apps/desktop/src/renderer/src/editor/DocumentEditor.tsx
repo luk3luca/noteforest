@@ -1152,20 +1152,24 @@ function EditorSurface({
   const runBulkIndent = useCallback(async () => {
     const roots = prunedRootBlockIds(runtime.document, multiSelectedIds);
     let moved = 0;
-    for (const id of roots) {
-      const outcome = await runtime.indent(id);
-      if (outcome.ok) moved += 1;
-    }
+    await runtime.runUndoBatch(async () => {
+      for (const id of roots) {
+        const outcome = await runtime.indent(id);
+        if (outcome.ok) moved += 1;
+      }
+    });
     if (moved === 0) toast.info('Selected blocks cannot be indented further.');
   }, [runtime, multiSelectedIds]);
 
   const runBulkOutdent = useCallback(async () => {
     const roots = prunedRootBlockIds(runtime.document, multiSelectedIds).reverse();
     let moved = 0;
-    for (const id of roots) {
-      const outcome = await runtime.outdent(id);
-      if (outcome.ok) moved += 1;
-    }
+    await runtime.runUndoBatch(async () => {
+      for (const id of roots) {
+        const outcome = await runtime.outdent(id);
+        if (outcome.ok) moved += 1;
+      }
+    });
     if (moved === 0) toast.info('Selected blocks are already top-level.');
   }, [runtime, multiSelectedIds]);
 
@@ -1173,10 +1177,12 @@ function EditorSurface({
     async (direction: -1 | 1) => {
       const order = bulkMoveOrder(runtime.document, multiSelectedIds, direction);
       let moved = 0;
-      for (const id of order) {
-        const outcome = await runtime.reorderSibling(id, direction);
-        if (outcome.ok) moved += 1;
-      }
+      await runtime.runUndoBatch(async () => {
+        for (const id of order) {
+          const outcome = await runtime.reorderSibling(id, direction);
+          if (outcome.ok) moved += 1;
+        }
+      });
       if (moved === 0) {
         toast.info(direction < 0 ? 'Selected blocks are already at the top.' : 'Selected blocks are already at the bottom.');
       }
@@ -1188,9 +1194,11 @@ function EditorSurface({
     const roots = prunedRootBlockIds(runtime.document, multiSelectedIds);
     if (roots.length === 0) return;
     clearMultiSelect();
-    for (const id of roots) {
-      await runtime.deleteBlock(id, 'delete-subtree');
-    }
+    await runtime.runUndoBatch(async () => {
+      for (const id of roots) {
+        await runtime.deleteBlock(id, 'delete-subtree');
+      }
+    });
     toast.success(`Deleted ${roots.length} ${roots.length === 1 ? 'block' : 'blocks'}.`);
   }, [runtime, multiSelectedIds, clearMultiSelect]);
 
