@@ -4,6 +4,7 @@ import {
   dedentMarkdownPaste,
   isPasteableUrl,
   looksLikeRichMarkdown,
+  shouldPreferMarkdownOverHtml,
 } from '../src/renderer/src/editor/auto-pair';
 import { parseMarkdown } from '../src/renderer/src/markdown/markdown-parse';
 import { filterSlashItems } from '../src/renderer/src/editor/SlashMenu';
@@ -45,6 +46,17 @@ describe('Obsidian writing UX helpers', () => {
     expect(dedented).toBe('- Parent\n    - Child 1\n    - Child 2');
     const parsedNested = parseMarkdown(dedented);
     expect(parsedNested.content[0]?.type).toBe('bulletList');
+
+    // Obsidian Live Preview / CodeMirror wraps raw Markdown in <pre>/<div> HTML.
+    expect(
+      shouldPreferMarkdownOverHtml('<meta charset="utf-8"><pre><code>\t- Forward</code></pre>'),
+    ).toBe(true);
+    expect(shouldPreferMarkdownOverHtml('<div class="cm-line"><span>- Forward</span></div>')).toBe(
+      true,
+    );
+    // Real rich HTML or internal ProseMirror slices stay on the HTML paste path.
+    expect(shouldPreferMarkdownOverHtml('<ul><li>Forward</li></ul>')).toBe(false);
+    expect(shouldPreferMarkdownOverHtml('<p data-pm-slice="1 1 []">- Forward</p>')).toBe(false);
   });
 
   it('filters slash menu items by label and keyword', () => {

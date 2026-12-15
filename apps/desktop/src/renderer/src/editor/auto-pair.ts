@@ -93,6 +93,25 @@ export function dedentMarkdownPaste(raw: string): string {
 }
 
 /**
+ * True when smart Markdown paste should parse `plain` instead of falling back
+ * to ProseMirror's HTML parser. Obsidian Live Preview, CodeMirror, and code
+ * editors often place `<pre>`/`<div>`/`<span>` HTML wrappers around raw
+ * Markdown on the clipboard, which ProseMirror would otherwise turn into a
+ * `codeBlock`.
+ */
+export function shouldPreferMarkdownOverHtml(html: string): boolean {
+  const trimmed = html.trim();
+  if (trimmed.length === 0) return true;
+  if (/data-pm-slice|data-asset-id|data-type=["'](?:inline|block)-math["']/i.test(trimmed)) {
+    return false;
+  }
+  if (/<(ul|ol|li|table|h[1-6]|blockquote|img)\b/i.test(trimmed)) {
+    return false;
+  }
+  return true;
+}
+
+/**
  * True when plain text looks like structured Markdown (not plain prose, not a
  * single GFM table which `TableEditing` handles, and not a lone math snippet).
  */
@@ -264,10 +283,11 @@ export const ObsidianTyping = Extension.create({
               }
             }
 
-            // 2. Smart Markdown paste for plain-text clipboard content (outside tables).
+            // 2. Smart Markdown paste (outside tables), including editors like
+            // Obsidian Live Preview that wrap raw Markdown in `<pre>`/`<div>` HTML.
             if (editor.isActive('table')) return false;
             const html = data.getData('text/html');
-            if (html.trim().length > 0) return false;
+            if (!shouldPreferMarkdownOverHtml(html)) return false;
             if (!looksLikeRichMarkdown(plain)) return false;
 
             const parsed = parseMarkdown(dedentMarkdownPaste(plain));
