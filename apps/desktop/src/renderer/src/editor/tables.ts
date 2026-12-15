@@ -143,6 +143,66 @@ export const TableEditing = Extension.create({
         return true;
       },
 
+      ArrowUp: () => {
+        if (!canEdit() || !inTable()) return false;
+        const { selection, doc, schema } = this.editor.state;
+        if (!selection.empty) return false;
+        const { $from } = selection;
+        if ($from.parentOffset !== 0) return false;
+        let tableDepth = -1;
+        let rowDepth = -1;
+        for (let d = $from.depth; d > 0; d -= 1) {
+          const name = $from.node(d).type.name;
+          if (name === 'tableRow' && rowDepth < 0) rowDepth = d;
+          if (name === 'table') {
+            tableDepth = d;
+            break;
+          }
+        }
+        if (tableDepth < 1 || rowDepth < 1) return false;
+        if ($from.before(tableDepth) !== 0 || $from.index(tableDepth) !== 0) return false;
+        const paragraph = schema.nodes['paragraph'];
+        if (paragraph === undefined) return false;
+        const inserted = paragraph.createAndFill();
+        if (inserted === null) return false;
+        const tr = this.editor.state.tr.insert(0, inserted);
+        tr.setSelection(TextSelection.create(tr.doc, 1));
+        this.editor.view.dispatch(tr.scrollIntoView());
+        return true;
+      },
+
+      ArrowDown: () => {
+        if (!canEdit() || !inTable()) return false;
+        const { selection, doc, schema } = this.editor.state;
+        if (!selection.empty) return false;
+        const { $from } = selection;
+        if ($from.parentOffset !== $from.parent.content.size) return false;
+        let tableDepth = -1;
+        let rowDepth = -1;
+        for (let d = $from.depth; d > 0; d -= 1) {
+          const name = $from.node(d).type.name;
+          if (name === 'tableRow' && rowDepth < 0) rowDepth = d;
+          if (name === 'table') {
+            tableDepth = d;
+            break;
+          }
+        }
+        if (tableDepth < 1 || rowDepth < 1) return false;
+        const tableNode = $from.node(tableDepth);
+        const tableEnd = $from.after(tableDepth);
+        if (tableEnd !== doc.content.size || $from.index(tableDepth) !== tableNode.childCount - 1) {
+          return false;
+        }
+        const paragraph = schema.nodes['paragraph'];
+        if (paragraph === undefined) return false;
+        const inserted = paragraph.createAndFill();
+        if (inserted === null) return false;
+        const tr = this.editor.state.tr.insert(tableEnd, inserted);
+        tr.setSelection(TextSelection.create(tr.doc, tableEnd + 1));
+        this.editor.view.dispatch(tr.scrollIntoView());
+        return true;
+      },
+
       ArrowLeft: () => {
         if (!canEdit() || !inTable()) return false;
         const { selection } = this.editor.state;

@@ -344,8 +344,10 @@ export function ActiveBlockEditor({
             ) {
               return false;
             }
-            // A backtick may have armed the inline-code mark; that Escape is
-            // consumed by the mark's own keymap and must not leave the editor.
+            // A backtick may have armed the inline-code mark, or the user may
+            // have text selected; let the editor keymap clear that first instead
+            // of immediately exiting the block.
+            if (!_view.state.selection.empty) return false;
             const stored = _view.state.storedMarks;
             if (stored?.some((mark) => mark.type.name === 'code') === true) return false;
             onBlurRef.current?.(blockId, editorRef.current?.state.selection.from);

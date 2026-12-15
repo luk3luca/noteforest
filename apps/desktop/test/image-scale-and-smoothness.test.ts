@@ -267,4 +267,86 @@ describe('table cell arrow navigation smoothness', () => {
       editor.destroy();
     }
   });
+
+  it('inserts a paragraph above a leading codeBlock on ArrowUp and below a trailing table on ArrowDown', () => {
+    const codeEditor = new Editor({
+      extensions: createSingleBlockExtensions(),
+      content: {
+        type: 'doc',
+        content: [{ type: 'codeBlock', content: [{ type: 'text', text: 'const x = 1;' }] }],
+      },
+    });
+    try {
+      codeEditor.view.dispatch(
+        codeEditor.state.tr.setSelection(TextSelection.create(codeEditor.state.doc, 1)),
+      );
+      const codeKeys = codeEditor.extensionManager.extensions.find((e) => e.name === 'codeBlockKeys');
+      const shortcuts = codeKeys?.config.addKeyboardShortcuts?.call({
+        name: 'codeBlockKeys',
+        options: {},
+        storage: {},
+        editor: codeEditor,
+        type: null,
+        parent: null,
+      }) as Record<string, () => boolean>;
+      expect(shortcuts['ArrowUp']!()).toBe(true);
+      expect(codeEditor.state.doc.firstChild?.type.name).toBe('paragraph');
+      expect(codeEditor.state.selection.from).toBe(1);
+    } finally {
+      codeEditor.destroy();
+    }
+
+    const tableEditor = new Editor({
+      extensions: createSingleBlockExtensions(),
+      content: {
+        type: 'doc',
+        content: [
+          {
+            type: 'table',
+            content: [
+              {
+                type: 'tableRow',
+                content: [
+                  { type: 'tableCell', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'A' }] }] },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    });
+    try {
+      let cellStart = -1;
+      let cellEnd = -1;
+      tableEditor.state.doc.descendants((node, pos) => {
+        if (node.isText && node.text === 'A') {
+          cellStart = pos;
+          cellEnd = pos + 1;
+        }
+      });
+      const tableExt = tableEditor.extensionManager.extensions.find((e) => e.name === 'tableEditing');
+      const shortcuts = tableExt?.config.addKeyboardShortcuts?.call({
+        name: 'tableEditing',
+        options: {},
+        storage: {},
+        editor: tableEditor,
+        type: null,
+        parent: null,
+      }) as Record<string, () => boolean>;
+
+      tableEditor.view.dispatch(
+        tableEditor.state.tr.setSelection(TextSelection.create(tableEditor.state.doc, cellEnd)),
+      );
+      expect(shortcuts['ArrowDown']!()).toBe(true);
+      expect(tableEditor.state.doc.lastChild?.type.name).toBe('paragraph');
+
+      tableEditor.view.dispatch(
+        tableEditor.state.tr.setSelection(TextSelection.create(tableEditor.state.doc, cellStart)),
+      );
+      expect(shortcuts['ArrowUp']!()).toBe(true);
+      expect(tableEditor.state.doc.firstChild?.type.name).toBe('paragraph');
+    } finally {
+      tableEditor.destroy();
+    }
+  });
 });

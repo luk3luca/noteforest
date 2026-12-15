@@ -27,6 +27,8 @@ describe('Obsidian writing UX helpers', () => {
     expect(looksLikeRichMarkdown('> quote line')).toBe(true);
     expect(looksLikeRichMarkdown('```ts\nconst x = 1;\n```')).toBe(true);
     expect(looksLikeRichMarkdown('See [docs](https://example.com)')).toBe(true);
+    expect(looksLikeRichMarkdown('Il costo è $O(n \\log n)$ in media.')).toBe(true);
+    expect(looksLikeRichMarkdown('$$\nx^2 + y^2 = z^2\n$$')).toBe(true);
 
     expect(looksLikeRichMarkdown('Just ordinary plain prose.')).toBe(false);
     expect(looksLikeRichMarkdown('| A | B |\n| --- | --- |\n| 1 | 2 |')).toBe(false);

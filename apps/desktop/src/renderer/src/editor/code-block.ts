@@ -103,6 +103,24 @@ export const CodeBlockKeys = Extension.create({
         return fenceParagraphToCodeBlock(this.editor);
       },
 
+      ArrowUp: () => {
+        if (!canEdit()) return false;
+        const { selection, doc, schema } = this.editor.state;
+        if (!selection.empty) return false;
+        const { $from } = selection;
+        if ($from.parent.type.name !== 'codeBlock' || $from.parentOffset !== 0) return false;
+        const pos = codeBlockPos(this.editor);
+        if (pos !== 0) return false;
+        const paragraph = schema.nodes['paragraph'];
+        if (paragraph === undefined) return false;
+        const inserted = paragraph.createAndFill();
+        if (inserted === null) return false;
+        const tr = this.editor.state.tr.insert(0, inserted);
+        tr.setSelection(TextSelection.create(tr.doc, 1));
+        this.editor.view.dispatch(tr.scrollIntoView());
+        return true;
+      },
+
       ArrowDown: () => {
         if (!canEdit()) return false;
         if (!caretAtCodeEnd(this.editor)) return false;
