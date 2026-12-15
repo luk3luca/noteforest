@@ -84,7 +84,8 @@ describe('formula wrap', () => {
     expect(content.child(1).type.name).toBe('inlineMath');
     expect(content.child(1).attrs['latex']).toBe('x^2');
     expect(content.child(2).text).toBe('  ');
-    expect(next.selection instanceof NodeSelection).toBe(true);
+    expect(next.selection instanceof TextSelection).toBe(true);
+    expect(next.selection.empty).toBe(true);
   });
 
   it('creates the node for invalid LaTeX without rejecting it', () => {

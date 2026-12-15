@@ -15,6 +15,7 @@
 
 import { Extension, type JSONContent } from '@tiptap/core';
 import { NodeSelection, Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
+import { findInlineMathInput } from '../lib/formula-input';
 import { parseMarkdown, type MarkdownNodeJson } from '../markdown/markdown-parse';
 
 export const AUTO_PAIR_OPEN: Readonly<Record<string, string>> = {
@@ -114,6 +115,8 @@ export function looksLikeRichMarkdown(raw: string): boolean {
   if (/^\d+[.)]\s+\S/m.test(text)) return true;
   if (/\*\*[^*\n]+\*\*/.test(text)) return true;
   if (/\[[^\]]+\]\(https?:\/\/[^)\s]+\)/.test(text)) return true;
+  if (/^\$\$/m.test(text)) return true;
+  if (findInlineMathInput(text) !== null) return true;
   return false;
 }
 

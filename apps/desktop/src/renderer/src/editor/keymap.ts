@@ -229,6 +229,38 @@ export const BranchKeymap = Extension.create({
         if (atomicBlockAt(selection.$from) || nodeName === 'codeBlock' || nodeName === 'table') {
           return false;
         }
+        // When an image or block formula is the first/last node of a block,
+        // ArrowUp/ArrowDown inserts a paragraph above/below so the user can
+        // always write before or after it.
+        if (
+          (nodeName === 'image' || nodeName === 'blockMath') &&
+          key === 'ArrowUp' &&
+          selection.from === 0
+        ) {
+          const paragraph = editor.state.schema.nodes['paragraph'];
+          const inserted = paragraph?.createAndFill() ?? null;
+          if (inserted !== null) {
+            const tr = editor.state.tr.insert(0, inserted);
+            tr.setSelection(TextSelection.create(tr.doc, 1));
+            editor.view.dispatch(tr.scrollIntoView());
+            return true;
+          }
+        }
+        if (
+          (nodeName === 'image' || nodeName === 'blockMath') &&
+          key === 'ArrowDown' &&
+          selection.to === editor.state.doc.content.size
+        ) {
+          const paragraph = editor.state.schema.nodes['paragraph'];
+          const inserted = paragraph?.createAndFill() ?? null;
+          if (inserted !== null) {
+            const insertAt = selection.to;
+            const tr = editor.state.tr.insert(insertAt, inserted);
+            tr.setSelection(TextSelection.create(tr.doc, insertAt + 1));
+            editor.view.dispatch(tr.scrollIntoView());
+            return true;
+          }
+        }
         // Collapse a formula NodeSelection into a real blinking text caret on
         // ArrowLeft/ArrowRight instead of trapping the user on an atom with no
         // visible cursor.
@@ -295,6 +327,25 @@ export const BranchKeymap = Extension.create({
           : null;
       const atFirstChild = $from.index(depth) === 0;
       const atLastChild = $from.index(depth) === body.childCount - 1;
+      // Clear sticky inline formatting marks (bold, italic, strike, link,
+      // highlight, underline) when pressing ArrowLeft at line start or
+      // ArrowRight at line end so the user can type plain text or `- ` outside
+      // a formatted span. Semantic `anchor` marks are never stripped.
+      if (!atomic && selection.empty) {
+        const atLineStart = key === 'ArrowLeft' && $from.parentOffset === 0;
+        const atLineEnd = key === 'ArrowRight' && $from.parentOffset === $from.parent.content.size;
+        if (atLineStart || atLineEnd) {
+          const activeMarks = editor.state.storedMarks ?? $from.marks();
+          const hasStickyFormatting = activeMarks.some(
+            (mark) => mark.type.name !== 'anchor' && mark.type.name !== 'code',
+          );
+          if (hasStickyFormatting) {
+            const remaining = activeMarks.filter((mark) => mark.type.name === 'anchor');
+            editor.view.dispatch(editor.state.tr.setStoredMarks(remaining));
+            return true;
+          }
+        }
+      }
       const action = arrowBoundaryAction({
         key,
         selectionEmpty: domPoint !== null ? domPoint.isCollapsed : selection.empty,
@@ -333,6 +384,16 @@ export const BranchKeymap = Extension.create({
           const domNode = editor.view.nodeDOM(sel.from);
           if (domNode instanceof HTMLElement) {
             domNode.dispatchEvent(new CustomEvent('nf-open-formula'));
+            return true;
+          }
+        }
+        if (sel instanceof NodeSelection && sel.node.type.name === 'image') {
+          const paragraph = editor.state.schema.nodes['paragraph'];
+          const inserted = paragraph?.createAndFill() ?? null;
+          if (inserted !== null) {
+            const tr = editor.state.tr.insert(sel.to, inserted);
+            tr.setSelection(TextSelection.create(tr.doc, sel.to + 1));
+            editor.view.dispatch(tr.scrollIntoView());
             return true;
           }
         }
@@ -534,6 +595,12 @@ export const BranchKeymap = Extension.create({
       },
 
       Escape: () => {
+        const { selection } = this.editor.state;
+        if (!selection.empty) {
+          const collapsed = TextSelection.near(this.editor.state.doc.resolve(selection.to), -1);
+          this.editor.view.dispatch(this.editor.state.tr.setSelection(collapsed));
+          return true;
+        }
         this.editor.commands.blur();
         return true;
       },

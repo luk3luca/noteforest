@@ -88,12 +88,10 @@ export function wrapSelectionInFormula(state: EditorState): Transaction | null {
   const trimmed = trimmedSelection(state, from, to);
   if (trimmed === null) return null;
   if (!$from.parent.canReplaceWith($from.index(), $to.indexAfter(), type)) return null;
-  const transaction = state.tr.replaceWith(
-    trimmed.from,
-    trimmed.to,
-    type.create({ latex: trimmed.latex }),
-  );
-  transaction.setSelection(NodeSelection.create(transaction.doc, trimmed.from));
+  const node = type.create({ latex: trimmed.latex });
+  const transaction = state.tr.replaceWith(trimmed.from, trimmed.to, node);
+  const afterPos = Math.min(trimmed.from + node.nodeSize, transaction.doc.content.size);
+  transaction.setSelection(TextSelection.near(transaction.doc.resolve(afterPos), 1));
   closeHistory(transaction);
   return transaction;
 }
