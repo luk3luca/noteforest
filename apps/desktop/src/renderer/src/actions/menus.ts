@@ -6,6 +6,7 @@
 
 import { anchoredChildBranches, planBlockMerge, planBlockSplit, primaryParentBranch, subtreeBlockIds, type Branch } from '@noteforest/core';
 import { BLOCK_ACCENTS, blockAccentFromContent } from '../lib/block-accent';
+import { isInsideBlockquote, unwrapEnclosingBlockquote } from '../lib/blockquote';
 import { imageActionLabel, imageAnchorAuthoringGate, imageAuthoringDisabledSuffix, imagesInContent, type ContentImage } from '../lib/image';
 import { type DocumentRuntime } from '../state/runtime';
 import { MANUAL_BREAK_LABEL, continuousRowLeaderIds, manualBreakMenuState, pageRowLeaderIds, withManualBreakIds } from '../lib/manual-breaks';
@@ -873,8 +874,22 @@ function composeContextEntries(input: {
   }
   if (input.surface === 'prose') {
     if (!input.editingEnabled) return text;
+    const editor = input.editor;
+    const quoteEntries: MenuEntry[] =
+      editor !== null && isInsideBlockquote(editor)
+        ? [
+            {
+              id: 'remove-quote',
+              label: 'Remove quote',
+              onSelect: () => {
+                unwrapEnclosingBlockquote(editor);
+              },
+            },
+          ]
+        : [];
     return [
       ...text,
+      ...quoteEntries,
       { id: 'sep-text', label: '', separator: true },
       ...input.blockEntries,
     ];

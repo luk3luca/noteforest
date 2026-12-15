@@ -1,4 +1,4 @@
-import { Bold, Code, Eraser, GitBranch, Italic, Link2, Sigma, Strikethrough } from 'lucide-react';
+import { Bold, Code, Eraser, GitBranch, Italic, Link2, Quote, RemoveFormatting, Sigma, Strikethrough } from 'lucide-react';
 import { useEditorState } from '@tiptap/react';
 import { BubbleMenu } from '@tiptap/react/menus';
 import type { Editor } from '@tiptap/core';
@@ -7,6 +7,7 @@ import { HIGHLIGHT_TONES, type HighlightTone } from '@noteforest/core';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { getEditorBindings } from './bindings';
 import { highlightAttrs } from './highlight-mark';
+import { toggleWholeBlockquote } from '../lib/blockquote';
 import { HIGHLIGHT_TONE_LABELS, lastHighlightTone, rememberHighlightTone } from '../lib/highlight';
 import { ariaKeyshortcuts, shortcutHint } from '../../../shared/shortcuts';
 import { useShell } from '../state/shell';
@@ -80,6 +81,7 @@ export function SelectionToolbar({ editor, variant = 'forest' }: ToolbarProps): 
       strike: current.isActive('strike'),
       code: current.isActive('code'),
       link: current.isActive('link'),
+      blockquote: current.isActive('blockquote'),
     }),
   });
   const activeTone = toolbarState.activeTone;
@@ -219,6 +221,27 @@ export function SelectionToolbar({ editor, variant = 'forest' }: ToolbarProps): 
             onClick={openLink}
           >
             <Link2 size={14} strokeWidth={1.5} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="nf-bubble-button"
+            aria-label={toolbarState.blockquote ? 'Remove quote' : 'Quote'}
+            title={toolbarState.blockquote ? 'Remove quote' : 'Quote'}
+            aria-pressed={toolbarState.blockquote}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => toggleWholeBlockquote(editor)}
+          >
+            <Quote size={14} strokeWidth={1.5} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="nf-bubble-button"
+            aria-label="Clear formatting"
+            title="Clear formatting"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => editor.chain().focus().unsetAllMarks().run()}
+          >
+            <RemoveFormatting size={14} strokeWidth={1.5} aria-hidden="true" />
           </button>
           {variant === 'markdown' ? null : (
             <button

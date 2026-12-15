@@ -15,6 +15,10 @@ import { contentWithImageAlign, contentWithImageScale } from '../src/renderer/sr
 import { buildSegments } from '../src/renderer/src/page/segments';
 import { StaticBlockContent } from '../src/renderer/src/editor/StaticBlockContent';
 import { createSingleBlockExtensions } from '../src/renderer/src/editor/single-block-extensions';
+import {
+  isInsideBlockquote,
+  unwrapEnclosingBlockquote,
+} from '../src/renderer/src/lib/blockquote';
 
 describe('image display scale helpers', () => {
   it('normalizes image scale attributes and falls back to 1', () => {
@@ -347,6 +351,58 @@ describe('table cell arrow navigation smoothness', () => {
       expect(tableEditor.state.doc.firstChild?.type.name).toBe('paragraph');
     } finally {
       tableEditor.destroy();
+    }
+  });
+
+  it('unwraps an entire multi-node blockquote (paragraph + nested bulletList) in one step', () => {
+    const editor = new Editor({
+      extensions: createSingleBlockExtensions(),
+      content: {
+        type: 'doc',
+        content: [
+          {
+            type: 'blockquote',
+            content: [
+              {
+                type: 'paragraph',
+                content: [{ type: 'text', text: 'Confronto:', marks: [{ type: 'bold' }] }],
+              },
+              {
+                type: 'bulletList',
+                content: [
+                  {
+                    type: 'listItem',
+                    content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Forward' }] }],
+                  },
+                  {
+                    type: 'listItem',
+                    content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Backward' }] }],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    });
+    try {
+      // Place caret deep inside the nested list item.
+      let backwardPos = -1;
+      editor.state.doc.descendants((node, pos) => {
+        if (node.isText && node.text === 'Backward') backwardPos = pos;
+      });
+      expect(backwardPos).toBeGreaterThan(0);
+      editor.view.dispatch(
+        editor.state.tr.setSelection(TextSelection.create(editor.state.doc, backwardPos)),
+      );
+      expect(isInsideBlockquote(editor)).toBe(true);
+      expect(unwrapEnclosingBlockquote(editor)).toBe(true);
+      expect(isInsideBlockquote(editor)).toBe(false);
+      expect(editor.state.doc.childCount).toBe(2);
+      expect(editor.state.doc.child(0).type.name).toBe('paragraph');
+      expect(editor.state.doc.child(1).type.name).toBe('bulletList');
+    } finally {
+      editor.destroy();
     }
   });
 });
