@@ -231,4 +231,40 @@ describe('table cell arrow navigation smoothness', () => {
       editor.destroy();
     }
   });
+
+  it('exits an inline code span at the start of a paragraph on ArrowLeft so plain text can be typed before it', () => {
+    const editor = new Editor({
+      extensions: createSingleBlockExtensions(),
+      content: {
+        type: 'doc',
+        content: [
+          {
+            type: 'paragraph',
+            content: [{ type: 'text', text: 'parola', marks: [{ type: 'code' }] }],
+          },
+        ],
+      },
+    });
+
+    try {
+      editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 1)));
+      const ext = editor.extensionManager.extensions.find((e) => e.name === 'inlineCodeBacktick');
+      const shortcuts = ext?.config.addKeyboardShortcuts?.call({
+        name: 'inlineCodeBacktick',
+        options: {},
+        storage: {},
+        editor,
+        type: null,
+        parent: null,
+      }) as Record<string, () => boolean>;
+
+      // First ArrowLeft exits the `code` mark at position 1.
+      expect(shortcuts['ArrowLeft']!()).toBe(true);
+      expect(editor.state.storedMarks).toEqual([]);
+      // Second ArrowLeft returns false so normal caret navigation resumes.
+      expect(shortcuts['ArrowLeft']!()).toBe(false);
+    } finally {
+      editor.destroy();
+    }
+  });
 });

@@ -42,7 +42,7 @@ function delimiterDecorations(state: EditorState): DecorationSet | null {
   const range = codeMarkRangeIn($from.parent, $from.start(), $from.pos, code);
   if (range === null) return null;
   if (
-    $from.pos === range.to &&
+    ($from.pos === range.to || $from.pos === range.from) &&
     state.storedMarks !== null &&
     !state.storedMarks.some((mark) => mark.type === code)
   ) {
@@ -135,6 +135,30 @@ export const InlineCodeBacktick = Extension.create({
 
   addKeyboardShortcuts() {
     return {
+      // Exit an inline code span at its left boundary (e.g. `word` at the start
+      // of a paragraph) so the user can type plain text or `- ` before it.
+      ArrowLeft: () => {
+        if (!this.editor.isEditable) return false;
+        const { state } = this.editor;
+        const { selection } = state;
+        if (!selection.empty) return false;
+        const code = state.schema.marks['code'];
+        if (code === undefined) return false;
+        const { $from } = selection;
+        const range = codeMarkRangeIn($from.parent, $from.start(), $from.pos, code);
+        if (range === null || $from.pos !== range.from) return false;
+        if (
+          state.storedMarks !== null &&
+          !state.storedMarks.some((mark) => mark.type === code)
+        ) {
+          return false;
+        }
+        const activeMarks = state.storedMarks ?? $from.marks();
+        if (!activeMarks.some((mark) => mark.type === code)) return false;
+        const marks = activeMarks.filter((mark) => mark.type !== code);
+        this.editor.view.dispatch(state.tr.setStoredMarks(marks));
+        return true;
+      },
       // Exit an inline code span at its right boundary even at the end of a
       // block where plain ArrowRight would otherwise stay inside the mark.
       ArrowRight: () => {
