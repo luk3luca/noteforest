@@ -14,6 +14,7 @@ import {
   type VerticalBounds,
 } from '../lib/arrow-boundary';
 import { indentTarget, outdentTarget } from '../lib/indent';
+import { toggleWholeBlockquote } from '../lib/blockquote';
 import { currentShortcutPlatform, tiptapKeys } from '../../../shared/shortcuts';
 
 /**
@@ -584,6 +585,11 @@ export const BranchKeymap = Extension.create({
         if (!canEdit()) return false;
         bindings()?.openLinkDialog();
         return true;
+      },
+
+      'Mod-Shift-b': () => {
+        if (!canEdit()) return false;
+        return toggleWholeBlockquote(this.editor);
       },
 
       // ⇧⌘H is the highlighter's only chord: apply the session's last tone, or
