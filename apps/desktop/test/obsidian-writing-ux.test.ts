@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { ContentNode } from '@noteforest/core';
-import { isPasteableUrl, looksLikeRichMarkdown } from '../src/renderer/src/editor/auto-pair';
+import {
+  dedentMarkdownPaste,
+  isPasteableUrl,
+  looksLikeRichMarkdown,
+} from '../src/renderer/src/editor/auto-pair';
+import { parseMarkdown } from '../src/renderer/src/markdown/markdown-parse';
 import { filterSlashItems } from '../src/renderer/src/editor/SlashMenu';
 import { replaceInContentNode } from '../src/renderer/src/lib/find-replace';
 import { fuzzyMatchScore } from '../src/renderer/src/shell/CommandPalette';
@@ -25,6 +30,19 @@ describe('Obsidian writing UX helpers', () => {
 
     expect(looksLikeRichMarkdown('Just ordinary plain prose.')).toBe(false);
     expect(looksLikeRichMarkdown('| A | B |\n| --- | --- |\n| 1 | 2 |')).toBe(false);
+  });
+
+  it('dedents copied indented bullet lists so they parse as bulletList, not codeBlock', () => {
+    const tabIndented = '\t- Forward: costo A\n\t- Backward: costo B';
+    expect(looksLikeRichMarkdown(tabIndented)).toBe(true);
+    const parsedTab = parseMarkdown(dedentMarkdownPaste(tabIndented));
+    expect(parsedTab.content[0]?.type).toBe('bulletList');
+
+    const spaceIndented = '    - Parent\n        - Child 1\n        - Child 2';
+    const dedented = dedentMarkdownPaste(spaceIndented);
+    expect(dedented).toBe('- Parent\n    - Child 1\n    - Child 2');
+    const parsedNested = parseMarkdown(dedented);
+    expect(parsedNested.content[0]?.type).toBe('bulletList');
   });
 
   it('filters slash menu items by label and keyword', () => {
