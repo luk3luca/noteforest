@@ -44,11 +44,59 @@ export function isPasteableUrl(raw: string): string | null {
 }
 
 /**
+ * Strip the common leading indentation (spaces or tabs) across all non-empty
+ * lines while preserving relative nesting. Prevents indented sub-lists copied
+ * from Obsidian/editors (e.g. `\t- Item 1\n\t- Item 2`) from being parsed by
+ * CommonMark as an indented code block.
+ */
+export function dedentMarkdownPaste(raw: string): string {
+  const normalized = raw.replace(/\r\n?/g, '\n');
+  const lines = normalized.split('\n');
+  let minIndent = Number.POSITIVE_INFINITY;
+  const indents = lines.map((line) => {
+    if (line.trim().length === 0) return -1;
+    let cols = 0;
+    for (let i = 0; i < line.length; i += 1) {
+      const ch = line[i];
+      if (ch === ' ') cols += 1;
+      else if (ch === '\t') cols += 4;
+      else break;
+    }
+    if (cols < minIndent) minIndent = cols;
+    return cols;
+  });
+  if (!Number.isFinite(minIndent) || minIndent === 0) return normalized;
+  return lines
+    .map((line, index) => {
+      if (indents[index]! < 0) return '';
+      let remaining = minIndent;
+      let i = 0;
+      while (i < line.length && remaining > 0) {
+        if (line[i] === ' ') {
+          remaining -= 1;
+          i += 1;
+        } else if (line[i] === '\t') {
+          if (remaining >= 4) {
+            remaining -= 4;
+            i += 1;
+          } else {
+            return ' '.repeat(4 - remaining) + line.slice(i + 1);
+          }
+        } else {
+          break;
+        }
+      }
+      return line.slice(i);
+    })
+    .join('\n');
+}
+
+/**
  * True when plain text looks like structured Markdown (not plain prose, not a
  * single GFM table which `TableEditing` handles, and not a lone math snippet).
  */
 export function looksLikeRichMarkdown(raw: string): boolean {
-  const text = raw.replace(/\r\n?/g, '\n').trim();
+  const text = dedentMarkdownPaste(raw).trim();
   if (text.length === 0) return false;
   // Let TableEditing handle pure GFM tables.
   const lines = text.split('\n');
@@ -219,7 +267,7 @@ export const ObsidianTyping = Extension.create({
             if (html.trim().length > 0) return false;
             if (!looksLikeRichMarkdown(plain)) return false;
 
-            const parsed = parseMarkdown(plain);
+            const parsed = parseMarkdown(dedentMarkdownPaste(plain));
             const nodes = sanitizeParsedNodes(parsed.content);
             if (nodes.length === 0) return false;
             event.preventDefault();
