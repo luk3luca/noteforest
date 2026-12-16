@@ -191,4 +191,32 @@ describe('Markdown parser', () => {
     expect(code?.attrs?.['language']).toBe('unknownlang');
     expect(code?.content?.[0]?.text).toBe('raw <tag> & stuff');
   });
+
+  it('parses single-line and multi-line $$ block math directly after prose and preserves LaTeX escapes', () => {
+    const source = [
+      'tale che',
+      '$$Result(S, \\langle o \\rangle) = \\begin{cases} (S \\cup add(o) \\setminus del(o)) & pre(o) \\subseteq S \\\\ undefined & otherwise \\end{cases}$$',
+    ].join('\n');
+    const document = parseMarkdown(source);
+    expect(document.content.map((n) => n.type)).toEqual(['paragraph', 'blockMath']);
+    expect(document.content[0]?.content?.[0]?.text).toBe('tale che');
+    expect(document.content[1]?.attrs?.['latex']).toBe(
+      'Result(S, \\langle o \\rangle) = \\begin{cases} (S \\cup add(o) \\setminus del(o)) & pre(o) \\subseteq S \\\\ undefined & otherwise \\end{cases}',
+    );
+
+    // Underscores and asterisks inside $$ must not be turned into emphasis.
+    const withUnderscores = parseMarkdown('$$a_1 * b_2 + c_3 * d_4$$');
+    expect(withUnderscores.content.map((n) => n.type)).toEqual(['blockMath']);
+    expect(withUnderscores.content[0]?.attrs?.['latex']).toBe('a_1 * b_2 + c_3 * d_4');
+
+    // Multi-line block math directly after prose, followed by more prose.
+    const multi = parseMarkdown('Intro\n$$\nx_1 + x_2 = y\n$$\nOutro');
+    expect(multi.content.map((n) => n.type)).toEqual(['paragraph', 'blockMath', 'paragraph']);
+    expect(multi.content[1]?.attrs?.['latex']).toBe('x_1 + x_2 = y');
+
+    // $$ inside a fenced code block stays literal code.
+    const fenced = parseMarkdown('```tex\n$$x^2$$\n```');
+    expect(nodesOfType(fenced, 'blockMath')).toHaveLength(0);
+    expect(nodesOfType(fenced, 'codeBlock')[0]?.content?.[0]?.text).toBe('$$x^2$$');
+  });
 });

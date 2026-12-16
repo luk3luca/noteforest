@@ -52,6 +52,78 @@ const tokenizer = new MarkdownIt({
   breaks: false,
 });
 
+// Parse `$$...$$` (single-line or multi-line) as a raw block token so that:
+// 1. It terminates a preceding paragraph even without a blank line (e.g.
+//    `tale che\n$$...$$`).
+// 2. LaTeX escapes and syntax (`\\`, `\_`, `\*`, `x_1 + x_2`) are kept
+//    verbatim without inline Markdown tokenization mangling them.
+tokenizer.block.ruler.before(
+  'fence',
+  'math_block',
+  (state, startLine, endLine, silent): boolean => {
+    if (state.sCount[startLine]! - state.blkIndent >= 4) return false;
+    const startPos = state.bMarks[startLine]! + state.tShift[startLine]!;
+    const maxPos = state.eMarks[startLine]!;
+    if (startPos + 2 > maxPos || state.src.slice(startPos, startPos + 2) !== '$$') {
+      return false;
+    }
+
+    const firstLineRest = state.src.slice(startPos + 2, maxPos);
+    const trimmedRest = firstLineRest.trimEnd();
+
+    // Single-line `$$...$$` on one line.
+    if (trimmedRest.endsWith('$$')) {
+      const inner = trimmedRest.slice(0, -2).trim();
+      if (inner.length === 0 || inner.includes('$$')) return false;
+      if (silent) return true;
+      const token = state.push('math_block', 'math', 0);
+      token.block = true;
+      token.content = inner;
+      token.map = [startLine, startLine + 1];
+      state.line = startLine + 1;
+      return true;
+    }
+
+    // Multi-line `$$\n...\n$$` (optional content on the opening/closing lines).
+    let nextLine = startLine;
+    let foundClose = false;
+    let lastLineContent = '';
+    while (++nextLine < endLine) {
+      const lineStart = state.bMarks[nextLine]! + state.tShift[nextLine]!;
+      const lineMax = state.eMarks[nextLine]!;
+      if (lineStart < lineMax && state.tShift[nextLine]! < state.blkIndent) {
+        break;
+      }
+      const lineText = state.src.slice(lineStart, lineMax).trimEnd();
+      if (lineText.endsWith('$$')) {
+        foundClose = true;
+        lastLineContent = lineText.slice(0, -2);
+        break;
+      }
+    }
+    if (!foundClose) return false;
+
+    const parts: string[] = [];
+    if (firstLineRest.trim().length > 0) parts.push(firstLineRest.trim());
+    if (nextLine > startLine + 1) {
+      const middle = state.getLines(startLine + 1, nextLine, state.blkIndent, false);
+      parts.push(middle.replace(/\n$/, ''));
+    }
+    if (lastLineContent.trim().length > 0) parts.push(lastLineContent.trim());
+    const inner = parts.join('\n').trim();
+    if (inner.length === 0) return false;
+
+    if (silent) return true;
+    const token = state.push('math_block', 'math', 0);
+    token.block = true;
+    token.content = inner;
+    token.map = [startLine, nextLine + 1];
+    state.line = nextLine + 1;
+    return true;
+  },
+  { alt: ['paragraph', 'reference', 'blockquote', 'list'] },
+);
+
 const EXTERNAL_LINK = /^(?:https?|mailto):/i;
 
 function paragraph(content: MarkdownNodeJson[] = []): MarkdownNodeJson {
@@ -332,9 +404,8 @@ function findClose(tokens: Token[], start: number, openType: string, closeType: 
 
 function normalizeListItem(content: MarkdownNodeJson[]): MarkdownNodeJson[] {
   if (content.length === 0) return [paragraph()];
-  const [first, ...rest] = content;
-  if (first?.type === 'paragraph') return content;
-  return [paragraph(), ...rest];
+  if (content[0]?.type === 'paragraph') return content;
+  return [paragraph(), ...content];
 }
 
 /** Block token stream -> block nodes. */
@@ -345,6 +416,11 @@ function parseBlocks(tokens: Token[], start = 0, end = tokens.length): MarkdownN
     const token = tokens[index];
     if (token === undefined) break;
     switch (token.type) {
+      case 'math_block': {
+        blocks.push({ type: 'blockMath', attrs: { latex: token.content } });
+        index += 1;
+        break;
+      }
       case 'paragraph_open': {
         const inline = tokens[index + 1];
         const content = inline?.type === 'inline' ? inlineNodes(inline) : [];
