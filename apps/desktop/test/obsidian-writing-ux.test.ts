@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { ContentNode } from '@noteforest/core';
 import {
@@ -134,5 +136,16 @@ describe('Obsidian writing UX helpers', () => {
     const deleted = replaceInContentNode(deleteAllDoc, 'perché', '', { wholeWord: true });
     expect(deleted.count).toBe(1);
     expect(deleted.content.children![0]!.children).toEqual([]);
+  });
+
+  it('aligns inline formulas on the text baseline in Continuous (matching Page)', () => {
+    const css = readFileSync(
+      resolve(__dirname, '../src/renderer/src/styles/editor.css'),
+      'utf8',
+    );
+    const match = /\.nf-formula-node\[data-type="inline-math"\]\s*\{([^}]*)\}/.exec(css);
+    expect(match).not.toBeNull();
+    expect(match![1]).toContain('vertical-align: baseline;');
+    expect(match![1]).not.toContain('vertical-align: middle;');
   });
 });
