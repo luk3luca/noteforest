@@ -3674,7 +3674,7 @@ html[data-theme="light"][data-code-theme="monokai"] .nf-code-copy:hover {
  */
 .nf-formula-node[data-type="inline-math"] {
   display: inline-block;
-  vertical-align: middle;
+  vertical-align: baseline;
 }
 
 /*
