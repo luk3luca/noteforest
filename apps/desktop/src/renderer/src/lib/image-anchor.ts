@@ -69,8 +69,9 @@ function finiteUnit(value: unknown): number | null {
 }
 
 export const IMAGE_SCALE_MIN = 0.15;
-export const IMAGE_SCALE_MAX = 1;
-export const IMAGE_SCALE_PRESETS = [0.25, 0.5, 0.75, 1] as const;
+export const IMAGE_SCALE_DEFAULT = 1;
+export const IMAGE_SCALE_MAX = 1.5;
+export const IMAGE_SCALE_PRESETS = [0.25, 0.5, 0.75, 1, 1.25, 1.5] as const;
 export type ImageAlign = 'left' | 'center';
 
 /** Read image alignment (`left` | `center`) from image attrs; default is `left`. */
@@ -78,18 +79,18 @@ export function alignFromImageAttrs(attrs: Record<string, unknown> | undefined):
   return attrs?.['align'] === 'center' ? 'center' : 'left';
 }
 
-/** Read a normalized display scale (0.15..1) from image attrs; absent/invalid is 1 (100%). */
+/** Read a normalized display scale (0.15..1.5) from image attrs; absent/invalid is 1 (100%). */
 export function scaleFromImageAttrs(attrs: Record<string, unknown> | undefined): number {
   const raw = attrs?.['scale'];
-  if (typeof raw !== 'number' || !Number.isFinite(raw)) return IMAGE_SCALE_MAX;
-  if (raw >= 0.995) return IMAGE_SCALE_MAX;
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return IMAGE_SCALE_DEFAULT;
   const clamped = clamp(raw, IMAGE_SCALE_MIN, IMAGE_SCALE_MAX);
-  return Math.round(clamped * 100) / 100;
+  const rounded = Math.round(clamped * 100) / 100;
+  return Math.abs(rounded - IMAGE_SCALE_DEFAULT) < 0.005 ? IMAGE_SCALE_DEFAULT : rounded;
 }
 
-/** Clamp a dragged scale ratio and softly snap to standard presets (25/50/75/100%). */
+/** Clamp a dragged scale ratio and softly snap to standard presets (25/50/75/100/125/150%). */
 export function snapImageScale(raw: number, snapThreshold = 0.025): number {
-  if (!Number.isFinite(raw)) return IMAGE_SCALE_MAX;
+  if (!Number.isFinite(raw)) return IMAGE_SCALE_DEFAULT;
   const clamped = clamp(raw, IMAGE_SCALE_MIN, IMAGE_SCALE_MAX);
   for (const preset of IMAGE_SCALE_PRESETS) {
     if (Math.abs(clamped - preset) <= snapThreshold) return preset;

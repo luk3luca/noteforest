@@ -287,6 +287,8 @@ class LayoutBuilder {
     // minimum below; no second overflow mode.
     const formulaGrowsCard =
       maxMeasurement.inlineFormulaWidth > this.options.maxContentWidth;
+    const upscaledImageWidth = maxMeasurement.upscaledImageWidth ?? 0;
+    const imageGrowsCard = upscaledImageWidth > this.options.maxContentWidth;
     const wanted = formulaGrowsCard
       ? Math.min(
           Math.max(maxMeasurement.contentWidth, maxMeasurement.inlineFormulaWidth),
@@ -302,10 +304,15 @@ class LayoutBuilder {
               availableContent,
             )
           : Math.min(maxMeasurement.contentWidth, availableContent)
-        : Math.max(
-            this.options.minContentWidth,
-            Math.min(maxMeasurement.contentWidth, this.options.maxContentWidth),
-          );
+        : imageGrowsCard
+          ? Math.min(
+              Math.max(maxMeasurement.contentWidth, upscaledImageWidth),
+              availableContent,
+            )
+          : Math.max(
+              this.options.minContentWidth,
+              Math.min(maxMeasurement.contentWidth, this.options.maxContentWidth),
+            );
     const override =
       applyWidthFill && this.widthOverrides !== null
         ? this.widthOverrides.get(block.id)
@@ -576,6 +583,7 @@ class LayoutBuilder {
     const wantedChild = Math.max(
       this.options.minContentWidth,
       Math.min(childMax.contentWidth, this.options.maxContentWidth),
+      childMax.upscaledImageWidth ?? 0,
     );
     const fitsBand =
       rightContent >= this.options.minContentWidth - EPSILON &&
@@ -921,6 +929,7 @@ class LayoutBuilder {
           Math.min(max.contentWidth, this.options.maxContentWidth),
           max.minContentWidth,
           max.inlineFormulaWidth,
+          max.upscaledImageWidth ?? 0,
         ) + chrome;
       return Math.max(widest, Math.min(wanted, groupCeiling));
     }, 0);

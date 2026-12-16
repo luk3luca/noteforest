@@ -288,4 +288,76 @@ describe('page inline formula width (plan #12)', () => {
     expect(block.contentWidth).toBeCloseTo(DEFAULT_LAYOUT_OPTIONS.maxContentWidth, 6);
     expect(block.width).toBeLessThan(layout.geometry.contentWidthPx);
   });
+
+  it('widens a Page card for an upscaled image up to available content width without content-too-wide defects', () => {
+    const chrome = 2 * (DEFAULT_LAYOUT_OPTIONS.cardPadding + DEFAULT_LAYOUT_OPTIONS.cardBorder);
+    const makeUpscaledPort = (upscaledWidth: number): MeasurementPort => ({
+      measure(block: ContentBlock, mode: MeasurementMode): BlockMeasurement {
+        const contentWidth =
+          mode.kind === 'max-content'
+            ? upscaledWidth
+            : mode.kind === 'min-content'
+              ? 80
+              : mode.contentWidth;
+        const contentTop = DEFAULT_LAYOUT_OPTIONS.cardPadding + DEFAULT_LAYOUT_OPTIONS.cardBorder;
+        return {
+          blockId: block.id,
+          mode,
+          cardWidth: contentWidth + chrome,
+          contentWidth,
+          contentHeight: 200,
+          contentTop,
+          labelHeight: 0,
+          cardHeight:
+            contentTop +
+            200 +
+            DEFAULT_LAYOUT_OPTIONS.cardPadding +
+            DEFAULT_LAYOUT_OPTIONS.cardBorder,
+          maxContentWidth: upscaledWidth,
+          minContentWidth: 80,
+          inlineFormulaWidth: 0,
+          upscaledImageWidth: upscaledWidth,
+          segments: [
+            {
+              index: 0,
+              kind: 'image',
+              nodePath: [0],
+              y: 0,
+              height: 200,
+              breakableBefore: false,
+            },
+          ],
+          anchors: [],
+          tableColumns: {},
+          missingAssetIds: [],
+        };
+      },
+    });
+
+    const document = makeDocument([formulaBlock('img-block', 'x')]);
+    // 580 px > default maxContentWidth (420 px) but fits inside A4 content width.
+    const enlarged = layoutDocument(
+      document,
+      makeUpscaledPort(580),
+      {},
+      FIXTURE_PAGE_SETUP,
+      anchorViewFor(document),
+    );
+    expect(enlarged.blockById['img-block']!.contentWidth).toBeCloseTo(580, 5);
+    expect(enlarged.defects).toHaveLength(0);
+
+    // 900 px > A4 content width -> clamped cleanly to page width with zero defects.
+    const clamped = layoutDocument(
+      document,
+      makeUpscaledPort(900),
+      {},
+      FIXTURE_PAGE_SETUP,
+      anchorViewFor(document),
+    );
+    expect(clamped.blockById['img-block']!.width).toBeCloseTo(
+      clamped.geometry.contentWidthPx,
+      5,
+    );
+    expect(clamped.defects).toHaveLength(0);
+  });
 });

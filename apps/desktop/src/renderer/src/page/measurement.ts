@@ -45,6 +45,8 @@ interface IntrinsicWidths {
   maxHeight: number;
   /** Widest rendered inline formula outside a table cell (plan #12). */
   inlineFormulaWidth: number;
+  /** Widest explicitly upscaled image (`scale > 1`) in content px. */
+  upscaledImageWidth: number;
 }
 
 export interface DomPageMeasurement extends MeasurementPort {
@@ -176,6 +178,15 @@ function firstTablePaths(content: ContentNode): Array<{ key: string; node: Conte
 function widestInlineFormulaWidth(card: HTMLElement): number {
   let widest = 0;
   for (const element of card.querySelectorAll<HTMLElement>('.nf-math-inline')) {
+    if (element.closest('table') !== null) continue;
+    widest = Math.max(widest, element.getBoundingClientRect().width);
+  }
+  return widest;
+}
+
+function widestUpscaledImageWidth(card: HTMLElement): number {
+  let widest = 0;
+  for (const element of card.querySelectorAll<HTMLElement>('[data-image-upscaled="true"]')) {
     if (element.closest('table') !== null) continue;
     widest = Math.max(widest, element.getBoundingClientRect().width);
   }
@@ -317,6 +328,7 @@ export function createDomPageMeasurement(
     const maxWidth = Math.max(1, card.getBoundingClientRect().width - chrome);
     const maxHeight = card.getBoundingClientRect().height;
     const inlineFormulaWidth = widestInlineFormulaWidth(card);
+    const upscaledImageWidth = widestUpscaledImageWidth(card);
     card.classList.remove('nf-width-max');
     card.classList.add('nf-width-min');
     const minWidth = Math.max(1, card.getBoundingClientRect().width - chrome);
@@ -328,6 +340,7 @@ export function createDomPageMeasurement(
       min: Math.max(minWidth, inlineFormulaWidth),
       maxHeight,
       inlineFormulaWidth,
+      upscaledImageWidth,
     };
     intrinsicCache.set(key, widths);
     return widths;
@@ -510,6 +523,7 @@ export function createDomPageMeasurement(
       maxContentWidth: intrinsic.max,
       minContentWidth: intrinsic.min,
       inlineFormulaWidth: intrinsic.inlineFormulaWidth,
+      upscaledImageWidth: intrinsic.upscaledImageWidth,
       segments: measuredSegments,
       anchors,
       tableColumns,
@@ -540,6 +554,7 @@ export function createDomPageMeasurement(
       maxContentWidth: intrinsic.max,
       minContentWidth: intrinsic.min,
       inlineFormulaWidth: intrinsic.inlineFormulaWidth,
+      upscaledImageWidth: intrinsic.upscaledImageWidth,
       segments: [],
       anchors: [],
       tableColumns: {},

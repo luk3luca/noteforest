@@ -29,8 +29,10 @@ describe('image display scale helpers', () => {
     expect(scaleFromImageAttrs({ scale: 0.05 })).toBe(IMAGE_SCALE_MIN);
     expect(scaleFromImageAttrs({ scale: 0.5 })).toBe(0.5);
     expect(scaleFromImageAttrs({ scale: 0.666 })).toBe(0.67);
-    expect(scaleFromImageAttrs({ scale: 0.996 })).toBe(IMAGE_SCALE_MAX);
+    expect(scaleFromImageAttrs({ scale: 0.996 })).toBe(1);
+    expect(scaleFromImageAttrs({ scale: 1.25 })).toBe(1.25);
     expect(scaleFromImageAttrs({ scale: 1.5 })).toBe(IMAGE_SCALE_MAX);
+    expect(scaleFromImageAttrs({ scale: 2.2 })).toBe(IMAGE_SCALE_MAX);
   });
 
   it('snaps dragged ratios softly to standard presets and clamps bounds', () => {
@@ -38,9 +40,12 @@ describe('image display scale helpers', () => {
     expect(snapImageScale(0.515)).toBe(0.5);
     expect(snapImageScale(0.76)).toBe(0.75);
     expect(snapImageScale(0.985)).toBe(1);
+    expect(snapImageScale(1.24)).toBe(1.25);
+    expect(snapImageScale(1.49)).toBe(1.5);
     expect(snapImageScale(0.62)).toBe(0.62);
+    expect(snapImageScale(1.37)).toBe(1.37);
     expect(snapImageScale(0.02)).toBe(IMAGE_SCALE_MIN);
-    expect(snapImageScale(1.4)).toBe(IMAGE_SCALE_MAX);
+    expect(snapImageScale(1.9)).toBe(IMAGE_SCALE_MAX);
   });
 
   it('sets and clears scale in canonical block content while preserving other attrs', () => {
@@ -72,6 +77,9 @@ describe('image display scale helpers', () => {
 
     const reset = contentWithImageScale(scaled, [0], 1);
     expect(reset.children?.[0]?.attrs).not.toHaveProperty('scale');
+
+    const upscaled = contentWithImageScale(doc, [0], 1.5);
+    expect(upscaled.children?.[0]?.attrs?.['scale']).toBe(1.5);
 
     const cleared = contentWithImageScale(scaled, [0], null);
     expect(cleared.children?.[0]?.attrs).not.toHaveProperty('scale');
@@ -133,6 +141,25 @@ describe('scaled image rendering across StaticBlockContent and Page/PDF segments
     expect(croppedSegs[0]!.html).toContain(
       'width:calc(min(800px, var(--nf-page-max-card-width) - 2 * var(--nf-page-card-padding)) * 0.75);',
     );
+
+    const upscaled: ContentNode = {
+      type: 'doc',
+      children: [
+        {
+          type: 'image',
+          attrs: { assetId: 'img-1', alt: 'Chart', width: 800, height: 400, scale: 1.5 },
+        },
+      ],
+    };
+    const upscaledSegs = buildSegments(
+      { id: 'blk-1', content: upscaled },
+      { assets: { 'img-1': 'noteforest-asset://img-1' } },
+    );
+    expect(upscaledSegs[0]!.html).toContain('data-image-scale="1.5"');
+    expect(upscaledSegs[0]!.html).toContain('data-image-upscaled="true"');
+    expect(upscaledSegs[0]!.html).toContain(
+      'width:calc(min(800px, var(--nf-page-max-card-width) - 2 * var(--nf-page-card-padding)) * 1.5);height:auto;',
+    );
   });
 
   it('renders scaled image frame width in StaticBlockContent and omits it at 100%', () => {
@@ -172,6 +199,27 @@ describe('scaled image rendering across StaticBlockContent and Page/PDF segments
       }),
     );
     expect(fullHtml).not.toContain('data-image-scale');
+    expect(fullHtml).not.toContain('data-image-upscaled');
+
+    const upscaledContent: ContentNode = {
+      type: 'doc',
+      children: [
+        {
+          type: 'image',
+          attrs: { assetId: 'img-1', alt: 'Photo', width: 600, height: 400, scale: 1.25 },
+        },
+      ],
+    };
+    const upscaledHtml = renderToStaticMarkup(
+      createElement(StaticBlockContent, {
+        content: upscaledContent,
+        blockId: 'blk-1',
+        assets: { 'img-1': { id: 'img-1', mime: 'image/png', filename: 'a.png', sha256: 'abc', bytes: 10 } },
+      }),
+    );
+    expect(upscaledHtml).toContain('data-image-scale="1.25"');
+    expect(upscaledHtml).toContain('data-image-upscaled="true"');
+    expect(upscaledHtml).toContain('calc(min(600px, var(--nf-image-base-width)) * 1.25)');
   });
 });
 

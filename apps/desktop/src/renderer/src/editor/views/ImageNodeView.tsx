@@ -559,9 +559,9 @@ export function ImageNodeView({ node, editor, getPos }: NodeViewProps): JSX.Elem
 
   const commitImageScale = (next: number): void => {
     if (runtime === null || location === null) return;
-    const normalized = next >= 0.995 ? 1 : next;
+    const normalized = Math.abs(next - 1) < 0.005 ? 1 : next;
     if (Math.abs(normalized - committedScale) < 0.005) return;
-    void runtime.setImageScale(blockId, nodePath, normalized >= 0.995 ? null : normalized);
+    void runtime.setImageScale(blockId, nodePath, normalized === 1 ? null : normalized);
   };
 
   const onResizePointerDown = (event: ReactPointerEvent<HTMLDivElement>): void => {
@@ -621,9 +621,10 @@ export function ImageNodeView({ node, editor, getPos }: NodeViewProps): JSX.Elem
         className="nf-image-frame"
         ref={frameRef}
         data-image-frame={assetId}
-        data-image-scale={displayScale < 1 ? String(displayScale) : undefined}
+        data-image-scale={displayScale !== 1 ? String(displayScale) : undefined}
+        data-image-upscaled={displayScale > 1 ? 'true' : undefined}
         style={
-          displayScale < 1
+          displayScale !== 1
             ? {
                 width:
                   width !== undefined
