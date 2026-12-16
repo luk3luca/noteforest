@@ -57,6 +57,17 @@ describe('Obsidian writing UX helpers', () => {
     // Real rich HTML or internal ProseMirror slices stay on the HTML paste path.
     expect(shouldPreferMarkdownOverHtml('<ul><li>Forward</li></ul>')).toBe(false);
     expect(shouldPreferMarkdownOverHtml('<p data-pm-slice="1 1 []">- Forward</p>')).toBe(false);
+
+    // Indented prose followed immediately by a single-line $$ block formula.
+    const indentedMath = [
+      '  tale che',
+      '  $$Result(S, \\langle o \\rangle) = \\begin{cases} (S \\cup add(o) \\setminus del(o)) & pre(o) \\subseteq S \\\\ undefined & otherwise \\end{cases}$$',
+    ].join('\n');
+    expect(looksLikeRichMarkdown(indentedMath)).toBe(true);
+    const parsedMath = parseMarkdown(dedentMarkdownPaste(indentedMath));
+    expect(parsedMath.content.map((n) => n.type)).toEqual(['paragraph', 'blockMath']);
+    expect(parsedMath.content[1]?.attrs?.['latex']).toContain('\\begin{cases}');
+    expect(parsedMath.content[1]?.attrs?.['latex']).toContain('\\\\ undefined');
   });
 
   it('filters slash menu items by label and keyword', () => {
