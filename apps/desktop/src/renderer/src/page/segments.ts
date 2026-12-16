@@ -325,12 +325,15 @@ function imageHtml(node: ContentNode, options: SegmentOptions): string {
   const scale = scaleFromImageAttrs(node.attrs);
   const imageAlign = alignFromImageAttrs(node.attrs);
   const scaledWidthCss =
-    scale < 1
+    scale !== 1
       ? width !== undefined
         ? `calc(min(${Math.round(width)}px, var(--nf-page-max-card-width) - 2 * var(--nf-page-card-padding)) * ${scale})`
         : `calc((var(--nf-page-max-card-width) - 2 * var(--nf-page-card-padding)) * ${scale})`
       : null;
-  const scaleAttr = scale < 1 ? ` data-image-scale=${attr(String(scale))}` : '';
+  const scaleAttr =
+    scale !== 1
+      ? ` data-image-scale=${attr(String(scale))}${scale > 1 ? ' data-image-upscaled="true"' : ''}`
+      : '';
   const alignAttr = imageAlign === 'center' ? ' data-image-align="center"' : '';
   const isCropped =
     crop.x > 0 || crop.y > 0 || crop.width < 1 || crop.height < 1;

@@ -924,6 +924,16 @@
   max-width: max(var(--nf-top-level-max-width), 720px);
 }
 
+/* Upscaled images (> 100%) widen their card up to 1.5x the standard measure so
+   125% / 150% presets genuinely enlarge the image in Continuous. */
+.nf-block-body:has([data-image-upscaled="true"]) {
+  max-width: calc(var(--nf-child-max-width) * 1.5);
+}
+
+.nf-block-body[data-top-level="true"]:has([data-image-upscaled="true"]) {
+  max-width: calc(var(--nf-top-level-max-width) * 1.5);
+}
+
 .nf-block-body[data-wide-fit="true"],
 .nf-block-body[data-wide-fit="true"][data-top-level="true"] {
   max-width: none;

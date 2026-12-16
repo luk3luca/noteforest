@@ -594,9 +594,10 @@ function renderImage(node: ContentNode, context: RenderContext, key: string): Re
       <div
         className="nf-image-frame"
         data-image-frame={assetId}
-        data-image-scale={scale < 1 ? String(scale) : undefined}
+        data-image-scale={scale !== 1 ? String(scale) : undefined}
+        data-image-upscaled={scale > 1 ? 'true' : undefined}
         style={
-          scale < 1
+          scale !== 1
             ? {
                 width:
                   width !== undefined

@@ -152,6 +152,13 @@ export interface BlockMeasurement {
    * keeps the existing `content-too-wide` defect (plan #12).
    */
   inlineFormulaWidth: number;
+  /**
+   * Widest explicitly upscaled image (`scale > 1`) in the block, in content px;
+   * absent or 0 when the block has none. Unlike `inlineFormulaWidth`, this
+   * never raises `minContentWidth`: the card widens up to `availableContent`
+   * when space permits, and scales back down cleanly if constrained.
+   */
+  upscaledImageWidth?: number;
   segments: MeasuredSegment[];
   anchors: MeasuredAnchor[];
   /** Table path key -> fixed column widths in px, content-box relative. */

@@ -207,7 +207,7 @@ export function contentWithImageCrop(
   });
 }
 
-/** Set or clear the relative display scale (0.15..1) on the image at `path`. */
+/** Set or clear the relative display scale (0.15..1.5) on the image at `path`. */
 export function contentWithImageScale(
   content: ContentNode,
   path: readonly number[],
@@ -216,11 +216,16 @@ export function contentWithImageScale(
   return withNodeAtPath(content, path, (node) => {
     if (node.type !== 'image') return node;
     const attrs = { ...(node.attrs ?? {}) };
-    if (scale === null || !Number.isFinite(scale) || scale >= 0.995) {
+    if (scale === null || !Number.isFinite(scale) || Math.abs(scale - 1) < 0.005) {
       delete attrs['scale'];
     } else {
-      const clamped = Math.max(0.15, Math.min(1, scale));
-      attrs['scale'] = Math.round(clamped * 100) / 100;
+      const clamped = Math.max(0.15, Math.min(1.5, scale));
+      const rounded = Math.round(clamped * 100) / 100;
+      if (Math.abs(rounded - 1) < 0.005) {
+        delete attrs['scale'];
+      } else {
+        attrs['scale'] = rounded;
+      }
     }
     return { ...node, attrs };
   });
