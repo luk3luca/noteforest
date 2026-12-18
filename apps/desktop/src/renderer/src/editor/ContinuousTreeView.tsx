@@ -40,6 +40,7 @@ import {
 import { calloutLaneWidth, GEOMETRY, placeCallout } from '../lib/geometry';
 import { structureIndexFor } from '../lib/structure-cache';
 import { blockAccentFromContent } from '../lib/block-accent';
+import { computeDragScrollVelocity, dragGhostLabel } from '../lib/drag-scroll';
 import {
   ancestorPath,
   anchoredChildBranches,
@@ -1339,20 +1340,92 @@ const BlockCard = memo(function BlockCard({
     setDragBlockId(source);
     runtime.selectBlock(source);
     document.body.classList.add('nf-dragging-block');
+
+    const sourceCard = cardRef.current;
+    sourceCard?.setAttribute('data-dragging', 'true');
+
+    // Count descendants in the dragged subtree so the ghost badge shows how many
+    // attached branches move with this block.
+    const countDescendants = (id: string): number => {
+      const seen = new Set<string>([id]);
+      const queue = [id];
+      while (queue.length > 0) {
+        const current = queue.shift()!;
+        for (const branch of Object.values(runtime.document.branches)) {
+          if (branch.role !== 'primary' || branch.source.blockId !== current) continue;
+          if (!seen.has(branch.targetBlockId)) {
+            seen.add(branch.targetBlockId);
+            queue.push(branch.targetBlockId);
+          }
+        }
+      }
+      return seen.size - 1;
+    };
+    const rawSnippet =
+      sourceCard?.querySelector<HTMLElement>('.nf-block-prose')?.innerText ??
+      (runtime.document.blocks[source] ? blockTitle(runtime.document.blocks[source]) : '');
+    const ghostInfo = dragGhostLabel(rawSnippet, countDescendants(source));
+
+    const ghost = document.createElement('div');
+    ghost.className = 'nf-drag-ghost';
+    ghost.setAttribute('aria-hidden', 'true');
+    const gripEl = document.createElement('span');
+    gripEl.className = 'nf-drag-ghost-grip';
+    gripEl.textContent = '⋮⋮';
+    const titleEl = document.createElement('span');
+    titleEl.className = 'nf-drag-ghost-title';
+    titleEl.textContent = ghostInfo.title;
+    ghost.append(gripEl, titleEl);
+    if (ghostInfo.badge !== null) {
+      const badgeEl = document.createElement('span');
+      badgeEl.className = 'nf-drag-ghost-badge';
+      badgeEl.textContent = ghostInfo.badge;
+      ghost.append(badgeEl);
+    }
+    const modeEl = document.createElement('span');
+    modeEl.className = 'nf-drag-ghost-mode';
+    modeEl.hidden = true;
+    ghost.append(modeEl);
+    const positionGhost = (x: number, y: number): void => {
+      ghost.style.transform = `translate3d(${Math.round(x + 14)}px, ${Math.round(y - 16)}px, 0)`;
+    };
+    positionGhost(event.clientX, event.clientY);
+    document.body.append(ghost);
+
+    const scrollContainer = sourceCard?.closest<HTMLElement>('.nf-editor-scroll') ?? null;
+    let pointerX = event.clientX;
+    let pointerY = event.clientY;
+    let scrollRaf = 0;
+
     const clearHint = (): void => {
       for (const element of document.querySelectorAll<HTMLElement>('[data-drop]')) {
         element.removeAttribute('data-drop');
       }
     };
+    const updateDropModePill = (mode: 'before' | 'after' | 'child' | null): void => {
+      if (mode === null) {
+        modeEl.hidden = true;
+        modeEl.textContent = '';
+        return;
+      }
+      modeEl.hidden = false;
+      modeEl.textContent = mode === 'child' ? 'As child' : mode === 'before' ? 'Before' : 'After';
+    };
     let finished = false;
     const teardown = (): void => {
       if (finished) return;
       finished = true;
+      if (scrollRaf !== 0) {
+        cancelAnimationFrame(scrollRaf);
+        scrollRaf = 0;
+      }
       document.removeEventListener('pointermove', onPointerMove);
       document.removeEventListener('pointerup', onPointerUp);
       document.removeEventListener('pointercancel', onPointerCancel);
       window.removeEventListener('blur', onWindowBlur);
       document.body.classList.remove('nf-dragging-block');
+      sourceCard?.removeAttribute('data-dragging');
+      ghost.remove();
       clearHint();
       setDragBlockId(null);
       bindings.setDragSource(null);
@@ -1378,18 +1451,43 @@ const BlockCard = memo(function BlockCard({
       }
       return null;
     };
-    const onPointerMove = (moveEvent: globalThis.PointerEvent): void => {
-      if (finished) return;
+    const updateDropTarget = (clientX: number, clientY: number): void => {
       clearHint();
-      const element = document.elementFromPoint(moveEvent.clientX, moveEvent.clientY);
+      const element = document.elementFromPoint(clientX, clientY);
       const card =
         element instanceof HTMLElement ? element.closest<HTMLElement>('[data-block-card]') : null;
-      if (card === null) return;
+      if (card === null) {
+        updateDropModePill(null);
+        return;
+      }
       const target = card.dataset['blockCard'];
       const rect = card.getBoundingClientRect();
-      const mode = resolveDropMode(target, rect, moveEvent.clientX, moveEvent.clientY);
+      const mode = resolveDropMode(target, rect, clientX, clientY);
+      updateDropModePill(mode);
       if (mode === null) return;
       card.setAttribute('data-drop', mode);
+    };
+    const tickAutoScroll = (): void => {
+      scrollRaf = 0;
+      if (finished || scrollContainer === null) return;
+      const rect = scrollContainer.getBoundingClientRect();
+      const { dx, dy } = computeDragScrollVelocity({ x: pointerX, y: pointerY }, rect);
+      if (dx !== 0 || dy !== 0) {
+        scrollContainer.scrollLeft += dx;
+        scrollContainer.scrollTop += dy;
+        updateDropTarget(pointerX, pointerY);
+      }
+      scrollRaf = requestAnimationFrame(tickAutoScroll);
+    };
+    if (scrollContainer !== null) {
+      scrollRaf = requestAnimationFrame(tickAutoScroll);
+    }
+    const onPointerMove = (moveEvent: globalThis.PointerEvent): void => {
+      if (finished) return;
+      pointerX = moveEvent.clientX;
+      pointerY = moveEvent.clientY;
+      positionGhost(pointerX, pointerY);
+      updateDropTarget(pointerX, pointerY);
     };
     const onPointerUp = (upEvent: globalThis.PointerEvent): void => {
       if (finished) return;

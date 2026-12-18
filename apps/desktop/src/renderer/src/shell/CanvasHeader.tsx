@@ -6,6 +6,7 @@ import { shortcutHint } from '../../../shared/shortcuts';
 import { redoActive, undoActive } from '../actions';
 import { exportActiveDocument } from '../export/export-flow';
 import { FindBar } from './FindBar';
+import { CanvasFormatBar } from './CanvasFormatBar';
 import { PagePosition } from './PagePosition';
 import { ViewControls, ZoomControls } from './ViewControls';
 
@@ -102,6 +103,7 @@ export function CanvasHeader({
         </>
       )}
       <div className="nf-header-spacer" />
+      <CanvasFormatBar runtime={runtime} editingEnabled={editingEnabled} />
       <FindBar />
       <div className="nf-header-spacer" />
       <PagePosition />

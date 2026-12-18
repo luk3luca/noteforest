@@ -104,6 +104,7 @@ export function Workspace(): JSX.Element {
   const snapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastWidth = useRef(sidebarWidth);
   const dragging = useRef(false);
+  const [resizingSidebar, setResizingSidebar] = useState(false);
   const [narrowExpanded, setNarrowExpanded] = useState(false);
   useRegistry();
   // The status panel belongs to the active document only and lives outside the
@@ -158,12 +159,14 @@ export function Workspace(): JSX.Element {
     const onPointerDown = (event: PointerEvent): void => {
       if (!isSeparator(event.target)) return;
       dragging.current = true;
+      setResizingSidebar(true);
       clearSnap();
     };
     const onPointerUp = (event: PointerEvent): void => {
       if (!dragging.current) return;
       if (!isSeparator(event.target) && event.type === 'pointercancel') return;
       dragging.current = false;
+      setResizingSidebar(false);
       const panelWidth = panelRef.current?.getSize().inPixels ?? lastWidth.current;
       const contentWidth = sidebarContentWidth(panelWidth);
       if (contentWidth >= SIDEBAR_MIN_WIDTH) {
@@ -264,7 +267,11 @@ export function Workspace(): JSX.Element {
   );
 
   return (
-    <div className="nf-workspace-shell" data-rail={rail ? 'true' : 'false'}>
+    <div
+      className="nf-workspace-shell"
+      data-rail={rail ? 'true' : 'false'}
+      data-resizing-sidebar={resizingSidebar ? 'true' : undefined}
+    >
       <FindController />
       <Group
         orientation="horizontal"
