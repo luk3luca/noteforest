@@ -161,6 +161,86 @@ html[data-platform="linux"] .nf-titlebar {
   color: var(--text-2);
 }
 
+.nf-header-button[aria-pressed="true"] {
+  background: var(--surface-3);
+  color: var(--text-1);
+}
+
+.nf-header-format {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow: hidden;
+  flex-shrink: 1;
+}
+
+.nf-header-swatches {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.nf-header-swatch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-control);
+  transition: background 120ms var(--motion);
+}
+
+.nf-header-swatch:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.nf-header-swatch[aria-pressed="true"] {
+  background: var(--surface-3);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.nf-header-swatch:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.nf-header-format-link {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.nf-header-link-input {
+  width: 200px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--border-2);
+  border-radius: var(--radius-control);
+  background: var(--surface-1);
+  color: var(--text-1);
+  font-size: calc(12px * var(--ui-scale));
+}
+
+.nf-header-link-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.nf-header-link-apply {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+  color: var(--text-1);
+  font-size: calc(11.5px * var(--ui-scale));
+}
+
+.nf-header-link-apply:hover {
+  background: var(--surface-3);
+}
+
 .nf-header-divider {
   flex: none;
   width: 1px;
@@ -480,6 +560,29 @@ html[data-platform="linux"] .nf-titlebar {
 
 .nf-sidebar-panel > .nf-sidebar {
   flex: 1 1 auto;
+}
+
+/* Keep the sidebar compact while reading/writing on the canvas, and smoothly
+   widen it on hover or keyboard focus without reflowing the canvas. */
+.nf-workspace-shell[data-rail="false"] .nf-sidebar-panel {
+  position: relative;
+  overflow: visible !important;
+  z-index: 10;
+}
+
+.nf-workspace-shell[data-rail="false"] .nf-sidebar-panel > .nf-sidebar {
+  flex: none;
+  width: 100%;
+  transition: width 180ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 180ms ease;
+}
+
+.nf-workspace-shell[data-rail="false"]:not([data-resizing-sidebar="true"]) .nf-sidebar-panel:has(.nf-sidebar:hover, .nf-sidebar:focus-within) {
+  z-index: 30;
+}
+
+.nf-workspace-shell[data-rail="false"]:not([data-resizing-sidebar="true"]) .nf-sidebar-panel > .nf-sidebar:is(:hover, :focus-within) {
+  width: max(100%, min(calc(100% + 96px), 400px));
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22), 0 2px 8px rgba(0, 0, 0, 0.12);
 }
 
 .nf-main-panel {

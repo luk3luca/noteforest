@@ -248,6 +248,7 @@ export class DocumentRuntime {
   private readonly projection: EditorProjection;
 
   private readonly listeners = new Set<() => void>();
+  private readonly editorListeners = new Set<() => void>();
 
   /** Save/autosave/flush lifecycle; the runtime wires it to the session queue. */
   private readonly saves: SaveCoordinator;
@@ -603,6 +604,18 @@ export class DocumentRuntime {
     for (const listener of this.listeners) listener();
   }
 
+  /** Lightweight subscription fired only when the mounted TipTap editor changes. */
+  subscribeActiveEditor(listener: () => void): () => void {
+    this.editorListeners.add(listener);
+    return () => {
+      this.editorListeners.delete(listener);
+    };
+  }
+
+  private notifyEditorListeners(): void {
+    for (const listener of this.editorListeners) listener();
+  }
+
   /**
    * Legacy repair: give every empty chapter one top-level block. Empty
    * chapters are now valid and render with an "Add top-level block" row; this
@@ -672,6 +685,7 @@ export class DocumentRuntime {
 
   attachEditor(editor: Editor | null): void {
     this.projection.attach(editor);
+    this.notifyEditorListeners();
   }
 
   setSingleBlockMode(enabled: boolean): void {
@@ -694,6 +708,7 @@ export class DocumentRuntime {
     this.projection.attach(editor);
     if (blockId === null && editor === null) {
       setEditorSelectedBlock(this, this.selectedBlockId, false);
+      this.notifyEditorListeners();
       return;
     }
     if (blockId !== null) this.selectedBlockId = blockId;
@@ -701,6 +716,7 @@ export class DocumentRuntime {
     if (editor !== null) {
       setEditorSelectedBlock(editor, blockId, true);
     }
+    this.notifyEditorListeners();
   }
 
   commitActiveBlockContent(blockId: string, content: ContentNode): void {
