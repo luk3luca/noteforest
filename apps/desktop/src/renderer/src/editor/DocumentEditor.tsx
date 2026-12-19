@@ -33,7 +33,7 @@ import {
   visibleBlockIds,
 } from '../lib/tree';
 import { contentBounds, fitZoom } from '../lib/placement';
-import { canReparentBlock, canReorderSibling } from '../lib/reorder';
+import { canDropBesideBlock, canReparentBlock, canReorderSibling } from '../lib/reorder';
 import { GEOMETRY } from '../lib/geometry';
 import { EdgeLayer } from './edges/EdgeLayer';
 import { useBlockRects } from './edges/useBlockRects';
@@ -472,7 +472,7 @@ function EditorSurface({
         });
       },
       canReorder: (sourceId: string, targetId: string) =>
-        canReorderSibling(runtime.document, sourceId, targetId),
+        canDropBesideBlock(runtime.document, sourceId, targetId),
       canReparent: (sourceId: string, targetId: string) =>
         canReparentBlock(runtime.document, sourceId, targetId),
       dropOnBlock: (
@@ -488,8 +488,20 @@ function EditorSurface({
             });
           return;
         }
+        if (canReorderSibling(runtime.document, sourceId, targetId)) {
+          void runtime
+            .moveBlockBeforeOrAfter(sourceId, targetId, mode === 'after')
+            .then((outcome) => {
+              if (!outcome.ok) toast.error(outcome.message ?? 'Could not move the block.');
+            });
+          return;
+        }
         void runtime
-          .moveBlockBeforeOrAfter(sourceId, targetId, mode === 'after')
+          .moveBlock(sourceId, {
+            kind: 'sibling',
+            siblingBlockId: targetId,
+            after: mode === 'after',
+          })
           .then((outcome) => {
             if (!outcome.ok) toast.error(outcome.message ?? 'Could not move the block.');
           });

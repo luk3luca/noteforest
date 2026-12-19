@@ -1,7 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { computeDragScrollVelocity, dragGhostLabel } from '../src/renderer/src/lib/drag-scroll';
+import { createDocument, executeCommand } from '@noteforest/core';
+import {
+  computeDragScrollVelocity,
+  dragGhostLabel,
+  resolveBlockDropMode,
+} from '../src/renderer/src/lib/drag-scroll';
+import { canDropBesideBlock } from '../src/renderer/src/lib/reorder';
 
 describe('block drag auto-scroll and ghost label', () => {
   const viewport = { left: 100, top: 50, right: 900, bottom: 650 };
@@ -40,6 +46,57 @@ describe('block drag auto-scroll and ghost label', () => {
     expect(long.title.endsWith('…')).toBe(true);
     expect(long.title.length).toBeLessThanOrEqual(42);
     expect(long.badge).toBe('+4 branches');
+  });
+
+  it('resolves before, after, and child drop zones directly on a card', () => {
+    const card = { left: 100, top: 100, right: 300, bottom: 200 };
+    const both = { canDropBeside: true, canReparent: true };
+    expect(resolveBlockDropMode(card, { x: 150, y: 120 }, both)).toBe('before');
+    expect(resolveBlockDropMode(card, { x: 150, y: 180 }, both)).toBe('after');
+    expect(resolveBlockDropMode(card, { x: 280, y: 150 }, both)).toBe('child');
+  });
+
+  it('allows direct cross-parent before/after drop in one step while rejecting illegal moves', () => {
+    let doc = createDocument({ title: 'Test' });
+    const chapterId = doc.chapters[0]!.id;
+    doc = executeCommand(doc, {
+      type: 'block.create',
+      blockId: 'root-1',
+      placement: { kind: 'top-level', chapterId },
+    }).document!;
+    const root1 = 'root-1';
+    doc = executeCommand(doc, {
+      type: 'block.create',
+      blockId: 'root-2',
+      placement: { kind: 'top-level', chapterId },
+    }).document!;
+    doc = executeCommand(doc, {
+      type: 'block.create',
+      blockId: 'child-a',
+      placement: { kind: 'child', parentBlockId: root1 },
+    }).document!;
+    doc = executeCommand(doc, {
+      type: 'block.create',
+      blockId: 'child-b',
+      placement: { kind: 'child', parentBlockId: root1 },
+    }).document!;
+
+    // Moving `root-2` directly before `child-b` (cross-parent reparent + exact index in 1 step).
+    expect(canDropBesideBlock(doc, 'root-2', 'child-b')).toBe(true);
+    // Cannot drop a parent next to its own child (would create a cycle).
+    expect(canDropBesideBlock(doc, root1, 'child-a')).toBe(false);
+
+    const moved = executeCommand(doc, {
+      type: 'block.move',
+      blockId: 'root-2',
+      to: { kind: 'sibling', siblingBlockId: 'child-b', after: false },
+    });
+    expect(moved.ok).toBe(true);
+    const orderedChildren = Object.values(moved.document!.branches)
+      .filter((b) => b.role === 'primary' && b.source.blockId === root1)
+      .sort((a, b) => a.order.localeCompare(b.order))
+      .map((b) => b.targetBlockId);
+    expect(orderedChildren).toEqual(['child-a', 'root-2', 'child-b']);
   });
 });
 

@@ -2796,7 +2796,10 @@ export class DocumentRuntime {
 
   async moveBlock(
     blockId: string,
-    target: { kind: 'top-level'; chapterId: string } | { kind: 'child'; parentBlockId: string },
+    target:
+      | { kind: 'top-level'; chapterId: string }
+      | { kind: 'child'; parentBlockId: string }
+      | { kind: 'sibling'; siblingBlockId: string; after?: boolean },
   ): Promise<ApplyOutcome> {
     return this.session.queue.run(async () => {
       const oldParent = parentIdOf(this.document, blockId);
@@ -2804,10 +2807,7 @@ export class DocumentRuntime {
       const result = await this.runCommandInternal({
         type: 'block.move',
         blockId,
-        to:
-          target.kind === 'child'
-            ? { kind: 'child', parentBlockId: target.parentBlockId }
-            : { kind: 'top-level', chapterId: target.chapterId },
+        to: target,
       });
       if (!result.ok || result.document === undefined) {
         return failedOutcome(result, 'The block wasn’t moved.');

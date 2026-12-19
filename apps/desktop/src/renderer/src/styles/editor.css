@@ -953,22 +953,24 @@
 .nf-block-body[data-drop="after"]::after {
   left: 0;
   right: 0;
-  height: 2px;
+  height: 3px;
+  border-radius: 2px;
 }
 
 .nf-block-body[data-drop="before"]::after {
-  top: -13px;
+  top: -7px;
 }
 
 .nf-block-body[data-drop="after"]::after {
-  bottom: -13px;
+  bottom: -7px;
 }
 
 .nf-block-body[data-drop="child"]::after {
   top: 0;
   bottom: 0;
-  right: -13px;
-  width: 2px;
+  right: -7px;
+  width: 3px;
+  border-radius: 2px;
 }
 
 .nf-block-prose {
