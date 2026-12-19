@@ -94,7 +94,53 @@ const CanonicalImage = Image.extend({
       },
       crop: {
         default: null,
-        rendered: false,
+        parseHTML: (element: HTMLElement) => {
+          const raw = element.getAttribute('data-crop');
+          if (raw === null) return null;
+          try {
+            const parsed = JSON.parse(raw) as Record<string, unknown>;
+            const { x, y, width, height } = parsed;
+            if (
+              typeof x === 'number' &&
+              typeof y === 'number' &&
+              typeof width === 'number' &&
+              typeof height === 'number' &&
+              Number.isFinite(x) &&
+              Number.isFinite(y) &&
+              Number.isFinite(width) &&
+              Number.isFinite(height) &&
+              x >= 0 &&
+              y >= 0 &&
+              width > 0 &&
+              height > 0 &&
+              x + width <= 1 + 1e-6 &&
+              y + height <= 1 + 1e-6
+            ) {
+              return { x, y, width, height };
+            }
+          } catch {
+            // Ignore malformed crop JSON.
+          }
+          return null;
+        },
+        renderHTML: (attributes: Record<string, unknown>) => {
+          const crop = attributes['crop'] as
+            | { x?: number; y?: number; width?: number; height?: number }
+            | null
+            | undefined;
+          if (
+            crop !== null &&
+            crop !== undefined &&
+            typeof crop.x === 'number' &&
+            typeof crop.y === 'number' &&
+            typeof crop.width === 'number' &&
+            typeof crop.height === 'number' &&
+            (crop.x > 0 || crop.y > 0 || crop.width < 1 || crop.height < 1)
+          ) {
+            return { 'data-crop': JSON.stringify(crop) };
+          }
+          return {};
+        },
       },
       scale: {
         default: null,
@@ -102,7 +148,10 @@ const CanonicalImage = Image.extend({
           const raw = element.getAttribute('data-scale');
           if (raw === null) return null;
           const value = Number(raw);
-          return Number.isFinite(value) && value >= 0.15 && value < 0.995
+          return Number.isFinite(value) &&
+            value >= 0.15 &&
+            value <= 1.5 &&
+            Math.abs(value - 1) >= 0.005
             ? Math.round(value * 100) / 100
             : null;
         },
@@ -110,7 +159,8 @@ const CanonicalImage = Image.extend({
           typeof attributes['scale'] === 'number' &&
           Number.isFinite(attributes['scale']) &&
           attributes['scale'] >= 0.15 &&
-          attributes['scale'] < 0.995
+          attributes['scale'] <= 1.5 &&
+          Math.abs(attributes['scale'] - 1) >= 0.005
             ? { 'data-scale': String(attributes['scale']) }
             : {},
       },

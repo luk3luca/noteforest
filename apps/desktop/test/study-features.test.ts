@@ -6,6 +6,7 @@ import {
   stripCanonicalAnchors,
 } from '../src/renderer/src/lib/block-accent';
 import { chapterBlockIds, chapterStats } from '../src/renderer/src/lib/tree';
+import { DocumentRuntime } from '../src/renderer/src/state/runtime';
 
 function sampleDoc(): Document {
   return {
@@ -105,5 +106,34 @@ describe('study power features', () => {
     expect(chapterStats(doc, 'ch-1')).toEqual({ blocks: 2, words: 8 });
     expect(chapterStats(doc, 'ch-2')).toEqual({ blocks: 1, words: 1 });
     expect(chapterStats(doc, 'missing')).toEqual({ blocks: 0, words: 0 });
+  });
+
+  it('toggles view-only chapter collapse and auto-expands on ancestor reveal or expandAll', () => {
+    const doc = sampleDoc();
+    const runtime = new DocumentRuntime(
+      {
+        packagePath: '/tmp/test.nf',
+        document: doc,
+        status: 'writable',
+        readOnlyReason: null,
+        assets: {},
+        lock: { state: 'acquired' },
+        warnings: [],
+      },
+      [],
+      null,
+    );
+    expect(runtime.isChapterCollapsed('ch-1')).toBe(false);
+    runtime.toggleChapterCollapse('ch-1');
+    expect(runtime.isChapterCollapsed('ch-1')).toBe(true);
+    // Navigating to a block inside a collapsed chapter auto-expands that chapter.
+    expect(runtime.expandAncestors('b-2')).toBe(true);
+    expect(runtime.isChapterCollapsed('ch-1')).toBe(false);
+    // expandAll clears collapsed chapters too.
+    runtime.toggleChapterCollapse('ch-1');
+    runtime.toggleChapterCollapse('ch-2');
+    expect(runtime.expandAll()).toBeGreaterThanOrEqual(2);
+    expect(runtime.isChapterCollapsed('ch-1')).toBe(false);
+    expect(runtime.isChapterCollapsed('ch-2')).toBe(false);
   });
 });
