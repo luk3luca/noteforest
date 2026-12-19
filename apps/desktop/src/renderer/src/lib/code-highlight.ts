@@ -15,9 +15,25 @@
 
 import type { Element, RootContent, Text } from 'hast';
 import { createLowlight, common } from 'lowlight';
+import lisp from 'highlight.js/lib/languages/lisp';
+import prolog from 'highlight.js/lib/languages/prolog';
+import scheme from 'highlight.js/lib/languages/scheme';
+import haskell from 'highlight.js/lib/languages/haskell';
+import latex from 'highlight.js/lib/languages/latex';
+import ocaml from 'highlight.js/lib/languages/ocaml';
+import matlab from 'highlight.js/lib/languages/matlab';
 
 /** The one lowlight instance shared by the editor and the Page renderer. */
-export const lowlight = createLowlight(common);
+export const lowlight = createLowlight({
+  ...common,
+  lisp,
+  prolog,
+  scheme,
+  haskell,
+  latex,
+  ocaml,
+  matlab,
+});
 
 /** A token-anchor occurrence inside one code line, in UTF-16 offsets. */
 export interface CodeAnchorSpan {
@@ -254,7 +270,15 @@ export function highlightCodeLineHtml(
       ? lowlight.highlight(language, line)
       : lowlight.highlightAuto(line);
     const runs: HighlightRun[] = [];
-    collectRuns(root.children, [], spans, { offset: 0 }, runs);
+    const state = { offset: 0 };
+    collectRuns(root.children, [], spans, state, runs);
+    // `lowlight.highlightAuto` returns `children: []` when relevance is 0,
+    // which would silently erase the entire line on Static/Page/PDF surfaces.
+    // Never lose a single character: fall back to plain HTML if the emitted
+    // length does not match the input line.
+    if (state.offset !== line.length) {
+      return plainLineHtml(line, spans);
+    }
     return emitRuns(runs);
   } catch {
     return plainLineHtml(line, spans);
