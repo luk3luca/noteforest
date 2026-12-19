@@ -40,7 +40,11 @@ import {
 import { calloutLaneWidth, GEOMETRY, placeCallout } from '../lib/geometry';
 import { structureIndexFor } from '../lib/structure-cache';
 import { blockAccentFromContent } from '../lib/block-accent';
-import { computeDragScrollVelocity, dragGhostLabel } from '../lib/drag-scroll';
+import {
+  computeDragScrollVelocity,
+  dragGhostLabel,
+  resolveBlockDropMode,
+} from '../lib/drag-scroll';
 import {
   ancestorPath,
   anchoredChildBranches,
@@ -1438,18 +1442,14 @@ const BlockCard = memo(function BlockCard({
       clientY: number,
     ): 'before' | 'after' | 'child' | null => {
       if (target === undefined || rect === undefined || target === source) return null;
-      const reparentable = bindings.canReparent(source, target);
-      const reorderable = bindings.canReorder(source, target);
-      if (
-        reparentable &&
-        (!reorderable || clientX >= rect.right - Math.min(48, rect.width * 0.3))
-      ) {
-        return 'child';
-      }
-      if (reorderable) {
-        return clientY >= rect.top + rect.height / 2 ? 'after' : 'before';
-      }
-      return null;
+      return resolveBlockDropMode(
+        rect,
+        { x: clientX, y: clientY },
+        {
+          canDropBeside: bindings.canReorder(source, target),
+          canReparent: bindings.canReparent(source, target),
+        },
+      );
     };
     const updateDropTarget = (clientX: number, clientY: number): void => {
       clearHint();

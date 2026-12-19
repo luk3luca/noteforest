@@ -94,3 +94,33 @@ export function dragGhostLabel(rawText: string, descendantCount: number): DragGh
         : `+${descendantCount} branches`;
   return { title, badge };
 }
+
+export type BlockDropMode = 'before' | 'after' | 'child';
+
+/**
+ * Resolve which of the three direct drop zones (`before`, `after`, `child`)
+ * the pointer targets on a hovered block card:
+ * - Right ~30% (capped at 56 px): `child` (attach as child of target).
+ * - Top half of remaining area: `before` (place immediately above target).
+ * - Bottom half of remaining area: `after` (place immediately below target).
+ */
+export function resolveBlockDropMode(
+  rect: DragScrollRect,
+  pointer: { x: number; y: number },
+  capabilities: { canDropBeside: boolean; canReparent: boolean },
+): BlockDropMode | null {
+  const width = rect.right - rect.left;
+  const height = rect.bottom - rect.top;
+  if (width <= 0 || height <= 0) return null;
+  const childZoneWidth = Math.min(56, width * 0.3);
+  if (
+    capabilities.canReparent &&
+    (!capabilities.canDropBeside || pointer.x >= rect.right - childZoneWidth)
+  ) {
+    return 'child';
+  }
+  if (capabilities.canDropBeside) {
+    return pointer.y >= rect.top + height / 2 ? 'after' : 'before';
+  }
+  return null;
+}

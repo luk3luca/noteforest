@@ -14,6 +14,7 @@
 import type { Document } from '@noteforest/core';
 import {
   chapterIdForBlock,
+  isLegalMove,
   primaryParentBranch,
   sortedBranches,
 } from '@noteforest/core';
@@ -102,13 +103,44 @@ export function reorderPairReason(
     : 'A callout reorders among the children of its own anchor; use Move to… instead.';
 }
 
-/** True when drag/reorder may move `sourceId` next to `targetId`. */
+/** True when drag/reorder may move `sourceId` next to `targetId` within the same parent. */
 export function canReorderSibling(
   document: Document,
   sourceId: string,
   targetId: string,
 ): boolean {
   return reorderPairReason(document, sourceId, targetId) === null;
+}
+
+/**
+ * True when drag-and-drop may place `sourceId` directly before or after
+ * `targetId`, including across different parents or chapters (reparent +
+ * position in one step). Rejects drops next to an anchored callout from a
+ * different port so callout ports stay explicit.
+ */
+export function canDropBesideBlock(
+  document: Document,
+  sourceId: string,
+  targetId: string,
+): boolean {
+  if (sourceId === targetId) return false;
+  if (document.blocks[sourceId] === undefined || document.blocks[targetId] === undefined) {
+    return false;
+  }
+  const sourcePrimary = primaryParentBranch(document, sourceId);
+  const targetPrimary = primaryParentBranch(document, targetId);
+  if (
+    targetPrimary?.source.anchorId !== undefined &&
+    (sourcePrimary?.source.blockId !== targetPrimary.source.blockId ||
+      sourcePrimary.source.anchorId !== targetPrimary.source.anchorId)
+  ) {
+    return false;
+  }
+  return isLegalMove(document, sourceId, {
+    kind: 'sibling',
+    siblingBlockId: targetId,
+    after: true,
+  });
 }
 
 /** True when drag-to-reparent may move `sourceId` (and its subtree) under `targetId`. */
