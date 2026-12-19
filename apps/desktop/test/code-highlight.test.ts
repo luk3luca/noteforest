@@ -108,4 +108,24 @@ describe('shared code highlighter', () => {
     expect(html).toContain('data-anchor-id="a-def"');
     expect(textOf(html)).toBe(PYTHON);
   });
+
+  it('never drops lines when highlightAuto returns zero relevance for an unknown language', () => {
+    const pddlLines = [
+      '(define (problem ZTRAVEL-1-2)',
+      '  (:domain zeno-travel)',
+      '  (:objects',
+      '    plane1 - aircraft',
+      '    person1 - person',
+      '    fl0 - flevel',
+      '  )',
+    ];
+    for (const line of pddlLines) {
+      // Both registered `lisp` and an unregistered language like `pddl` must
+      // preserve every single character of every line.
+      expect(textOf(highlightCodeLineHtml(line, 'lisp', []))).toBe(line);
+      expect(textOf(highlightCodeLineHtml(line, 'pddl', []))).toBe(line);
+    }
+    expect(isRegisteredCodeLanguage('lisp')).toBe(true);
+    expect(isRegisteredCodeLanguage('prolog')).toBe(true);
+  });
 });
