@@ -9,6 +9,8 @@
 import type { Asset, AssetAvailabilityIndex, ContentNode } from '@noteforest/core';
 import { withNodeAtPath } from '@noteforest/core';
 import { imageMimeFromName } from '../../../shared/images';
+import { assetUrlFor } from './asset-url';
+import { alignFromImageAttrs, cropFromImageAttrs, scaleFromImageAttrs } from './image-anchor';
 
 export interface ContentImage {
   path: number[];
@@ -312,6 +314,39 @@ export function imageFilesFromDataTransfer(data: DataTransfer | null): File[] {
     images.push(file);
   }
   return images;
+}
+
+function escapeHtmlAttr(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+/**
+ * Serialize a canonical image node to HTML that ProseMirror's `CanonicalImage`
+ * extension parses back with its `assetId`, dimensions, alt text, scale,
+ * alignment, and crop intact.
+ */
+export function imageClipboardHtml(image: ContentImage): string {
+  const attrs = isRecord(image.node.attrs) ? image.node.attrs : undefined;
+  const parts: string[] = [
+    `src="${escapeHtmlAttr(assetUrlFor(image.assetId))}"`,
+    `data-asset-id="${escapeHtmlAttr(image.assetId)}"`,
+    `alt="${escapeHtmlAttr(image.alt)}"`,
+  ];
+  if (image.width !== undefined) parts.push(`width="${image.width}"`);
+  if (image.height !== undefined) parts.push(`height="${image.height}"`);
+  const scale = scaleFromImageAttrs(attrs);
+  if (scale !== 1) parts.push(`data-scale="${scale}"`);
+  const align = alignFromImageAttrs(attrs);
+  if (align === 'center') parts.push('data-align="center"');
+  const crop = cropFromImageAttrs(attrs);
+  if (crop.x > 0 || crop.y > 0 || crop.width < 1 || crop.height < 1) {
+    parts.push(`data-crop="${escapeHtmlAttr(JSON.stringify(crop))}"`);
+  }
+  return `<img ${parts.join(' ')} />`;
 }
 
 /** MIME type for a pasted/dropped file, accepting a correct `File.type` first. */

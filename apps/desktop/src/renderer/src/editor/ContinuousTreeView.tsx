@@ -530,122 +530,151 @@ const ChapterSection = memo(function ChapterSection({
     };
   }, [virtualize, mountedSignature, onVisibleRangeChange]);
 
+  const chapterCollapsed = runtime.isChapterCollapsed(chapter.id);
+
+  useEffect(() => {
+    onVisibleRangeChange?.();
+  }, [chapterCollapsed, onVisibleRangeChange]);
+
   return (
-    <section className="nf-chapter" data-chapter-id={chapter.id}>
+    <section
+      className="nf-chapter"
+      data-chapter-id={chapter.id}
+      data-chapter-collapsed={chapterCollapsed ? 'true' : undefined}
+    >
       <div className="nf-chapter-head" ref={headRef} onContextMenu={onContextMenu}>
-        <span className="nf-chapter-label">Chapter</span>
-        <span className="nf-chapter-stats" data-chapter-stats={chapter.id}>
-          {(() => {
-            const stats = chapterStats(runtime.document, chapter.id);
-            return `${stats.blocks} ${stats.blocks === 1 ? 'block' : 'blocks'} · ${stats.words.toLocaleString()} ${stats.words === 1 ? 'word' : 'words'}`;
-          })()}
-        </span>
-        {editing ? (
-          <input
-            className="nf-chapter-title-input"
-            value={value}
-            autoFocus
-            aria-label="Chapter title"
-            onChange={(event) => setValue(event.target.value)}
-            onMouseDown={(event) => {
-              if (event.button === 2) rememberTextControlSelection(event.currentTarget);
-            }}
-            onBlur={() => {
-              if (suppressBlur.current) return;
-              commit();
-            }}
-            onKeyDown={onTitleKeyDown}
-            onFocus={(event) => {
-              suppressBlur.current = false;
-              event.currentTarget.select();
-            }}
-          />
-        ) : (
+        <div className="nf-chapter-meta">
+          <span className="nf-chapter-label">Chapter</span>
+          <span className="nf-chapter-stats" data-chapter-stats={chapter.id}>
+            {(() => {
+              const stats = chapterStats(runtime.document, chapter.id);
+              return `${stats.blocks} ${stats.blocks === 1 ? 'block' : 'blocks'} · ${stats.words.toLocaleString()} ${stats.words === 1 ? 'word' : 'words'}`;
+            })()}
+          </span>
+        </div>
+        <div className="nf-chapter-title-row">
           <button
             type="button"
-            className="nf-chapter-title"
-            title={readOnly ? undefined : 'Edit chapter title'}
-            tabIndex={readOnly ? -1 : undefined}
-            onClick={() => {
-              if (readOnly) return;
-              setValue(title);
-              setEditing(true);
-            }}
-            onDoubleClick={() => {
-              if (readOnly) return;
-              setValue(title);
-              setEditing(true);
-            }}
+            className="nf-chapter-collapse"
+            data-chapter-collapse={chapter.id}
+            aria-expanded={!chapterCollapsed}
+            aria-label={chapterCollapsed ? 'Expand chapter' : 'Collapse chapter'}
+            title={chapterCollapsed ? 'Expand chapter' : 'Collapse chapter'}
+            onClick={() => runtime.toggleChapterCollapse(chapter.id)}
           >
-            {title}
+            <ChevronRight size={14} strokeWidth={1.8} aria-hidden="true" />
           </button>
-        )}
-      </div>
-      <div className="nf-chapter-blocks" ref={blocksRef}>
-        {topLevelIds.map((blockId) => {
-          if (mountedSet !== null && !mountedSet.has(blockId)) {
-            const cachedHeight =
-              heightsRef.current.get(blockId) ?? DEFAULT_VIRTUAL_ROW_HEIGHT_PX;
-            return (
-              <div
-                key={blockId}
-                className="nf-virtual-row"
-                data-virtual-block-id={blockId}
-                style={{ height: cachedHeight }}
-              />
-            );
-          }
-          return (
-            <BlockNodeRow
-              key={blockId}
-              runtime={runtime}
-              blockId={blockId}
-              depth={0}
-              topLevel
-              bindings={bindings}
-              readOnly={readOnly}
-              activeEditBlockId={activeEditPath.has(blockId) ? activeEditBlockId : null}
-              activeEditPath={activeEditPath}
-              initialPlacement={activeEditBlockId === blockId ? initialPlacement : null}
-              belowChildIds={belowChildIds}
-              selectedBlockId={selectedPath.has(blockId) ? selectedBlockId : null}
-              selectedPath={selectedPath}
-              selectedAnchor={selectedAnchorPath.has(blockId) ? selectedAnchor : null}
-              selectedAnchorPath={selectedAnchorPath}
-              parentSelectedAnchor={null}
-              findHighlight={findHighlight}
-              onActivateAnchor={onActivateAnchor}
-              onActivateBlock={onActivateBlock}
-              onDeactivateBlock={onDeactivateBlock}
-              onEditorReady={onEditorReady}
-              onEditorDestroy={onEditorDestroy}
-              onContentChange={onContentChange}
+          {editing ? (
+            <input
+              className="nf-chapter-title-input"
+              value={value}
+              autoFocus
+              aria-label="Chapter title"
+              onChange={(event) => setValue(event.target.value)}
+              onMouseDown={(event) => {
+                if (event.button === 2) rememberTextControlSelection(event.currentTarget);
+              }}
+              onBlur={() => {
+                if (suppressBlur.current) return;
+                commit();
+              }}
+              onKeyDown={onTitleKeyDown}
+              onFocus={(event) => {
+                suppressBlur.current = false;
+                event.currentTarget.select();
+              }}
             />
-          );
-        })}
-      </div>
-      {topLevelIds.length === 0 ? (
-        <div className="nf-chapter-empty" data-chapter-empty={chapter.id}>
-          <span className="nf-chapter-empty-copy">No top-level blocks yet.</span>
+          ) : (
+            <button
+              type="button"
+              className="nf-chapter-title"
+              title={readOnly ? undefined : 'Edit chapter title'}
+              tabIndex={readOnly ? -1 : undefined}
+              onClick={() => {
+                if (readOnly) return;
+                setValue(title);
+                setEditing(true);
+              }}
+              onDoubleClick={() => {
+                if (readOnly) return;
+                setValue(title);
+                setEditing(true);
+              }}
+            >
+              {title}
+            </button>
+          )}
         </div>
-      ) : null}
-      <div className="nf-chapter-footer">
-        <button
-          type="button"
-          className="nf-chapter-add"
-          data-chapter-add={chapter.id}
-          disabled={!canAuthor}
-          title={
-            canAuthor
-              ? 'Add a top-level block to this chapter'
-              : 'Read mode — editing is disabled'
-          }
-          onClick={addTopLevel}
-        >
-          <Plus size={12} strokeWidth={1.5} aria-hidden="true" />
-          Add top-level block
-        </button>
       </div>
+      {chapterCollapsed ? null : (
+        <>
+          <div className="nf-chapter-blocks" ref={blocksRef}>
+            {topLevelIds.map((blockId) => {
+              if (mountedSet !== null && !mountedSet.has(blockId)) {
+                const cachedHeight =
+                  heightsRef.current.get(blockId) ?? DEFAULT_VIRTUAL_ROW_HEIGHT_PX;
+                return (
+                  <div
+                    key={blockId}
+                    className="nf-virtual-row"
+                    data-virtual-block-id={blockId}
+                    style={{ height: cachedHeight }}
+                  />
+                );
+              }
+              return (
+                <BlockNodeRow
+                  key={blockId}
+                  runtime={runtime}
+                  blockId={blockId}
+                  depth={0}
+                  topLevel
+                  bindings={bindings}
+                  readOnly={readOnly}
+                  activeEditBlockId={activeEditPath.has(blockId) ? activeEditBlockId : null}
+                  activeEditPath={activeEditPath}
+                  initialPlacement={activeEditBlockId === blockId ? initialPlacement : null}
+                  belowChildIds={belowChildIds}
+                  selectedBlockId={selectedPath.has(blockId) ? selectedBlockId : null}
+                  selectedPath={selectedPath}
+                  selectedAnchor={selectedAnchorPath.has(blockId) ? selectedAnchor : null}
+                  selectedAnchorPath={selectedAnchorPath}
+                  parentSelectedAnchor={null}
+                  findHighlight={findHighlight}
+                  onActivateAnchor={onActivateAnchor}
+                  onActivateBlock={onActivateBlock}
+                  onDeactivateBlock={onDeactivateBlock}
+                  onEditorReady={onEditorReady}
+                  onEditorDestroy={onEditorDestroy}
+                  onContentChange={onContentChange}
+                />
+              );
+            })}
+          </div>
+          {topLevelIds.length === 0 ? (
+            <div className="nf-chapter-empty" data-chapter-empty={chapter.id}>
+              <span className="nf-chapter-empty-copy">No top-level blocks yet.</span>
+            </div>
+          ) : null}
+          <div className="nf-chapter-footer">
+            <button
+              type="button"
+              className="nf-chapter-add"
+              data-chapter-add={chapter.id}
+              disabled={!canAuthor}
+              title={
+                canAuthor
+                  ? 'Add a top-level block to this chapter'
+                  : 'Read mode — editing is disabled'
+              }
+              onClick={addTopLevel}
+            >
+              <Plus size={12} strokeWidth={1.5} aria-hidden="true" />
+              Add top-level block
+            </button>
+          </div>
+        </>
+      )}
     </section>
   );
 });

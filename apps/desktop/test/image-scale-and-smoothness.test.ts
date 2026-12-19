@@ -11,7 +11,12 @@ import {
   scaleFromImageAttrs,
   snapImageScale,
 } from '../src/renderer/src/lib/image-anchor';
-import { contentWithImageAlign, contentWithImageScale } from '../src/renderer/src/lib/image';
+import {
+  contentWithImageAlign,
+  contentWithImageScale,
+  imageClipboardHtml,
+  imagesInContent,
+} from '../src/renderer/src/lib/image';
 import { buildSegments } from '../src/renderer/src/page/segments';
 import { StaticBlockContent } from '../src/renderer/src/editor/StaticBlockContent';
 import { createSingleBlockExtensions } from '../src/renderer/src/editor/single-block-extensions';
@@ -90,6 +95,18 @@ describe('image display scale helpers', () => {
     expect(centered.children?.[0]?.attrs?.['align']).toBe('center');
     const leftAligned = contentWithImageAlign(centered, [0], 'left');
     expect(leftAligned.children?.[0]?.attrs).not.toHaveProperty('align');
+
+    const imgForCopy = imagesInContent(
+      contentWithImageAlign(contentWithImageScale(doc, [0], 1.5), [0], 'center'),
+    )[0]!;
+    const copiedHtml = imageClipboardHtml(imgForCopy);
+    expect(copiedHtml).toContain('data-asset-id="asset-1"');
+    expect(copiedHtml).toContain('alt="diagram"');
+    expect(copiedHtml).toContain('width="800"');
+    expect(copiedHtml).toContain('height="600"');
+    expect(copiedHtml).toContain('data-scale="1.5"');
+    expect(copiedHtml).toContain('data-align="center"');
+    expect(copiedHtml).toContain('data-crop=');
   });
 });
 

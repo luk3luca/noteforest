@@ -7,7 +7,8 @@
 import { anchoredChildBranches, planBlockMerge, planBlockSplit, primaryParentBranch, subtreeBlockIds, type Branch } from '@noteforest/core';
 import { BLOCK_ACCENTS, blockAccentFromContent } from '../lib/block-accent';
 import { isInsideBlockquote, unwrapEnclosingBlockquote } from '../lib/blockquote';
-import { imageActionLabel, imageAnchorAuthoringGate, imageAuthoringDisabledSuffix, imagesInContent, type ContentImage } from '../lib/image';
+import { imageActionLabel, imageAnchorAuthoringGate, imageAuthoringDisabledSuffix, imageClipboardHtml, imagesInContent, type ContentImage } from '../lib/image';
+import { writeClipboardHtml } from '../lib/clipboard';
 import { type DocumentRuntime } from '../state/runtime';
 import { MANUAL_BREAK_LABEL, continuousRowLeaderIds, manualBreakMenuState, pageRowLeaderIds, withManualBreakIds } from '../lib/manual-breaks';
 import { type MenuEntry } from '../state/shell';
@@ -40,8 +41,10 @@ function readOnlySafeMenuEntry(entry: MenuEntry): boolean {
   return (
     entry.id === 'focus' ||
     entry.id === 'collapse' ||
+    entry.id === 'toggle-chapter-collapse' ||
     entry.id === 'collapse-all-chapter' ||
     entry.id === 'expand-all-chapter' ||
+    entry.id.endsWith('-copy') ||
     // Page settings, not document content: the entry states its own Read gate
     // and a " — Read mode" rewrite here would duplicate the reason.
     entry.id === 'manual-break' ||
@@ -184,6 +187,20 @@ function imageActionEntries(
   const prefix = total > 1 ? `${imageActionLabel(image, index)}: ` : '';
   const idBase = `image-${image.path.join('.') || '0'}`;
   return [
+    {
+      id: `${idBase}-copy`,
+      label: `${prefix}Copy image`,
+      disabled: !hasAssetRecord,
+      ...(hasAssetRecord
+        ? {
+            onSelect: () => {
+              const ok = writeClipboardHtml(imageClipboardHtml(image), image.alt || 'Image');
+              if (ok) toast.success('Image copied');
+              else toast.error('Could not copy the image.');
+            },
+          }
+        : {}),
+    },
     {
       id: `${idBase}-add-region`,
       label: `${prefix}Add image region…${authoringSuffix}`,
@@ -922,6 +939,13 @@ export function openChapterMenu(
           id: 'add-block',
           label: 'Add block',
           onSelect: () => report(runtime.addTopLevel(chapterId)),
+        },
+        {
+          id: 'toggle-chapter-collapse',
+          label: runtime.isChapterCollapsed(chapterId) ? 'Expand chapter' : 'Collapse chapter',
+          onSelect: () => {
+            runtime.toggleChapterCollapse(chapterId);
+          },
         },
         {
           id: 'collapse-all-chapter',

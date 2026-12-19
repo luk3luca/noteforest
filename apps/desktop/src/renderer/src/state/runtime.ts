@@ -88,6 +88,7 @@ import {
   ancestorPath,
   blockTitle,
   chapterBlockIds,
+  chapterIdOf,
   directChildIds,
   incomingBranch,
   parentIdOf,
@@ -230,6 +231,8 @@ export class DocumentRuntime {
   selectionExplicit = false;
 
   readonly collapsed = new Set<string>();
+  /** View-only collapsed chapters in Continuous (never persisted in document.json or Page/PDF). */
+  readonly collapsedChapters = new Set<string>();
 
   /**
    * Session image-asset availability. View-only: a missing file or SHA-256
@@ -2427,12 +2430,14 @@ export class DocumentRuntime {
     this.projection.focusBlock(blockId, options);
   }
 
-  /** Expand collapsed ancestors so a navigation target is visible. */
+  /** Expand collapsed ancestors (and enclosing chapter) so a navigation target is visible. */
   expandAncestors(blockId: string): boolean {
+    const chapterId = chapterIdOf(this.document, blockId);
+    const expandedChapter = chapterId !== null && this.collapsedChapters.delete(chapterId);
     const ancestors = ancestorPath(this.document, blockId)
       .slice(0, -1)
       .filter((id) => this.collapsed.has(id));
-    if (ancestors.length === 0) return false;
+    if (!expandedChapter && ancestors.length === 0) return false;
     const expanded = new Set(ancestors);
     for (const id of expanded) this.collapsed.delete(id);
     if (!this.singleBlockMode) {
@@ -2664,6 +2669,27 @@ export class DocumentRuntime {
     for (const id of ids) this.collapsed.add(id);
   }
 
+  isChapterCollapsed(chapterId: string): boolean {
+    return this.collapsedChapters.has(chapterId);
+  }
+
+  toggleChapterCollapse(chapterId: string): void {
+    if (this.collapsedChapters.has(chapterId)) {
+      this.collapsedChapters.delete(chapterId);
+    } else {
+      this.collapsedChapters.add(chapterId);
+    }
+    this.version += 1;
+    this.notify();
+  }
+
+  expandChapter(chapterId: string): boolean {
+    if (!this.collapsedChapters.delete(chapterId)) return false;
+    this.version += 1;
+    this.notify();
+    return true;
+  }
+
   /** Collapse every block with children in one chapter (or the entire document). */
   collapseAll(chapterId?: string): number {
     const ids =
@@ -2684,7 +2710,7 @@ export class DocumentRuntime {
     return changed;
   }
 
-  /** Expand every collapsed block in one chapter (or the entire document). */
+  /** Expand every collapsed block (and collapsed chapter) in one chapter or the entire document. */
   expandAll(chapterId?: string): number {
     const ids =
       chapterId === undefined
@@ -2693,6 +2719,12 @@ export class DocumentRuntime {
     let changed = 0;
     for (const id of ids) {
       if (this.collapsed.delete(id)) changed += 1;
+    }
+    if (chapterId === undefined) {
+      changed += this.collapsedChapters.size;
+      this.collapsedChapters.clear();
+    } else if (this.collapsedChapters.delete(chapterId)) {
+      changed += 1;
     }
     if (changed > 0) {
       this.version += 1;
