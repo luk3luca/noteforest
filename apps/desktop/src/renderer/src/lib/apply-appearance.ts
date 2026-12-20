@@ -12,6 +12,7 @@
  */
 
 import {
+  DEFAULT_APPEARANCE,
   appearanceCssVariables,
   normalizeAppearance,
   resolveTheme,
@@ -26,6 +27,19 @@ export interface AppearanceTarget {
   };
   dataset: Record<string, string | undefined>;
 }
+
+export interface AppearanceStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+export interface CachedAppearanceSnapshot {
+  theme: ResolvedTheme;
+  codeTheme: string;
+  cssVars: Record<string, string>;
+}
+
+export const APPEARANCE_CACHE_KEY = 'noteforest:appearance-cache';
 
 export const DARK_MEDIA_QUERY = '(prefers-color-scheme: dark)';
 
@@ -60,4 +74,82 @@ export function applyAppearance(
     target.style.setProperty(name, value);
   }
   return resolved;
+}
+
+function defaultAppearanceStorage(): AppearanceStorage | null {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+export function cacheAppearance(
+  snapshot: CachedAppearanceSnapshot,
+  storage: AppearanceStorage | null = defaultAppearanceStorage(),
+): void {
+  if (storage === null) return;
+  try {
+    storage.setItem(APPEARANCE_CACHE_KEY, JSON.stringify(snapshot));
+  } catch {
+    // Restricted storage contexts simply skip the startup cache.
+  }
+}
+
+export function readCachedAppearance(
+  storage: AppearanceStorage | null = defaultAppearanceStorage(),
+): CachedAppearanceSnapshot | null {
+  if (storage === null) return null;
+  try {
+    const raw = storage.getItem(APPEARANCE_CACHE_KEY);
+    if (raw === null || raw.length === 0) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+      return null;
+    }
+    const record = parsed as Record<string, unknown>;
+    const theme = record['theme'];
+    const codeTheme = record['codeTheme'];
+    const rawVars = record['cssVars'];
+    if (theme !== 'light' && theme !== 'dark') return null;
+    if (typeof codeTheme !== 'string' || codeTheme.length === 0) return null;
+    if (typeof rawVars !== 'object' || rawVars === null || Array.isArray(rawVars)) {
+      return null;
+    }
+    const cssVars: Record<string, string> = {};
+    for (const [key, value] of Object.entries(rawVars as Record<string, unknown>)) {
+      if (key.startsWith('--') && typeof value === 'string') {
+        cssVars[key] = value;
+      }
+    }
+    return { theme, codeTheme, cssVars };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Synchronously apply the last cached appearance before the first React paint.
+ * Falls back to `DEFAULT_APPEARANCE` when no valid cache entry exists; every
+ * baseline custom property is populated first so a partial cache never leaves
+ * a variable undefined.
+ */
+export function applyCachedAppearance(options: {
+  prefersDark: boolean;
+  target?: AppearanceTarget;
+  storage?: AppearanceStorage | null;
+}): ResolvedTheme {
+  const target = options.target ?? document.documentElement;
+  const fallbackTheme = applyAppearance(DEFAULT_APPEARANCE, {
+    prefersDark: options.prefersDark,
+    target,
+  });
+  const cached = readCachedAppearance(options.storage);
+  if (cached === null) return fallbackTheme;
+  target.dataset['theme'] = cached.theme;
+  target.dataset['codeTheme'] = cached.codeTheme;
+  for (const [name, value] of Object.entries(cached.cssVars)) {
+    target.style.setProperty(name, value);
+  }
+  return cached.theme;
 }

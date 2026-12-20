@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_APPEARANCE, type AppearanceSettings } from '@noteforest/layout';
 import {
+  APPEARANCE_CACHE_KEY,
   applyAppearance,
+  applyCachedAppearance,
+  cacheAppearance,
   prefersDarkNow,
+  readCachedAppearance,
+  type AppearanceStorage,
 } from '../src/renderer/src/lib/apply-appearance';
 
 /**
@@ -151,5 +156,86 @@ describe('applyAppearance', () => {
     } finally {
       delete globals.window;
     }
+  });
+});
+
+function memoryStorage(): AppearanceStorage & { store: Map<string, string> } {
+  const store = new Map<string, string>();
+  return {
+    store,
+    getItem: (key) => store.get(key) ?? null,
+    setItem: (key, value) => {
+      store.set(key, value);
+    },
+  };
+}
+
+describe('appearance startup cache', () => {
+  it('round-trips and applies cached theme and CSS variables synchronously', () => {
+    const storage = memoryStorage();
+    cacheAppearance(
+      {
+        theme: 'light',
+        codeTheme: 'one-light',
+        cssVars: {
+          '--accent': '#9b3f55',
+          '--ui-font': 'ui-serif, Georgia, serif',
+          '--mono-font': '"JetBrains Mono", monospace',
+        },
+      },
+      storage,
+    );
+
+    const root = fakeRoot();
+    const resolved = applyCachedAppearance({
+      prefersDark: true,
+      target: root,
+      storage,
+    });
+    expect(resolved).toBe('light');
+    expect(root.dataset['theme']).toBe('light');
+    expect(root.dataset['codeTheme']).toBe('one-light');
+    expect(root.applied.get('--accent')).toBe('#9b3f55');
+    expect(root.applied.get('--ui-font')).toBe('ui-serif, Georgia, serif');
+    expect(root.applied.get('--mono-font')).toBe('"JetBrains Mono", monospace');
+    // Baseline defaults remain populated when a partial cache is applied.
+    expect(root.applied.get('--ui-scale')).toBe('1');
+  });
+
+  it('falls back to defaults for missing, corrupt, or restricted storage', () => {
+    const empty = fakeRoot();
+    expect(
+      applyCachedAppearance({
+        prefersDark: true,
+        target: empty,
+        storage: memoryStorage(),
+      }),
+    ).toBe('dark');
+    expect(empty.dataset['theme']).toBe('dark');
+
+    const corruptStorage = memoryStorage();
+    corruptStorage.store.set(APPEARANCE_CACHE_KEY, '{invalid');
+    expect(readCachedAppearance(corruptStorage)).toBeNull();
+
+    const throwingStorage: AppearanceStorage = {
+      getItem: () => {
+        throw new Error('blocked');
+      },
+      setItem: () => {
+        throw new Error('blocked');
+      },
+    };
+    expect(() =>
+      cacheAppearance({ theme: 'light', codeTheme: 'light-plus', cssVars: {} }, throwingStorage),
+    ).not.toThrow();
+    const fallbackRoot = fakeRoot();
+    expect(
+      applyCachedAppearance({
+        prefersDark: true,
+        target: fallbackRoot,
+        storage: throwingStorage,
+      }),
+    ).toBe('dark');
+    expect(fallbackRoot.dataset['theme']).toBe('dark');
   });
 });

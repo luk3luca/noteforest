@@ -1,17 +1,19 @@
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeTempDir } from './temp-dir';
 import {
   activeLibraryPath,
   applyCommand,
+  bootstrap,
   closeAllStores,
   closeDocument,
   createDocument,
   createDraftSession,
   createVaultFolder,
   dirtyDocuments,
+  invalidateLibraryScan,
   isKnownLibraryDirectory,
   isKnownLibraryRoot,
   materializeDraftSession,
@@ -732,5 +734,68 @@ describe('vault scan cache', () => {
     const expectedSecondTarget = path.join(library, 'dl-2');
     expect(renamedCollision.moves[0]?.to).toBe(expectedSecondTarget);
     expect(await fs.stat(expectedSecondTarget)).toBeTruthy();
+  });
+
+  it('persists vault-index-cache.json and bypasses it on force: true refresh', async () => {
+    await activeLibraryPath();
+    const pkg = await createNote('Persisted note');
+    const docPath = path.join(pkg, 'document.json');
+    const cacheFile = path.join(support, 'vault-index-cache.json');
+
+    await scanLibrary(undefined, { force: true });
+    const rawCache = JSON.parse(await fs.readFile(cacheFile, 'utf8')) as {
+      version: number;
+      entries: Record<string, { mtimeMs: number; size: number; row: { status: string; title: string } }>;
+    };
+    expect(rawCache.version).toBe(1);
+    expect(rawCache.entries[path.resolve(pkg)]?.row).toMatchObject({
+      status: 'ok',
+      title: 'Persisted note',
+    });
+
+    // Drop the in-memory root scan cache; a normal scan should still hit the
+    // persistent summary cache without re-reading document.json.
+    invalidateLibraryScan();
+    const readSpy = vi.spyOn(fs, 'readFile');
+    try {
+      const cachedScan = await scanLibrary();
+      expect(cachedScan.documents[0]?.title).toBe('Persisted note');
+      expect(readSpy).not.toHaveBeenCalledWith(docPath, 'utf8');
+
+      // Explicit force refresh must bypass the persistent cache and re-read.
+      readSpy.mockClear();
+      const forcedScan = await scanLibrary(undefined, { force: true });
+      expect(forcedScan.documents[0]?.title).toBe('Persisted note');
+      expect(readSpy).toHaveBeenCalledWith(docPath, 'utf8');
+    } finally {
+      readSpy.mockRestore();
+    }
+  });
+
+  it('restores session tabs in deterministic order during parallel bootstrap', async () => {
+    await activeLibraryPath();
+    const first = await createNote('First note');
+    const second = await createNote('Second note');
+    const mdFile = path.join(library, 'guest.md');
+    await fs.writeFile(mdFile, '# Guest\n');
+    const broken = path.join(library, 'broken-note');
+    await fs.mkdir(broken, { recursive: true });
+    await fs.writeFile(path.join(broken, 'document.json'), '{ bad json');
+
+    await writeSession({
+      ...emptySession(library),
+      tabs: [
+        { packagePath: first, scrollTop: 0, selectedBlockId: null, collapsed: [] },
+        { packagePath: mdFile, scrollTop: 0, selectedBlockId: null, collapsed: [] },
+        { packagePath: broken, scrollTop: 0, selectedBlockId: null, collapsed: [] },
+        { packagePath: second, scrollTop: 0, selectedBlockId: null, collapsed: [] },
+      ],
+      activeTab: second,
+    });
+
+    const result = await bootstrap();
+    expect(result.openDocuments.map((doc) => doc.packagePath)).toEqual([first, second]);
+    expect(result.markdownFiles.map((file) => file.path)).toEqual([mdFile]);
+    expect(result.recoveries.map((rec) => rec.packagePath)).toEqual([broken]);
   });
 });

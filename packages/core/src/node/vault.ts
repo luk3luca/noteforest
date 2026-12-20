@@ -91,9 +91,29 @@ export interface VaultMarkdownNode {
 
 export type VaultNode = VaultFolderNode | VaultNoteNode | VaultMarkdownNode;
 
+/** Persistent summary cache entry for one valid `'ok'` note package. */
+export interface VaultSummaryCacheEntry {
+  mtimeMs: number;
+  size: number;
+  row: VaultDocumentRow;
+}
+
+export interface SummarizePackageRowOptions {
+  /** Optional pre-fetched stats for `document.json` (avoids a duplicate stat). */
+  documentStats?: { mtimeMs: number; size: number };
+  /** Optional cache keyed by resolved package path; only valid `'ok'` note rows are cached. */
+  summaryCache?: Map<string, VaultSummaryCacheEntry>;
+  /** Invoked whenever `summaryCache` is updated or an invalid entry is evicted. */
+  onCacheChange?: () => void;
+}
+
 export interface VaultScanOptions {
   maxDepth?: number;
   maxEntries?: number;
+  /** Optional summary cache keyed by resolved package path; only valid `'ok'` note rows are reused. */
+  summaryCache?: Map<string, VaultSummaryCacheEntry>;
+  /** Invoked whenever `summaryCache` is updated or an invalid entry is evicted. */
+  onCacheChange?: () => void;
 }
 
 export interface VaultScan {
@@ -113,6 +133,8 @@ interface ScanState {
   warnings: string[];
   depthWarned: boolean;
   entryWarned: boolean;
+  summaryCache?: Map<string, VaultSummaryCacheEntry>;
+  onCacheChange?: () => void;
 }
 
 function messageOf(error: unknown): string {
@@ -168,9 +190,12 @@ async function lstatOrNull(target: string): Promise<Awaited<ReturnType<typeof fs
   }
 }
 
-async function hasDocumentJson(folder: string): Promise<boolean> {
+async function documentJsonStats(
+  folder: string,
+): Promise<{ mtimeMs: number; size: number } | null> {
   const stats = await lstatOrNull(documentJsonPath(folder));
-  return stats !== null && stats.isFile() && !stats.isSymbolicLink();
+  if (stats === null || !stats.isFile() || stats.isSymbolicLink()) return null;
+  return { mtimeMs: Number(stats.mtimeMs), size: Number(stats.size) };
 }
 
 /**
@@ -187,13 +212,61 @@ function folderMtimeIso(stats: { mtime: Date } | null): string {
   return (stats?.mtime ?? new Date(0)).toISOString();
 }
 
-export async function summarizePackageRow(packagePath: string): Promise<VaultDocumentRow> {
+function sameVaultRow(left: VaultDocumentRow, right: VaultDocumentRow): boolean {
+  return (
+    left.path === right.path &&
+    left.title === right.title &&
+    left.kind === right.kind &&
+    left.status === right.status &&
+    left.reason === right.reason &&
+    left.documentId === right.documentId &&
+    left.revision === right.revision &&
+    left.updatedAt === right.updatedAt &&
+    left.blockCount === right.blockCount &&
+    left.chapterCount === right.chapterCount
+  );
+}
+
+export async function summarizePackageRow(
+  packagePath: string,
+  options: SummarizePackageRowOptions = {},
+): Promise<VaultDocumentRow> {
+  const resolvedPath = path.resolve(packagePath);
+  const docPath = documentJsonPath(packagePath);
+  const cache = options.summaryCache;
+  let docStats = options.documentStats ?? null;
+  if (cache !== undefined) {
+    if (docStats === null) {
+      docStats = await fs.stat(docPath).then(
+        (stats) => ({ mtimeMs: stats.mtimeMs, size: stats.size }),
+        () => null,
+      );
+    }
+    if (docStats !== null) {
+      const cached = cache.get(resolvedPath);
+      if (
+        cached !== undefined &&
+        cached.mtimeMs === docStats.mtimeMs &&
+        cached.size === docStats.size &&
+        cached.row.kind === 'note' &&
+        cached.row.status === 'ok'
+      ) {
+        return { ...cached.row, path: packagePath };
+      }
+    }
+  }
+  const evictInvalid = (): void => {
+    if (cache !== undefined && cache.delete(resolvedPath)) {
+      options.onCacheChange?.();
+    }
+  };
   const folderStats = await fs.stat(packagePath).catch(() => null);
   const updatedAt = folderMtimeIso(folderStats);
   let text: string;
   try {
-    text = await fs.readFile(documentJsonPath(packagePath), 'utf8');
+    text = await fs.readFile(docPath, 'utf8');
   } catch (error) {
+    evictInvalid();
     const missing = (error as NodeJS.ErrnoException).code === 'ENOENT';
     return {
       path: packagePath,
@@ -212,6 +285,7 @@ export async function summarizePackageRow(packagePath: string): Promise<VaultDoc
   }
   const parsed = parseDocumentJson(text);
   if (!parsed.ok) {
+    evictInvalid();
     return {
       path: packagePath,
       title: packageTitle(packagePath, text),
@@ -233,6 +307,7 @@ export async function summarizePackageRow(packagePath: string): Promise<VaultDoc
     ? unrepresentableTableCells(parsed.document)[0]
     : undefined;
   if (refusal !== undefined) {
+    evictInvalid();
     return {
       path: packagePath,
       title: parsed.document.title,
@@ -246,7 +321,7 @@ export async function summarizePackageRow(packagePath: string): Promise<VaultDoc
       chapterCount: 0,
     };
   }
-  return {
+  const row: VaultDocumentRow = {
     path: packagePath,
     title: parsed.document.title,
     kind: 'note',
@@ -257,6 +332,23 @@ export async function summarizePackageRow(packagePath: string): Promise<VaultDoc
     blockCount: stats.blocks,
     chapterCount: stats.chapters,
   };
+  if (cache !== undefined && docStats !== null) {
+    const previous = cache.get(resolvedPath);
+    if (
+      previous === undefined ||
+      previous.mtimeMs !== docStats.mtimeMs ||
+      previous.size !== docStats.size ||
+      !sameVaultRow(previous.row, row)
+    ) {
+      cache.set(resolvedPath, {
+        mtimeMs: docStats.mtimeMs,
+        size: docStats.size,
+        row: { ...row, path: resolvedPath },
+      });
+      options.onCacheChange?.();
+    }
+  }
+  return row;
 }
 
 async function missingNoteRow(packagePath: string): Promise<VaultDocumentRow> {
@@ -340,8 +432,13 @@ async function scanFolder(
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       if (isVaultAssetDirName(entry.name) || isVaultBackupName(entry.name)) continue;
-      if (await hasDocumentJson(full)) {
-        const row = await summarizePackageRow(full);
+      const docStats = await documentJsonStats(full);
+      if (docStats !== null) {
+        const row = await summarizePackageRow(full, {
+          documentStats: docStats,
+          ...(state.summaryCache === undefined ? {} : { summaryCache: state.summaryCache }),
+          ...(state.onCacheChange === undefined ? {} : { onCacheChange: state.onCacheChange }),
+        });
         nodes.push({
           kind: 'note',
           path: full,
@@ -428,6 +525,8 @@ export async function scanVaultTree(
     warnings: [],
     depthWarned: false,
     entryWarned: false,
+    ...(options.summaryCache === undefined ? {} : { summaryCache: options.summaryCache }),
+    ...(options.onCacheChange === undefined ? {} : { onCacheChange: options.onCacheChange }),
   };
   const rootStats = await lstatOrNull(root);
   if (rootStats === null || !rootStats.isDirectory()) {
