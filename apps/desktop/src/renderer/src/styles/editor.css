@@ -1040,10 +1040,10 @@
   max-height: 280px;
   overflow-y: auto;
   padding: 4px;
-  border-radius: var(--radius-md, 8px);
-  background: var(--surface-2, #1f1f23);
-  border: 1px solid var(--border-2, rgba(255, 255, 255, 0.12));
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  border-radius: var(--radius-overlay);
+  background: var(--surface-2);
+  border: 1px solid var(--border-2);
+  box-shadow: var(--shadow-panel);
   display: flex;
   flex-direction: column;
   gap: 1px;
@@ -1056,7 +1056,7 @@
   width: 100%;
   padding: 6px 8px;
   border: none;
-  border-radius: var(--radius-sm, 5px);
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--text-1);
   font: inherit;
@@ -1065,9 +1065,12 @@
   cursor: pointer;
 }
 
-.nf-slash-item.is-selected,
 .nf-slash-item:hover {
-  background: var(--surface-hover, rgba(255, 255, 255, 0.08));
+  background: var(--surface-3);
+}
+
+.nf-slash-item.is-selected {
+  background: var(--accent-soft);
 }
 
 .nf-slash-icon {
@@ -1728,6 +1731,27 @@
   opacity: 1;
 }
 
+.nf-image-node.ProseMirror-selectednode .nf-image-frame {
+  outline: 1.5px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.nf-formula-node.ProseMirror-selectednode {
+  outline: 1.5px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* Override @tiptap/core's default 1px solid black gapcursor so it stays
+   clearly visible on both dark and light themes below display formulas,
+   images, code blocks, and tables. */
+.ProseMirror-gapcursor:after {
+  border-top: 2px solid var(--accent) !important;
+  width: 24px !important;
+  top: -1px !important;
+}
+
 .nf-image-resize-handle:hover,
 .nf-image-node[data-image-resizing="true"] .nf-image-resize-handle {
   background: var(--accent);
@@ -1741,7 +1765,7 @@
   z-index: 5;
   padding: 2px 7px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--surface-0, #111316) 86%, transparent);
+  background: color-mix(in srgb, var(--surface-1) 90%, transparent);
   color: var(--text-1);
   border: 1px solid var(--border-2);
   font-size: 11px;
@@ -3487,6 +3511,7 @@ body.nf-dragging-block .nf-gutter-handle {
 .nf-continuous-surface .nf-code-block .nf-code-pre {
   margin: 0;
   padding: 10px 12px;
+  min-height: calc(1.55em + 20px);
   background: transparent;
   border-radius: 0;
   overflow-x: auto;
@@ -3961,27 +3986,36 @@ html[data-theme="light"][data-code-theme="monokai"] .nf-code-copy:hover {
 
 /* D · Continuous table scrolling: the wrapper scrolls, the card does not grow. */
 .nf-continuous-surface .nf-block-prose .tableWrapper,
-.nf-markdown-document .nf-block-prose .tableWrapper {
+.nf-continuous-surface .nf-block-prose .nf-table-scroll,
+.nf-markdown-document .nf-block-prose .tableWrapper,
+.nf-markdown-document .nf-block-prose .nf-table-scroll {
   max-width: 100%;
   margin: 8px 0;
   overflow-x: auto;
   scrollbar-width: thin;
 }
 .nf-continuous-surface .nf-block-prose .tableWrapper::-webkit-scrollbar,
-.nf-markdown-document .nf-block-prose .tableWrapper::-webkit-scrollbar {
+.nf-continuous-surface .nf-block-prose .nf-table-scroll::-webkit-scrollbar,
+.nf-markdown-document .nf-block-prose .tableWrapper::-webkit-scrollbar,
+.nf-markdown-document .nf-block-prose .nf-table-scroll::-webkit-scrollbar {
   height: 8px;
 }
 .nf-continuous-surface .nf-block-prose .tableWrapper::-webkit-scrollbar-thumb,
-.nf-markdown-document .nf-block-prose .tableWrapper::-webkit-scrollbar-thumb {
+.nf-continuous-surface .nf-block-prose .nf-table-scroll::-webkit-scrollbar-thumb,
+.nf-markdown-document .nf-block-prose .tableWrapper::-webkit-scrollbar-thumb,
+.nf-markdown-document .nf-block-prose .nf-table-scroll::-webkit-scrollbar-thumb {
   border-radius: 4px;
   background: var(--border-2);
 }
 .nf-continuous-surface .nf-block-prose .tableWrapper::-webkit-scrollbar-track,
-.nf-markdown-document .nf-block-prose .tableWrapper::-webkit-scrollbar-track {
+.nf-continuous-surface .nf-block-prose .nf-table-scroll::-webkit-scrollbar-track,
+.nf-markdown-document .nf-block-prose .tableWrapper::-webkit-scrollbar-track,
+.nf-markdown-document .nf-block-prose .nf-table-scroll::-webkit-scrollbar-track {
   background: transparent;
 }
 
-.nf-continuous-surface .nf-block-prose .tableWrapper > table {
+.nf-continuous-surface .nf-block-prose .tableWrapper > table,
+.nf-continuous-surface .nf-block-prose .nf-table-scroll > table {
   margin: 0;
   width: max-content;
   /* TableView writes an inline per-column min-width; max-content is the value

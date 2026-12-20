@@ -181,7 +181,8 @@
   min-width: 0;
 }
 
-.nf-page-scope .nf-li-paragraph + .nf-li-paragraph {
+.nf-page-scope .nf-li-paragraph + .nf-li-paragraph,
+.nf-page-scope .nf-li-content > * + * {
   margin-top: var(--nf-page-segment-gap);
 }
 
@@ -210,6 +211,14 @@
 .nf-page-scope .nf-seg-code-line.nf-code-last {
   border-bottom: 1px solid var(--nf-page-code-block-border);
   border-radius: 0 0 var(--nf-card-radius) var(--nf-card-radius);
+}
+
+.nf-page-scope .nf-nested-code-block {
+  background: var(--nf-page-code-block-bg);
+  border: 1px solid var(--nf-page-code-block-border);
+  border-radius: var(--nf-card-radius);
+  padding: calc(var(--nf-page-card-padding) * 0.5) var(--nf-page-card-padding);
+  overflow-x: hidden;
 }
 
 .nf-page-scope .nf-code-line {
@@ -748,7 +757,7 @@
   position: absolute;
   display: flex;
   justify-content: space-between;
-  gap: var(--nf-card-padding);
+  gap: var(--nf-page-card-padding);
   font-size: var(--nf-page-chrome-size);
   line-height: 1.2;
   color: var(--nf-page-muted);
@@ -766,7 +775,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: baseline;
-  gap: var(--nf-card-padding);
+  gap: var(--nf-page-card-padding);
   font-size: var(--nf-page-chrome-size);
   line-height: 1.2;
   color: var(--nf-page-muted);

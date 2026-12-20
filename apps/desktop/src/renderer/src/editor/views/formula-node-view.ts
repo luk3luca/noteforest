@@ -775,7 +775,7 @@ const FORMULA_PALETTE_MORE_GROUPS: ReadonlyArray<{
   }
 
   /** Place a real blinking text caret right after this formula node. */
-  private placeCaretAfterFormula(pos: number | undefined): void {
+  private placeCaretAfterFormula(pos: number | undefined, allowInsert = true): void {
     if (typeof pos !== 'number' || this.editor.isDestroyed) return;
     const { state } = this.editor;
     const current = state.doc.nodeAt(pos);
@@ -783,12 +783,13 @@ const FORMULA_PALETTE_MORE_GROUPS: ReadonlyArray<{
     const afterPos = pos + current.nodeSize;
     if (this.block) {
       // If a block formula is the last node in its container (doc, blockquote,
-      // or listItem), insert a trailing paragraph so the user lands on a
-      // visible blinking text caret.
+      // or listItem) or directly followed by another non-textblock atom, insert
+      // a paragraph so the user lands on a visible blinking text caret.
       const $after = state.doc.resolve(afterPos);
       const paragraph = state.schema.nodes['paragraph'];
       if (
-        $after.nodeAfter === null &&
+        allowInsert &&
+        ($after.nodeAfter === null || !$after.nodeAfter.isTextblock) &&
         paragraph !== undefined &&
         $after.parent.canReplaceWith($after.index(), $after.index(), paragraph)
       ) {
@@ -827,7 +828,7 @@ const FORMULA_PALETTE_MORE_GROUPS: ReadonlyArray<{
     }
     this.closeSource();
     if (refocus) {
-      this.placeCaretAfterFormula(pos);
+      this.placeCaretAfterFormula(pos, true);
       this.editor.view.focus();
     }
   }
@@ -835,7 +836,9 @@ const FORMULA_PALETTE_MORE_GROUPS: ReadonlyArray<{
   private cancelSource(): void {
     const pos = this.getPos();
     this.closeSource();
-    this.placeCaretAfterFormula(pos);
+    // Cancelling with Escape must not mutate the document by inserting a new
+    // trailing paragraph.
+    this.placeCaretAfterFormula(pos, false);
     this.editor.view.focus();
   }
 

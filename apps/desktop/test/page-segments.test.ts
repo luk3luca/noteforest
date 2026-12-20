@@ -149,7 +149,7 @@ describe('static page segments', () => {
     expect(segments[0]!.html).toContain('Intro &lt;value&gt;');
     expect(segments[2]!.html).toContain('nf-li');
     expect(segments[3]!.html).toContain('Second item');
-    expect(segments[4]!.html).toContain('3.');
+    expect(segments[4]!.html).toContain('c.');
     expect(segments[6]!.kind).toBe('code-line');
     expect(segments[7]!.html).toContain('const b = 2;');
     expect(segments[8]!.html).toContain('katex');

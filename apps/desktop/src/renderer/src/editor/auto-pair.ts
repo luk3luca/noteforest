@@ -105,29 +105,52 @@ export function shouldPreferMarkdownOverHtml(html: string): boolean {
   if (/data-pm-slice|data-asset-id|data-type=["'](?:inline|block)-math["']/i.test(trimmed)) {
     return false;
   }
+  // Preserve foreign rendered math HTML (KaTeX, MathJax, MathML, math/tex) so
+  // HtmlMathPaste can recover real formula nodes instead of plain-text glyph soup.
+  if (
+    /(?:class\s*=\s*["'][^"']*\b(?:katex|math-inline|math-display|math-block|display-math|mathjax)\b|<mjx-container\b|<math\b|type\s*=\s*["']math\/tex)/i.test(
+      trimmed,
+    )
+  ) {
+    return false;
+  }
   if (/<(ul|ol|li|table|h[1-6]|blockquote|img)\b/i.test(trimmed)) {
     return false;
   }
   return true;
 }
 
+const GFM_TABLE_SEPARATOR = /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/;
+
 /**
  * True when plain text looks like structured Markdown (not plain prose, not a
  * single GFM table which `TableEditing` handles, and not a lone math snippet).
  */
 export function looksLikeRichMarkdown(raw: string): boolean {
+  const normalized = raw.replace(/\r\n?/g, '\n');
+  const nonEmptyRawLines = normalized.split('\n').filter((line) => line.trim().length > 0);
+  const allIndentedCode =
+    nonEmptyRawLines.length > 0 &&
+    nonEmptyRawLines.every((line) => /^(?:\t| {4})/.test(line));
   const text = dedentMarkdownPaste(raw).trim();
   if (text.length === 0) return false;
-  // Let TableEditing handle pure GFM tables.
+  // Let TableEditing handle pure GFM tables (header + separator on lines 0-1).
   const lines = text.split('\n');
   if (
     lines.length >= 2 &&
     lines[0]!.includes('|') &&
-    /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(lines[1]!)
+    GFM_TABLE_SEPARATOR.test(lines[1]!)
   ) {
     return false;
   }
-  if (/^#{1,3}\s+\S/m.test(text)) return true;
+  // Detect a GFM table embedded after introductory prose.
+  for (let i = 1; i < lines.length - 1; i += 1) {
+    if (lines[i]!.includes('|') && GFM_TABLE_SEPARATOR.test(lines[i + 1]!)) {
+      return true;
+    }
+  }
+  // Avoid turning indented Python/shell/YAML `# comment` snippets into headings.
+  if (!allIndentedCode && /^#{1,3}\s+\S/m.test(text)) return true;
   if (/^```/m.test(text)) return true;
   if (/^>\s+\S/m.test(text)) return true;
   if (/^[-*+]\s+\S/m.test(text)) return true;

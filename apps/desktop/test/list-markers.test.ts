@@ -160,6 +160,6 @@ describe('list markers', () => {
     // Page/PDF keep emitting their own bullet/number glyph; the editor CSS
     // never reaches that markup.
     expect(segments).toContain('class="nf-li-marker"');
-    expect(segments).toContain("ordered ? `${index}.` : '•'");
+    expect(segments).toContain('listItemMarker(ordered, index, depth)');
   });
 });

@@ -229,7 +229,13 @@ export function Workspace(): JSX.Element {
           // history and in-memory edits.
           if (isMarkdownPath(tab.packagePath)) {
             if (tab.deferred === true) {
-              return active ? <div className="nf-editor-loading" aria-busy="true" /> : null;
+              return active ? (
+                <div
+                  key={tab.tabKey ?? tab.packagePath}
+                  className="nf-editor-loading"
+                  aria-busy="true"
+                />
+              ) : null;
             }
             return (
               <MarkdownFileEditor
@@ -241,7 +247,13 @@ export function Workspace(): JSX.Element {
           }
           if (!active) return null;
           if (tab.deferred === true) {
-            return <div className="nf-editor-loading" aria-busy="true" />;
+            return (
+              <div
+                key={tab.tabKey ?? tab.packagePath}
+                className="nf-editor-loading"
+                aria-busy="true"
+              />
+            );
           }
           const runtime = getRuntime(tab.packagePath);
           const recovery =

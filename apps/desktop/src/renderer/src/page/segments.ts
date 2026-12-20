@@ -454,7 +454,7 @@ function blockInCellHtml(node: ContentNode, options: SegmentOptions): InlineResu
         ? wrapAnchors(highlighted || '&nbsp;', anchorIds, 'span')
         : highlighted || '&nbsp;'}</div>`;
     }
-    return { html, anchorIds };
+    return { html: `<div class="nf-nested-code-block">${html}</div>`, anchorIds };
   }
   if (node.type === 'mathBlock' || node.type === 'blockMath') {
     const anchorIds = anchorIdsOf(node);
@@ -487,6 +487,46 @@ function blockInCellHtml(node: ContentNode, options: SegmentOptions): InlineResu
   return inlineNodesHtml(node.children ?? [], options);
 }
 
+function toLowerAlpha(n: number): string {
+  if (n <= 0) return String(n);
+  let value = n;
+  let out = '';
+  while (value > 0) {
+    value -= 1;
+    out = String.fromCharCode(97 + (value % 26)) + out;
+    value = Math.floor(value / 26);
+  }
+  return out;
+}
+
+function toLowerRoman(n: number): string {
+  if (n <= 0 || n >= 4000) return String(n);
+  const table: ReadonlyArray<readonly [number, string]> = [
+    [1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'],
+    [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'],
+    [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i'],
+  ];
+  let rem = n;
+  let out = '';
+  for (const [val, sym] of table) {
+    while (rem >= val) {
+      out += sym;
+      rem -= val;
+    }
+  }
+  return out;
+}
+
+function listItemMarker(ordered: boolean, index: number, depth: number): string {
+  const level = depth % 3;
+  if (!ordered) {
+    return level === 0 ? '•' : level === 1 ? '◦' : '▪';
+  }
+  if (level === 1) return `${toLowerAlpha(index)}.`;
+  if (level === 2) return `${toLowerRoman(index)}.`;
+  return `${index}.`;
+}
+
 function listHtml(
   list: ContentNode,
   depth: number,
@@ -498,7 +538,7 @@ function listHtml(
   let html = '';
   const anchorIds: string[] = [];
   for (const item of list.children ?? []) {
-    const marker = ordered ? `${index}.` : '•';
+    const marker = listItemMarker(ordered, index, depth);
     index += 1;
     const result = listItemHtml(item, depth, marker, options);
     html += result.html;
@@ -555,7 +595,7 @@ function flattenList(
   const start = numberAttr(list.attrs, 'start') ?? 1;
   let index = start;
   for (const [itemIndex, item] of (list.children ?? []).entries()) {
-    const marker = ordered ? `${index}.` : '•';
+    const marker = listItemMarker(ordered, index, depth);
     index += 1;
     const result = listItemHtml(item, depth, marker, options);
     pushSegment(out, {
