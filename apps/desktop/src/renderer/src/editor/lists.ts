@@ -15,8 +15,8 @@
  */
 
 import { Extension, wrappingInputRule, type InputRule } from '@tiptap/core';
-import type { NodeType } from '@tiptap/pm/model';
-import { Plugin, PluginKey } from '@tiptap/pm/state';
+import type { Node as PMNode, NodeType } from '@tiptap/pm/model';
+import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state';
 
 /**
  * `1)` + a single space at the start of a text block. The `^` anchor mirrors
@@ -88,6 +88,88 @@ export function mixedListTarget(
   return null;
 }
 
+/**
+ * Pure transaction that converts the list item at `from` into `target`
+ * (`bulletList` or `orderedList`), removing the typed marker (`markerFrom..from`)
+ * and splitting the enclosing list around this item if it has siblings.
+ *
+ * Works at any nesting depth (including a bullet list inside an ordered list
+ * or an ordered list inside a bullet list) without lifting or outdenting.
+ */
+export function convertListItemTypeTransaction(
+  state: EditorState,
+  from: number,
+  markerFrom: number,
+  target: MixedListTarget,
+): Transaction | null {
+  const $from = state.doc.resolve(from);
+  if ($from.parent.type.name !== 'paragraph' || $from.depth < 3) return null;
+  const itemDepth = $from.depth - 1;
+  const listDepth = $from.depth - 2;
+  const itemNode = $from.node(itemDepth);
+  const listNode = $from.node(listDepth);
+  if (itemNode.type.name !== 'listItem') return null;
+  if ($from.index(itemDepth) !== 0) return null;
+
+  const targetType =
+    target.kind === 'bullet'
+      ? state.schema.nodes['bulletList']
+      : state.schema.nodes['orderedList'];
+  if (targetType === undefined) return null;
+  const targetAttrs = target.kind === 'ordered' ? { start: target.start } : null;
+
+  const listPos = $from.before(listDepth);
+  const listEnd = listPos + listNode.nodeSize;
+  const itemIndex = $from.index(listDepth);
+
+  // Build the cleaned listItem (marker text deleted from its leading paragraph).
+  const firstPara = itemNode.firstChild;
+  if (firstPara === null) return null;
+  const deleteStartInPara = Math.max(0, markerFrom - $from.start());
+  const deleteEndInPara = Math.max(deleteStartInPara, $from.parentOffset);
+  const cleanedParaContent = firstPara.content
+    .cut(0, deleteStartInPara)
+    .append(firstPara.content.cut(deleteEndInPara));
+  const cleanedPara = firstPara.type.create(firstPara.attrs, cleanedParaContent, firstPara.marks);
+  const itemChildren: PMNode[] = [cleanedPara];
+  for (let i = 1; i < itemNode.childCount; i += 1) {
+    itemChildren.push(itemNode.child(i));
+  }
+  const cleanedItem = itemNode.type.create(itemNode.attrs, itemChildren, itemNode.marks);
+
+  // Split the enclosing list into [before?, newTargetList(cleanedItem), after?].
+  const beforeItems: PMNode[] = [];
+  const afterItems: PMNode[] = [];
+  for (let i = 0; i < listNode.childCount; i += 1) {
+    if (i < itemIndex) beforeItems.push(listNode.child(i));
+    else if (i > itemIndex) afterItems.push(listNode.child(i));
+  }
+
+  const replacement: PMNode[] = [];
+  let beforeSize = 0;
+  if (beforeItems.length > 0) {
+    const beforeList = listNode.type.create(listNode.attrs, beforeItems);
+    beforeSize = beforeList.nodeSize;
+    replacement.push(beforeList);
+  }
+  const newList = targetType.create(targetAttrs, [cleanedItem]);
+  replacement.push(newList);
+  if (afterItems.length > 0) {
+    const afterAttrs =
+      listNode.type.name === 'orderedList'
+        ? { ...listNode.attrs, start: 1 }
+        : listNode.attrs;
+    replacement.push(listNode.type.create(afterAttrs, afterItems));
+  }
+
+  const tr = state.tr.replaceWith(listPos, listEnd, replacement);
+  // Position caret inside `cleanedPara` right where the marker was removed:
+  // listPos + beforeSize + 1 (enter newList) + 1 (enter cleanedItem) + 1 (enter cleanedPara).
+  const caretPos = listPos + beforeSize + 3 + deleteStartInPara;
+  tr.setSelection(TextSelection.create(tr.doc, caretPos));
+  return tr;
+}
+
 export const ParenOrderedListInput = Extension.create({
   name: 'parenOrderedListInput',
 
@@ -109,10 +191,10 @@ export const ParenOrderedListInput = Extension.create({
           // typing `- ` inside an orderedList or `1. ` / `1) ` inside a
           // bulletList cannot trigger TipTap's wrappingInputRule because
           // listItem requires a leading paragraph. Convert the current list
-          // level to the requested list type instead.
-          handleTextInput: (_view, from, to, text) => {
+          // item directly into the requested list type without lifting it.
+          handleTextInput: (view, from, to, text) => {
             if (!editor.isEditable || text !== ' ' || from !== to) return false;
-            const { state } = editor;
+            const { state } = view;
             const $from = state.doc.resolve(from);
             if ($from.parent.type.name !== 'paragraph' || $from.depth < 3) return false;
             const itemNode = $from.node($from.depth - 1);
@@ -124,20 +206,9 @@ export const ParenOrderedListInput = Extension.create({
             const target = mixedListTarget(listNode.type.name, before);
             if (target === null) return false;
             const markerFrom = from - before.length;
-            if (target.kind === 'bullet') {
-              editor
-                .chain()
-                .deleteRange({ from: markerFrom, to })
-                .toggleBulletList()
-                .run();
-              return true;
-            }
-            editor
-              .chain()
-              .deleteRange({ from: markerFrom, to })
-              .toggleOrderedList()
-              .updateAttributes('orderedList', { start: target.start })
-              .run();
+            const tr = convertListItemTypeTransaction(state, from, markerFrom, target);
+            if (tr === null) return false;
+            view.dispatch(tr.scrollIntoView());
             return true;
           },
         },
