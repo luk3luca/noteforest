@@ -1,7 +1,7 @@
 /** Zustand: shell and session state only. Document content lives in runtimes. */
 
 import { create } from 'zustand';
-import type { LibraryView, RecoveryStatus, SidebarTab, TrashPreflight } from '../../../shared/api';
+import type { LibraryView, RecoveryStatus, SessionTabState, SidebarTab, TrashPreflight } from '../../../shared/api';
 import { SIDEBAR_SNAP_WIDTH, clampSidebarContentWidth } from '../../../shared/shell';
 import type { SettingsPageId } from '../settings/settings-pages';
 import {
@@ -60,6 +60,13 @@ export interface TabInfo {
   error?: string;
   readOnlyReason?: string;
   recovery?: RecoveryTabInfo;
+  /**
+   * True for background tabs restored from `shell-session.json` that have not
+   * been opened yet. Opening happens lazily on first activation.
+   */
+  deferred?: boolean;
+  /** Original session tab state preserved until a deferred tab is opened. */
+  deferredSessionTab?: SessionTabState;
 }
 
 export interface MenuEntry {
@@ -288,6 +295,10 @@ export const useShell = create<ShellState>((set, get) => ({
             if (tab.recovery === undefined) delete merged.recovery;
             if (tab.missing !== true) delete merged.missing;
             if (tab.readOnlyReason === undefined) delete merged.readOnlyReason;
+            if (tab.deferred !== true) {
+              delete merged.deferred;
+              delete merged.deferredSessionTab;
+            }
             return merged;
           })
         : [...state.tabs, tab];

@@ -19,7 +19,7 @@ import {
   useAnyMarkdownDirty,
   useMarkdownFiles,
 } from './state/markdown';
-import { isMarkdownPath } from '../../shared/markdown';
+import { isMarkdownPath, markdownFileTitle } from '../../shared/markdown';
 import { flushMarkdownFiles } from './markdown/markdown-save';
 import {
   allRuntimes,
@@ -27,10 +27,10 @@ import {
   useAllDirty,
   useRuntime,
 } from './state/registry';
-import { syncActiveLibraryForPath } from './actions';
+import { hydrateDeferredTab, syncActiveLibraryForPath } from './actions';
 import { runAppCommand } from './commands/run';
 import { handleAppKeyDown } from './commands/keys';
-import { buildSession, createSessionSaver } from './state/session';
+import { buildSession, createSessionSaver, recordScroll } from './state/session';
 import {
   flushPendingSettingsEdits,
   flushSettingsWrites,
@@ -158,13 +158,38 @@ export function App(): JSX.Element {
           data.recoveries.map((recovery) => [recovery.packagePath, recovery]),
         );
         const sessionByPath = new Map(data.session.tabs.map((tab) => [tab.packagePath, tab]));
+        const libraryTitleByPath = new Map<string, string>();
+        for (const item of data.library.recent) {
+          libraryTitleByPath.set(item.packagePath, item.title);
+        }
+        for (const item of data.library.documents) {
+          libraryTitleByPath.set(item.packagePath, item.title);
+        }
+        const activeSessionTabPath =
+          data.session.tabs.find((tab) => tab.packagePath === data.session.activeTab)?.packagePath ??
+          data.session.tabs[0]?.packagePath ??
+          null;
         const tabs: TabInfo[] = [];
         for (const sessionTab of data.session.tabs) {
+          const isEager = sessionTab.packagePath === activeSessionTabPath;
           // A Markdown guest file is restored from its path, never from a
           // package snapshot, recovery, or recent manifest entry.
           if (isMarkdownPath(sessionTab.packagePath)) {
             const file = markdownByPath.get(sessionTab.packagePath);
-            if (file === undefined) continue;
+            if (file === undefined) {
+              if (!isEager) {
+                recordScroll(sessionTab.packagePath, sessionTab.scrollTop);
+                tabs.push({
+                  packagePath: sessionTab.packagePath,
+                  tabKey: sessionTab.packagePath,
+                  title: markdownFileTitle(sessionTab.packagePath),
+                  kind: 'markdown',
+                  deferred: true,
+                  deferredSessionTab: sessionTab,
+                });
+              }
+              continue;
+            }
             useMarkdownFiles.getState().openFile(file);
             tabs.push({
               packagePath: file.path,
@@ -207,9 +232,24 @@ export function App(): JSX.Element {
                 warnings: recovery.warnings,
               },
             });
+          } else if (!isEager) {
+            // Background tab deferred at startup: keep its saved session state
+            // and open it lazily on first activation.
+            recordScroll(sessionTab.packagePath, sessionTab.scrollTop);
+            const parts = sessionTab.packagePath.split(/[\\/]/);
+            tabs.push({
+              packagePath: sessionTab.packagePath,
+              tabKey: sessionTab.packagePath,
+              title:
+                libraryTitleByPath.get(sessionTab.packagePath) ??
+                parts.at(-1) ??
+                'Untitled note',
+              deferred: true,
+              deferredSessionTab: sessionTab,
+            });
           } else {
             const recent = data.library.recent.find((item) => item.packagePath === sessionTab.packagePath);
-            const parts = sessionTab.packagePath.split('/');
+            const parts = sessionTab.packagePath.split(/[\\/]/);
             tabs.push({
               packagePath: sessionTab.packagePath,
               tabKey: sessionTab.packagePath,
@@ -289,6 +329,11 @@ export function App(): JSX.Element {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    if (!ready || activeTab === null || activeTabInfo?.deferred !== true) return;
+    void hydrateDeferredTab(activeTab);
+  }, [ready, activeTab, activeTabInfo?.deferred]);
 
   useEffect(() => {
     if (!ready) return;

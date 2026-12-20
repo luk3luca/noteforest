@@ -212,6 +212,7 @@ interface ChapterSectionProps {
   canAuthor: boolean;
   focusRequested: boolean;
   virtualize: boolean;
+  estimatedChapterTop: number;
   scrollContainerRef?: RefObject<HTMLDivElement | null>;
   onVisibleRangeChange?: () => void;
   onMeasureBlockWidths?: (updates: ReadonlyArray<readonly [string, number]>) => void;
@@ -242,6 +243,7 @@ const ChapterSection = memo(function ChapterSection({
   canAuthor,
   focusRequested,
   virtualize,
+  estimatedChapterTop,
   scrollContainerRef,
   onVisibleRangeChange,
   onMeasureBlockWidths,
@@ -272,13 +274,13 @@ const ChapterSection = memo(function ChapterSection({
   const blocksRef = useRef<HTMLDivElement | null>(null);
   const heightsRef = useRef<Map<string, number>>(new Map());
   const [heightVersion, setHeightVersion] = useState(0);
-  const [viewport, setViewport] = useState<VirtualViewport>({
+  const [viewport, setViewport] = useState<VirtualViewport>(() => ({
     scrollTop: 0,
     viewportHeight: 800,
-    chapterTop: 0,
+    chapterTop: estimatedChapterTop,
     scale: 1,
     rowGap: 0,
-  });
+  }));
   const prevMountedSignatureRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -2494,6 +2496,19 @@ export function ContinuousTreeView({
     [multiSelectedIds, onToggleMultiSelect],
   );
 
+  const estimatedChapterTops = useMemo(() => {
+    const tops: number[] = [];
+    let offset = 0;
+    for (const chapter of runtime.document.chapters) {
+      tops.push(offset);
+      const rows = runtime.isChapterCollapsed(chapter.id)
+        ? 0
+        : chapter.topLevelBlockIds.length;
+      offset += 64 + rows * DEFAULT_VIRTUAL_ROW_HEIGHT_PX;
+    }
+    return tops;
+  }, [runtime, runtime.document.chapters]);
+
   return (
     <MultiSelectContext.Provider value={multiSelectValue}>
       <div
@@ -2505,7 +2520,7 @@ export function ContinuousTreeView({
         aria-readonly={readOnly ? 'true' : undefined}
         style={virtualize && canvasMinWidth > 0 ? { minWidth: canvasMinWidth } : undefined}
       >
-        {runtime.document.chapters.map((chapter) => (
+        {runtime.document.chapters.map((chapter, index) => (
           <ChapterSection
             key={chapter.id}
             chapter={chapter}
@@ -2515,6 +2530,7 @@ export function ContinuousTreeView({
             canAuthor={canAuthor}
             focusRequested={focusChapterId === chapter.id}
             virtualize={virtualize}
+            estimatedChapterTop={estimatedChapterTops[index] ?? 0}
             scrollContainerRef={scrollContainerRef}
             onVisibleRangeChange={onVisibleRangeChange}
             onMeasureBlockWidths={handleMeasureBlockWidths}

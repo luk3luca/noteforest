@@ -772,7 +772,7 @@ describe('vault scan cache', () => {
     }
   });
 
-  it('restores session tabs in deterministic order during parallel bootstrap', async () => {
+  it('opens only the active tab eagerly during bootstrap and defers background tabs', async () => {
     await activeLibraryPath();
     const first = await createNote('First note');
     const second = await createNote('Second note');
@@ -794,8 +794,14 @@ describe('vault scan cache', () => {
     });
 
     const result = await bootstrap();
-    expect(result.openDocuments.map((doc) => doc.packagePath)).toEqual([first, second]);
-    expect(result.markdownFiles.map((file) => file.path)).toEqual([mdFile]);
-    expect(result.recoveries.map((rec) => rec.packagePath)).toEqual([broken]);
+    expect(result.openDocuments.map((doc) => doc.packagePath)).toEqual([second]);
+    expect(result.markdownFiles).toEqual([]);
+    expect(result.recoveries).toEqual([]);
+    expect(result.session.tabs.map((tab) => tab.packagePath)).toEqual([
+      first,
+      mdFile,
+      broken,
+      second,
+    ]);
   });
 });

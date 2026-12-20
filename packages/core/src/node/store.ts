@@ -82,6 +82,15 @@ export interface DocumentStoreOptions {
   idFactory?: IdFactory;
   clock?: Clock;
   now?: () => Date;
+  /**
+   * Optional pre-read (and optionally pre-parsed) `document.json` supplied by a
+   * caller that ran a pre-open guard on the same file, avoiding a second disk
+   * read and a second full JSON/schema validation pass.
+   */
+  preloaded?: {
+    rawText: string;
+    parsed?: ReturnType<typeof parseDocumentJson>;
+  };
 }
 
 export interface OpenDocumentResult {
@@ -718,18 +727,22 @@ export async function openDocumentPackage(
   let rawText: string | null = null;
   let readError: CoreError | null = null;
   let readFailureReason: ReadOnlyReason = 'missing';
-  try {
-    rawText = await fs.readFile(documentPath, 'utf8');
-  } catch (error) {
-    const missing = (error as NodeJS.ErrnoException).code === 'ENOENT';
-    readFailureReason = missing ? 'missing' : 'io-error';
-    readError = coreError(
-      missing ? 'not-found' : 'io-error',
-      missing
-        ? 'document.json does not exist'
-        : `could not read document.json: ${errorMessage(error)}`,
-      { path: documentPath, ...(missing ? {} : ioFailureDetails(error)) },
-    );
+  if (options.preloaded !== undefined) {
+    rawText = options.preloaded.rawText;
+  } else {
+    try {
+      rawText = await fs.readFile(documentPath, 'utf8');
+    } catch (error) {
+      const missing = (error as NodeJS.ErrnoException).code === 'ENOENT';
+      readFailureReason = missing ? 'missing' : 'io-error';
+      readError = coreError(
+        missing ? 'not-found' : 'io-error',
+        missing
+          ? 'document.json does not exist'
+          : `could not read document.json: ${errorMessage(error)}`,
+        { path: documentPath, ...(missing ? {} : ioFailureDetails(error)) },
+      );
+    }
   }
 
   if (rawText === null) {
@@ -759,7 +772,7 @@ export async function openDocumentPackage(
     };
   }
 
-  const parsed = parseDocumentJson(rawText);
+  const parsed = options.preloaded?.parsed ?? parseDocumentJson(rawText);
   if (!parsed.ok) {
     if (lockHandle !== null) await lockHandle.release().catch(() => undefined);
     errors.push(parsed.error);

@@ -30,16 +30,22 @@ export function buildSession(): SessionState {
     tabs: tabs
       .map((tab) => {
         const runtime = byPath.get(tab.packagePath);
+        const deferred = runtime === undefined ? tab.deferredSessionTab : undefined;
         const view = normalizeDocumentViewState(
           state.viewByDoc[tab.packagePath] ?? DEFAULT_DOCUMENT_VIEW,
         );
         const markdown = isMarkdownPath(tab.packagePath);
         return {
           packagePath: tab.packagePath,
-          documentId: runtime?.document.id ?? null,
-          scrollTop: getScroll(tab.packagePath),
-          selectedBlockId: runtime?.selectedBlockId ?? null,
-          collapsed: runtime === undefined ? [] : [...runtime.collapsed],
+          documentId: runtime?.document.id ?? deferred?.documentId ?? null,
+          scrollTop: deferred !== undefined ? deferred.scrollTop : getScroll(tab.packagePath),
+          selectedBlockId: runtime?.selectedBlockId ?? deferred?.selectedBlockId ?? null,
+          collapsed:
+            runtime !== undefined
+              ? [...runtime.collapsed]
+              : deferred !== undefined
+                ? [...(deferred.collapsed ?? [])]
+                : [],
           layout: markdown ? ('continuous' as const) : view.layout,
           interactionMode: view.interactionMode,
           currentPage: markdown ? 1 : view.currentPage,
