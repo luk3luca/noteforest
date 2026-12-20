@@ -30,7 +30,7 @@ import {
 import { syncActiveLibraryForPath } from './actions';
 import { runAppCommand } from './commands/run';
 import { handleAppKeyDown } from './commands/keys';
-import { buildSession } from './state/session';
+import { buildSession, createSessionSaver } from './state/session';
 import {
   flushPendingSettingsEdits,
   flushSettingsWrites,
@@ -66,6 +66,10 @@ const TOAST_ICONS = {
   ),
 };
 
+const sessionSaver = createSessionSaver((session) =>
+  window.noteforest.saveSession(session),
+);
+
 /**
  * Commit every open document before close/quit. Document problems block and
  * carry a reason for the native Retry/Cancel dialog; session-state failures are
@@ -94,7 +98,7 @@ async function flushOpenDocuments(): Promise<FlushResult> {
   }
   return flushDocuments({
     documents,
-    saveSession: () => window.noteforest.saveSession(buildSession()),
+    saveSession: () => Promise.resolve(sessionSaver.saveNow(buildSession())),
   }).then((result) => {
     if (result.status !== 'ok') return result;
     // Markdown guest files live only in the renderer. The main process includes
@@ -367,12 +371,12 @@ export function App(): JSX.Element {
       if (timer !== null) clearTimeout(timer);
       timer = setTimeout(() => {
         timer = null;
-        void window.noteforest.saveSession(buildSession());
+        sessionSaver.saveIfChanged(buildSession());
       }, 600);
     };
     const unsubscribe = useShell.subscribe(schedule);
     const interval = setInterval(() => {
-      void window.noteforest.saveSession(buildSession());
+      sessionSaver.saveIfChanged(buildSession());
     }, 5000);
     schedule();
     return () => {

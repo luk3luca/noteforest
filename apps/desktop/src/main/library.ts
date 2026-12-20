@@ -115,8 +115,10 @@ export async function bootstrap(): Promise<{
   markdownFiles: MarkdownFileView[];
   recoveries: RecoveryDocumentView[];
 }> {
-  const settingsRead = await readSettingsFile();
-  const active = await activeLibraryPath();
+  const [settingsRead, active] = await Promise.all([
+    readSettingsFile(),
+    activeLibraryPath(),
+  ]);
   let library = await scanLibrary(active ?? undefined);
   if (active !== null && !library.missing) {
     const reconciliation = await reconcileMovedDocuments(active, library.documents);
@@ -126,46 +128,55 @@ export async function bootstrap(): Promise<{
   }
   const sessionRead = await readSessionWithOverrides();
   const session = sessionRead.session;
+  const tabResults = await Promise.all(
+    session.tabs.map(async (tab) => {
+      // A `.md` tab is a guest file, re-read from its own path. It never goes
+      // through the package store, lock, schema validation, or recent manifest.
+      if (isMarkdownPath(tab.packagePath)) {
+        await authorizeMarkdownPath(tab.packagePath);
+        const read = await readMarkdownFile(tab.packagePath);
+        const file: MarkdownFileView = read.ok
+          ? read.file
+          : {
+              path: tab.packagePath,
+              title: markdownFileTitle(tab.packagePath),
+              markdown: '',
+              base: null,
+              readOnly: true,
+              error: read.message ?? 'The Markdown file could not be read.',
+            };
+        return { kind: 'markdown' as const, file };
+      }
+      try {
+        const opened = await openStore(tab.packagePath);
+        if ('recovery' in opened) {
+          return { kind: 'recovery' as const, recovery: opened.recovery };
+        }
+        if ('error' in opened) {
+          return {
+            kind: 'recovery' as const,
+            recovery: recoveryViewForError(tab.packagePath, opened.error),
+          };
+        }
+        return { kind: 'document' as const, snapshot: opened.snapshot };
+      } catch (error) {
+        return {
+          kind: 'recovery' as const,
+          recovery: recoveryViewForError(
+            tab.packagePath,
+            error instanceof Error ? error.message : String(error),
+          ),
+        };
+      }
+    }),
+  );
   const openDocuments: OpenDocumentSnapshot[] = [];
   const markdownFiles: MarkdownFileView[] = [];
   const recoveries: RecoveryDocumentView[] = [];
-  for (const tab of session.tabs) {
-    // A `.md` tab is a guest file, re-read from its own path. It never goes
-    // through the package store, lock, schema validation, or recent manifest.
-    if (isMarkdownPath(tab.packagePath)) {
-      await authorizeMarkdownPath(tab.packagePath);
-      const read = await readMarkdownFile(tab.packagePath);
-      if (read.ok) {
-        markdownFiles.push(read.file);
-      } else {
-        markdownFiles.push({
-          path: tab.packagePath,
-          title: markdownFileTitle(tab.packagePath),
-          markdown: '',
-          base: null,
-          readOnly: true,
-          error: read.message ?? 'The Markdown file could not be read.',
-        });
-      }
-      continue;
-    }
-    try {
-      const opened = await openStore(tab.packagePath);
-      if ('recovery' in opened) {
-        recoveries.push(opened.recovery);
-      } else if ('error' in opened) {
-        recoveries.push(recoveryViewForError(tab.packagePath, opened.error));
-      } else {
-        openDocuments.push(opened.snapshot);
-      }
-    } catch (error) {
-      recoveries.push(
-        recoveryViewForError(
-          tab.packagePath,
-          error instanceof Error ? error.message : String(error),
-        ),
-      );
-    }
+  for (const result of tabResults) {
+    if (result.kind === 'markdown') markdownFiles.push(result.file);
+    else if (result.kind === 'recovery') recoveries.push(result.recovery);
+    else openDocuments.push(result.snapshot);
   }
   // S2-2: move any session-only override into the durable map keyed by the
   // canonical document id (path fallback when a package cannot be opened).

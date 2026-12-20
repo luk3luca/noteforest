@@ -10,17 +10,16 @@ import 'katex/dist/katex.min.css';
 import './styles.css';
 import { App } from './App';
 import { applyDesignTokens } from './lib/apply-design-tokens';
-import { applyAppearance, prefersDarkNow } from './lib/apply-appearance';
-import { DEFAULT_APPEARANCE } from '@noteforest/layout';
+import { applyCachedAppearance, prefersDarkNow } from './lib/apply-appearance';
 
 document.documentElement.dataset['platform'] = window.noteforest?.platform ?? 'darwin';
 // Geometry tokens become root custom properties before the first render; the
 // stylesheet only reads `var(--nf-*)` for them.
 applyDesignTokens();
-// The default appearance (dark, blue, default scale/fonts) is applied before the
-// first paint. Stored settings replace it when bootstrap resolves; without this
-// the accent roles would be undefined for the first frame.
-applyAppearance(DEFAULT_APPEARANCE, { prefersDark: prefersDarkNow() });
+// Apply the last resolved appearance (or defaults on first run) synchronously
+// before the first paint so there is no dark/light or accent flash while
+// `settings.json` loads during bootstrap.
+applyCachedAppearance({ prefersDark: prefersDarkNow() });
 
 const container = document.getElementById('root');
 if (container === null) throw new Error('missing #root');

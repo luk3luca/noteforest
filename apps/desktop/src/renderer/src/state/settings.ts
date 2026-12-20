@@ -97,6 +97,7 @@ export interface SettingsWarningDismissals {
 }
 
 export interface SettingsSnapshot {
+  initialized: boolean;
   app: AppSettings;
   /** Durable per-document entries, canonical document id + path fallback. */
   documentSettings: DocumentSettingsEntry[];
@@ -357,6 +358,7 @@ export async function flushSettingsWrites(): Promise<SettingsSaveResult> {
 }
 
 export const useSettingsStore = create<SettingsState>((set, get) => ({
+  initialized: false,
   app: DEFAULT_APP_SETTINGS,
   documentSettings: [],
   pageOverrides: {},
@@ -369,6 +371,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   initialize: (bootstrap) => {
     const entries = normalizeEntries(bootstrap.documentSettings);
     set({
+      initialized: true,
       app: normalizeAppSettings(
         bootstrap.settings as Parameters<typeof normalizeAppSettings>[0],
       ),
@@ -629,6 +632,7 @@ export function resetSettingsForTests(): void {
   lastFailed = null;
   lastResult = { ok: true };
   useSettingsStore.setState({
+    initialized: false,
     app: DEFAULT_APP_SETTINGS,
     documentSettings: [],
     pageOverrides: {},

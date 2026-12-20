@@ -60,3 +60,47 @@ export function buildSession(): SessionState {
         : state.library.libraryPath,
   };
 }
+
+export interface SessionSaver {
+  saveIfChanged: (session: SessionState) => boolean;
+  saveNow: (session: SessionState) => Promise<void> | void;
+  reset: () => void;
+}
+
+/**
+ * Tracks the last serialized session snapshot so periodic saves skip writing
+ * `shell-session.json` when nothing changed. Explicit flushes call `saveNow`
+ * and refresh the snapshot; a rejected write clears it so the next tick retries.
+ */
+export function createSessionSaver(
+  save: (session: SessionState) => Promise<void> | void,
+): SessionSaver {
+  let lastSerialized: string | null = null;
+  const clearIfCurrent = (serialized: string): void => {
+    if (lastSerialized === serialized) lastSerialized = null;
+  };
+  return {
+    saveIfChanged(session: SessionState): boolean {
+      const serialized = JSON.stringify(session);
+      if (serialized === lastSerialized) return false;
+      lastSerialized = serialized;
+      const result = save(session);
+      if (result !== undefined && typeof result.then === 'function') {
+        void result.catch(() => clearIfCurrent(serialized));
+      }
+      return true;
+    },
+    saveNow(session: SessionState): Promise<void> | void {
+      const serialized = JSON.stringify(session);
+      lastSerialized = serialized;
+      const result = save(session);
+      if (result !== undefined && typeof result.then === 'function') {
+        result.catch(() => clearIfCurrent(serialized));
+      }
+      return result;
+    },
+    reset(): void {
+      lastSerialized = null;
+    },
+  };
+}

@@ -12,6 +12,7 @@ import { installAssetProtocol, registerAssetScheme } from './asset-protocol.js';
 import { installMarkdownProtocol, registerMarkdownScheme } from './markdown-protocol.js';
 import { createExportService, installExportIpc } from './export-service.js';
 import type { PrintPageTarget } from './export-window.js';
+import { resolveWindowTheme, type WindowThemePalette } from './window-theme.js';
 import { registerLibraryIpc } from './ipc/library.js';
 import { registerDocumentIpc } from './ipc/document.js';
 import { registerMarkdownIpc } from './ipc/markdown.js';
@@ -30,6 +31,7 @@ let mainWindow: BrowserWindow | null = null;
 let allowClose = false;
 let closeInProgress = false;
 let quitting = false;
+let initialWindowTheme: WindowThemePalette = resolveWindowTheme('dark', true);
 
 /** Production `print.html` or the dev-server equivalent for the hidden export window. */
 function printPageTarget(): PrintPageTarget {
@@ -294,7 +296,7 @@ async function attemptClose(win: BrowserWindow): Promise<void> {
   }
 }
 
-function createMainWindow(): void {
+function createMainWindow(theme: WindowThemePalette = initialWindowTheme): void {
   // Hidden E2E mode: no window, no dock icon, no focus stealing. Playwright
   // still drives the renderer through CDP.
   if (isE2EHidden && process.platform === 'darwin') app.dock?.hide();
@@ -310,7 +312,7 @@ function createMainWindow(): void {
     minWidth: 960,
     minHeight: 640,
     show: false,
-    backgroundColor: '#111316',
+    backgroundColor: theme.backgroundColor,
     title: 'NoteForest',
     ...(isMac
       ? {
@@ -319,11 +321,7 @@ function createMainWindow(): void {
         }
       : {
           titleBarStyle: 'hidden' as const,
-          titleBarOverlay: {
-            color: '#0d0e11',
-            symbolColor: '#aeb4bd',
-            height: 30,
-          },
+          titleBarOverlay: { ...theme.titleBarOverlay },
           autoHideMenuBar: true,
         }),
     webPreferences: webPreferences(),
@@ -374,16 +372,15 @@ function registerIpc(): void {
 
   installExportIpc(exportService);
   ipcMain.handle('window:set-theme', (event, theme: unknown) => {
-    if (process.platform === 'darwin') return;
     if (theme !== 'light' && theme !== 'dark') return;
+    const palette = resolveWindowTheme(theme, true);
+    initialWindowTheme = palette;
+    nativeTheme.themeSource = theme;
+    if (process.platform === 'darwin') return;
     const win = BrowserWindow.fromWebContents(event.sender);
     if (win === null || win.isDestroyed()) return;
     try {
-      win.setTitleBarOverlay({
-        color: theme === 'light' ? '#f5f6f8' : '#0d0e11',
-        symbolColor: theme === 'light' ? '#3d424b' : '#aeb4bd',
-        height: 30,
-      });
+      win.setTitleBarOverlay({ ...palette.titleBarOverlay });
     } catch {
       // Platforms without titleBarOverlay support ignore this cleanly.
     }
@@ -414,8 +411,17 @@ if (!gotLock) {
     }
   });
 
-  app.whenReady().then(() => {
-    nativeTheme.themeSource = 'dark';
+  app.whenReady().then(async () => {
+    const systemPrefersDark = nativeTheme.shouldUseDarkColors;
+    let storedTheme: 'dark' | 'light' | 'system' = 'dark';
+    try {
+      const settings = await readSettings();
+      storedTheme = settings.appearance.theme;
+    } catch {
+      storedTheme = 'dark';
+    }
+    initialWindowTheme = resolveWindowTheme(storedTheme, systemPrefersDark);
+    nativeTheme.themeSource = storedTheme;
     if (process.platform === 'darwin') app.setAccessibilitySupportEnabled(true);
     session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
       callback(false);
@@ -424,11 +430,11 @@ if (!gotLock) {
     installMarkdownProtocol();
     registerIpc();
     installApplicationMenu(() => mainWindow, sendMenuCommand);
-    createMainWindow();
+    createMainWindow(initialWindowTheme);
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) {
-        createMainWindow();
+        createMainWindow(initialWindowTheme);
       }
     });
   });

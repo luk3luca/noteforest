@@ -1,7 +1,7 @@
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDocumentPackage } from '@noteforest/core/node';
 import {
   stringifyDocument,
@@ -17,6 +17,7 @@ import {
   scanVaultTree,
   type VaultFolderNode,
   type VaultNode,
+  type VaultSummaryCacheEntry,
 } from '@noteforest/core/node';
 
 let root = '';
@@ -351,5 +352,110 @@ describe('vault limits', () => {
     expect(scan.nodes).toEqual([]);
     expect(scan.documents).toEqual([]);
     expect(scan.warnings.join(' ')).toMatch(/Library not found/);
+  });
+});
+
+describe('vault summary cache', () => {
+  it('reuses cached ok note rows without re-reading document.json when mtime and size match', async () => {
+    const pkg = await note('cached-note', 'Cached note');
+    const docPath = path.join(pkg, 'document.json');
+    const summaryCache = new Map<string, VaultSummaryCacheEntry>();
+    let changes = 0;
+
+    const readSpy = vi.spyOn(fs, 'readFile');
+    try {
+      const first = await scanVaultTree(library, {
+        summaryCache,
+        onCacheChange: () => {
+          changes += 1;
+        },
+      });
+      expect(first.documents[0]?.status).toBe('ok');
+      expect(summaryCache.size).toBe(1);
+      expect(changes).toBe(1);
+      expect(readSpy).toHaveBeenCalledWith(docPath, 'utf8');
+
+      readSpy.mockClear();
+      changes = 0;
+
+      const second = await scanVaultTree(library, {
+        summaryCache,
+        onCacheChange: () => {
+          changes += 1;
+        },
+      });
+      expect(second.documents[0]).toEqual(first.documents[0]);
+      expect(readSpy).not.toHaveBeenCalled();
+      expect(changes).toBe(0);
+    } finally {
+      readSpy.mockRestore();
+    }
+  });
+
+  it('invalidates cached entry when document.json is modified', async () => {
+    const pkg = await note('modified-note', 'Original title');
+    const docPath = path.join(pkg, 'document.json');
+    const summaryCache = new Map<string, VaultSummaryCacheEntry>();
+    let changes = 0;
+
+    const first = await scanVaultTree(library, {
+      summaryCache,
+      onCacheChange: () => {
+        changes += 1;
+      },
+    });
+    expect(first.documents[0]?.title).toBe('Original title');
+    expect(changes).toBe(1);
+
+    await rewriteNote(pkg, (document) => {
+      document.title = 'Updated title after edit';
+    });
+    const nextTime = new Date(Date.now() + 2000);
+    await fs.utimes(docPath, nextTime, nextTime);
+
+    const readSpy = vi.spyOn(fs, 'readFile');
+    try {
+      const second = await scanVaultTree(library, {
+        summaryCache,
+        onCacheChange: () => {
+          changes += 1;
+        },
+      });
+      expect(second.documents[0]?.title).toBe('Updated title after edit');
+      expect(readSpy).toHaveBeenCalledWith(docPath, 'utf8');
+      expect(changes).toBe(2);
+    } finally {
+      readSpy.mockRestore();
+    }
+  });
+
+  it('never caches non-ok rows and evicts previously cached rows that become broken', async () => {
+    const broken = await note('broken-note', 'Broken note');
+    const docPath = path.join(broken, 'document.json');
+    await fs.writeFile(docPath, '{ not valid json');
+
+    const summaryCache = new Map<string, VaultSummaryCacheEntry>();
+    const first = await scanVaultTree(library, { summaryCache });
+    expect(first.documents[0]?.status).toBe('unreadable');
+    expect(summaryCache.size).toBe(0);
+
+    const good = await note('good-then-broken', 'Good then broken');
+    const goodDocPath = path.join(good, 'document.json');
+    await scanVaultTree(library, { summaryCache });
+    expect(summaryCache.has(path.resolve(good))).toBe(true);
+
+    await fs.writeFile(goodDocPath, '{ corrupted');
+    const nextTime = new Date(Date.now() + 2000);
+    await fs.utimes(goodDocPath, nextTime, nextTime);
+    let changes = 0;
+    const after = await scanVaultTree(library, {
+      summaryCache,
+      onCacheChange: () => {
+        changes += 1;
+      },
+    });
+    expect(after.documents.find((row) => row.path === good)?.status).toBe('unreadable');
+    expect(summaryCache.has(path.resolve(good))).toBe(false);
+    expect(changes).toBe(1);
   });
 });

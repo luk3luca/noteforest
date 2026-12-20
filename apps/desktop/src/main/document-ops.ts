@@ -3,7 +3,7 @@
 let vaultScanCache: { scope: string; root: string; rootMtimeMs: number; scan: VaultScan } | null = null;
 
 import { type ApplyResult, type BackupCandidateView, type DocumentSummary, type LibraryActionResult, type LibraryTreeNode, type LibraryView, type ListBackupsResult, type OpenDocumentResult, type OpenDocumentSnapshot, type RecoveryDocumentView, type ReloadDocumentResult, type RestoreBackupResult, type SaveCopyResult, type SaveRequestOptions, type SaveResult, type TakeOverLockResult } from '../shared/api.js';
-import { backupsDirForPackage, breakStaleLock, documentJsonPath, pathExists, readRecentDocuments, restoreCandidateToPackage, type DocumentStore, type OpenDocumentResult as CoreOpenDocumentResult, type VaultDocumentRow, type VaultNode, type VaultScan, writeDocumentPackageCopy } from '@noteforest/core/node';
+import { backupsDirForPackage, breakStaleLock, documentJsonPath, pathExists, readRecentDocuments, restoreCandidateToPackage, type DocumentStore, type OpenDocumentResult as CoreOpenDocumentResult, type VaultDocumentRow, type VaultNode, type VaultScan, type VaultSummaryCacheEntry, writeDocumentPackageCopy, writeFileAtomic } from '@noteforest/core/node';
 import { createDocumentCopy, parseDocumentJson, type ContentNode, type Document, type DocumentCommand } from '@noteforest/core';
 import { SUPPORTED_IMAGE_MIMES } from '../shared/images.js';
 import { activeLibraryPath, currentLibraryCacheKey, ensureLibraryCacheScope, isInsideKnownLibrary, libraryRootForPath, pathIsDirectory, recentLibraryViews, reconcileMovedDocuments } from './library-roots-runtime.js';
@@ -91,13 +91,99 @@ export function libraryTreeFromVault(nodes: VaultNode[]): LibraryTreeNode[] {
   });
 }
 
+const VAULT_INDEX_CACHE_FILE = 'vault-index-cache.json';
+const VAULT_INDEX_CACHE_VERSION = 1;
+
+let persistentSummaryCacheScope: string | null = null;
+let persistentSummaryCache: Map<string, VaultSummaryCacheEntry> | null = null;
+
+function isValidCachedVaultRow(value: unknown): value is VaultDocumentRow {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const row = value as Record<string, unknown>;
+  return (
+    typeof row['path'] === 'string' &&
+    typeof row['title'] === 'string' &&
+    row['kind'] === 'note' &&
+    row['status'] === 'ok' &&
+    (row['documentId'] === null || typeof row['documentId'] === 'string') &&
+    (row['revision'] === null || typeof row['revision'] === 'number') &&
+    typeof row['updatedAt'] === 'string' &&
+    typeof row['blockCount'] === 'number' &&
+    typeof row['chapterCount'] === 'number'
+  );
+}
+
+function isValidSummaryCacheEntry(value: unknown): value is VaultSummaryCacheEntry {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const entry = value as Record<string, unknown>;
+  return (
+    typeof entry['mtimeMs'] === 'number' &&
+    Number.isFinite(entry['mtimeMs']) &&
+    typeof entry['size'] === 'number' &&
+    Number.isFinite(entry['size']) &&
+    isValidCachedVaultRow(entry['row'])
+  );
+}
+
+async function loadVaultIndexCache(support: string): Promise<Map<string, VaultSummaryCacheEntry>> {
+  if (persistentSummaryCacheScope === support && persistentSummaryCache !== null) {
+    return persistentSummaryCache;
+  }
+  const map = new Map<string, VaultSummaryCacheEntry>();
+  try {
+    const rawText = await fs.readFile(path.join(support, VAULT_INDEX_CACHE_FILE), 'utf8');
+    const parsed: unknown = JSON.parse(rawText);
+    if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+      const record = parsed as Record<string, unknown>;
+      const entries = record['entries'];
+      if (
+        record['version'] === VAULT_INDEX_CACHE_VERSION &&
+        typeof entries === 'object' &&
+        entries !== null &&
+        !Array.isArray(entries)
+      ) {
+        for (const [key, entry] of Object.entries(entries as Record<string, unknown>)) {
+          if (isValidSummaryCacheEntry(entry)) {
+            map.set(path.resolve(key), entry);
+          }
+        }
+      }
+    }
+  } catch {
+    // Missing or corrupt cache is ignored and rebuilt lazily.
+  }
+  persistentSummaryCacheScope = support;
+  persistentSummaryCache = map;
+  return map;
+}
+
+async function persistVaultIndexCache(
+  support: string,
+  cache: Map<string, VaultSummaryCacheEntry>,
+): Promise<void> {
+  const payload = {
+    version: VAULT_INDEX_CACHE_VERSION,
+    entries: Object.fromEntries(cache),
+  };
+  try {
+    await fs.mkdir(support, { recursive: true });
+    await writeFileAtomic(path.join(support, VAULT_INDEX_CACHE_FILE), JSON.stringify(payload));
+  } catch {
+    // Cache persistence is best-effort and must never break a library scan.
+  }
+}
+
 /**
  * Cached recursive scan. A recursive vault is more than a one-level `readdir`;
  * the shell must not rescan it on every render or keystroke. Every library
  * mutation invalidates the cache, and Refresh forces a fresh scan.
  */
-export async function scanVaultCached(directory: string): Promise<VaultScan> {
+export async function scanVaultCached(
+  directory: string,
+  options: { force?: boolean } = {},
+): Promise<VaultScan> {
   const scope = currentLibraryCacheKey();
+  const support = appSupportDir();
   const root = path.resolve(directory);
   let rootMtimeMs = 0;
   try {
@@ -107,6 +193,7 @@ export async function scanVaultCached(directory: string): Promise<VaultScan> {
   }
   const cached = vaultScanCache;
   if (
+    options.force !== true &&
     cached !== null &&
     cached.scope === scope &&
     cached.root === root &&
@@ -114,7 +201,34 @@ export async function scanVaultCached(directory: string): Promise<VaultScan> {
   ) {
     return cached.scan;
   }
-  const scan = await repository.scanVault(root);
+  const summaryCache = await loadVaultIndexCache(support);
+  let cacheDirty = false;
+  if (options.force === true) {
+    for (const key of [...summaryCache.keys()]) {
+      if (key === root || isPathInside(root, key)) {
+        summaryCache.delete(key);
+        cacheDirty = true;
+      }
+    }
+  }
+  const scan = await repository.scanVault(root, {
+    summaryCache,
+    onCacheChange: () => {
+      cacheDirty = true;
+    },
+  });
+  if (scan.warnings.length === 0) {
+    const seen = new Set(scan.documents.map((row) => path.resolve(row.path)));
+    for (const key of [...summaryCache.keys()]) {
+      if (isPathInside(root, key) && !seen.has(key)) {
+        summaryCache.delete(key);
+        cacheDirty = true;
+      }
+    }
+  }
+  if (cacheDirty) {
+    await persistVaultIndexCache(support, summaryCache);
+  }
   vaultScanCache = { scope, root, rootMtimeMs, scan };
   return scan;
 }
@@ -132,10 +246,9 @@ export async function scanLibrary(
   const active = await activeLibraryPath();
   const directory = root === undefined ? active : normalizeLibraryPath(root);
   const support = appSupportDir();
-  const { views: libraries, warnings: libraryWarnings } = await recentLibraryViews(active);
-  const warnings: string[] = [...libraryWarnings];
 
   if (directory === null || directory.length === 0) {
+    const { views: libraries, warnings: libraryWarnings } = await recentLibraryViews(active);
     return {
       libraryPath: '',
       libraryName: 'Library',
@@ -145,66 +258,95 @@ export async function scanLibrary(
       recent: [],
       libraries,
       missing: false,
-      warnings: dedupeWarnings(warnings),
+      warnings: dedupeWarnings([...libraryWarnings]),
     };
   }
 
-  let documents: DocumentSummary[] = [];
-  let tree: LibraryTreeNode[] = [];
-  let missing = false;
-  if (!(await pathIsDirectory(directory))) {
-    missing = true;
-    warnings.push(`Library not found: ${directory}`);
-  } else {
-    try {
-      if (options.force === true) invalidateLibraryScanFor(directory);
-      const scan = await scanVaultCached(directory);
-      documents = scan.documents.map(documentSummaryFromRow).sort((left, right) => {
-        const byUpdatedAt = right.updatedAt.localeCompare(left.updatedAt);
-        return byUpdatedAt !== 0 ? byUpdatedAt : left.title.localeCompare(right.title);
-      });
-      tree = libraryTreeFromVault(scan.nodes);
-      warnings.push(...scan.warnings);
-    } catch (error) {
-      warnings.push(`Could not scan the library: ${errorMessage(error)}`);
-    }
-  }
-
-  let recent: LibraryView['recent'] = [];
-  try {
-    const read = await readRecentDocuments(support);
-    warnings.push(...read.warnings);
-    recent = await Promise.all(
-      read.manifest.items.map(async (item) => {
-        const packagePath = path.resolve(item.path);
-        let itemMissing = false;
-        try {
-          await fs.access(documentJsonPath(packagePath));
-        } catch {
-          itemMissing = true;
+  const [{ views: libraries, warnings: libraryWarnings }, scanResult, recentResult] =
+    await Promise.all([
+      recentLibraryViews(active),
+      (async (): Promise<{
+        documents: DocumentSummary[];
+        tree: LibraryTreeNode[];
+        missing: boolean;
+        warnings: string[];
+      }> => {
+        if (!(await pathIsDirectory(directory))) {
+          return {
+            documents: [],
+            tree: [],
+            missing: true,
+            warnings: [`Library not found: ${directory}`],
+          };
         }
-        return {
-          documentId: item.documentId,
-          title: item.title,
-          packagePath,
-          lastOpenedAt: item.lastOpenedAt,
-          ...(itemMissing ? { missing: true } : {}),
-        };
-      }),
-    );
-  } catch (error) {
-    warnings.push(`Could not read recent documents: ${errorMessage(error)}`);
-  }
+        try {
+          if (options.force === true) invalidateLibraryScanFor(directory);
+          const scan = await scanVaultCached(directory, { force: options.force });
+          const documents = scan.documents.map(documentSummaryFromRow).sort((left, right) => {
+            const byUpdatedAt = right.updatedAt.localeCompare(left.updatedAt);
+            return byUpdatedAt !== 0 ? byUpdatedAt : left.title.localeCompare(right.title);
+          });
+          return {
+            documents,
+            tree: libraryTreeFromVault(scan.nodes),
+            missing: false,
+            warnings: [...scan.warnings],
+          };
+        } catch (error) {
+          return {
+            documents: [],
+            tree: [],
+            missing: false,
+            warnings: [`Could not scan the library: ${errorMessage(error)}`],
+          };
+        }
+      })(),
+      (async (): Promise<{ recent: LibraryView['recent']; warnings: string[] }> => {
+        try {
+          const read = await readRecentDocuments(support);
+          const recent = await Promise.all(
+            read.manifest.items.map(async (item) => {
+              const packagePath = path.resolve(item.path);
+              let itemMissing = false;
+              try {
+                await fs.access(documentJsonPath(packagePath));
+              } catch {
+                itemMissing = true;
+              }
+              return {
+                documentId: item.documentId,
+                title: item.title,
+                packagePath,
+                lastOpenedAt: item.lastOpenedAt,
+                ...(itemMissing ? { missing: true } : {}),
+              };
+            }),
+          );
+          return { recent, warnings: [...read.warnings] };
+        } catch (error) {
+          return {
+            recent: [],
+            warnings: [`Could not read recent documents: ${errorMessage(error)}`],
+          };
+        }
+      })(),
+    ]);
+
+  const warnings: string[] = [
+    ...libraryWarnings,
+    ...scanResult.warnings,
+    ...recentResult.warnings,
+  ];
 
   return {
     libraryPath: directory,
     libraryName: libraryBasename(directory),
     appSupportPath: support,
-    documents,
-    tree,
-    recent,
+    documents: scanResult.documents,
+    tree: scanResult.tree,
+    recent: recentResult.recent,
     libraries,
-    missing,
+    missing: scanResult.missing,
     warnings: dedupeWarnings(warnings),
   };
 }
