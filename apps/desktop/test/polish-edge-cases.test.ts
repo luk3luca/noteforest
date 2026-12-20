@@ -154,6 +154,10 @@ describe('CSS caret, table parity, and light-mode tokens', () => {
     expect(editorCss).not.toContain('--surface-0');
     expect(editorCss).not.toContain('--surface-hover');
   });
+
+  it('prevents spurious vertical scrollbars on display math blocks', () => {
+    expect(editorCss).toMatch(/\[data-type="block-math"\][\s\S]*?overflow-y:\s*hidden;/);
+  });
 });
 
 describe('Continuous writing flow & chapter collapse', () => {
