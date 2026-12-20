@@ -222,6 +222,24 @@ export const BranchKeymap = Extension.create({
       const editor = this.editor;
       const singleBlockDoc = getEditorBlockId(editor) !== null;
       const selection = editor.state.selection;
+      if (selection.toJSON().type === 'gapcursor') {
+        const $pos = selection.$from;
+        const paragraph = editor.state.schema.nodes['paragraph'];
+        if (
+          paragraph !== undefined &&
+          ((key === 'ArrowDown' && $pos.nodeAfter === null) ||
+            (key === 'ArrowUp' && $pos.nodeBefore === null)) &&
+          $pos.parent.canReplaceWith($pos.index(), $pos.index(), paragraph)
+        ) {
+          const inserted = paragraph.createAndFill();
+          if (inserted !== null) {
+            const tr = editor.state.tr.insert(selection.from, inserted);
+            tr.setSelection(TextSelection.create(tr.doc, selection.from + 1));
+            editor.view.dispatch(tr.scrollIntoView());
+            return true;
+          }
+        }
+      }
       // A selected node is not a caret: from a formula at the block end the
       // native key leaves the block. Code blocks and tables own their keys; an
       // atom is only guarded here, never converted to its source text or moved.
@@ -230,19 +248,24 @@ export const BranchKeymap = Extension.create({
         if (atomicBlockAt(selection.$from) || nodeName === 'codeBlock' || nodeName === 'table') {
           return false;
         }
-        // When an image or block formula is the first/last node of a block,
-        // ArrowUp/ArrowDown inserts a paragraph above/below so the user can
-        // always write before or after it.
+        // When an image or block formula is the first/last node of its
+        // container (block body, blockquote, or listItem), ArrowUp/ArrowDown
+        // inserts a paragraph above/below so the user can always write before
+        // or after it.
         if (
           (nodeName === 'image' || nodeName === 'blockMath') &&
           key === 'ArrowUp' &&
-          selection.from === 0
+          selection.$from.index() === 0
         ) {
           const paragraph = editor.state.schema.nodes['paragraph'];
           const inserted = paragraph?.createAndFill() ?? null;
-          if (inserted !== null) {
-            const tr = editor.state.tr.insert(0, inserted);
-            tr.setSelection(TextSelection.create(tr.doc, 1));
+          if (
+            inserted !== null &&
+            selection.$from.parent.canReplaceWith(0, 0, inserted.type)
+          ) {
+            const insertAt = selection.from;
+            const tr = editor.state.tr.insert(insertAt, inserted);
+            tr.setSelection(TextSelection.create(tr.doc, insertAt + 1));
             editor.view.dispatch(tr.scrollIntoView());
             return true;
           }
@@ -269,11 +292,11 @@ export const BranchKeymap = Extension.create({
             return true;
           }
         }
-        // Collapse a formula NodeSelection into a real blinking text caret on
-        // ArrowLeft/ArrowRight instead of trapping the user on an atom with no
-        // visible cursor.
+        // Collapse a formula or image NodeSelection into a real blinking text
+        // caret on ArrowLeft/ArrowRight instead of trapping the user on an
+        // atom with no visible cursor.
         if (
-          (nodeName === 'inlineMath' || nodeName === 'blockMath') &&
+          (nodeName === 'inlineMath' || nodeName === 'blockMath' || nodeName === 'image') &&
           (key === 'ArrowLeft' || key === 'ArrowRight')
         ) {
           const targetPos = key === 'ArrowLeft' ? selection.from : selection.to;
@@ -281,6 +304,28 @@ export const BranchKeymap = Extension.create({
             editor.state.doc.resolve(targetPos),
             key === 'ArrowLeft' ? -1 : 1,
           );
+          if (
+            (nodeName === 'blockMath' || nodeName === 'image') &&
+            key === 'ArrowRight' &&
+            (!(next instanceof TextSelection) || next.from < selection.to) &&
+            selection.$from.indexAfter() === selection.$from.parent.childCount
+          ) {
+            const paragraph = editor.state.schema.nodes['paragraph'];
+            const inserted = paragraph?.createAndFill() ?? null;
+            if (
+              inserted !== null &&
+              selection.$from.parent.canReplaceWith(
+                selection.$from.indexAfter(),
+                selection.$from.indexAfter(),
+                inserted.type,
+              )
+            ) {
+              const tr = editor.state.tr.insert(selection.to, inserted);
+              tr.setSelection(TextSelection.create(tr.doc, selection.to + 1));
+              editor.view.dispatch(tr.scrollIntoView());
+              return true;
+            }
+          }
           editor.view.dispatch(editor.state.tr.setSelection(next).scrollIntoView());
           return true;
         }

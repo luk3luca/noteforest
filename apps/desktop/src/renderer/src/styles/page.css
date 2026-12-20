@@ -152,7 +152,7 @@
 
 .nf-page-edit-prose blockquote {
   margin: 0 0 var(--nf-page-segment-gap);
-  padding-left: var(--nf-card-padding);
+  padding-left: var(--nf-page-card-padding);
   border-left: 3px solid var(--nf-page-rule);
   color: var(--nf-page-quote-ink);
 }
