@@ -1996,13 +1996,23 @@
 .nf-block-prose [data-type="block-math"],
 .nf-block-prose .block-math {
   margin: 8px 0;
+  padding: 2px 0;
   text-align: center;
   overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+}
+
+.nf-block-prose [data-type="block-math"]::-webkit-scrollbar,
+.nf-block-prose .block-math::-webkit-scrollbar {
+  width: 0;
+  height: 6px;
 }
 
 .nf-block-prose [data-type="block-math"] .katex-display,
 .nf-block-prose .block-math .katex-display {
   margin: 0;
+  overflow: visible;
 }
 
 .nf-block-prose p.is-empty {
