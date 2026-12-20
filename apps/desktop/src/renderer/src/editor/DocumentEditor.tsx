@@ -56,6 +56,7 @@ import {
   requestBlockDelete,
   undoActive,
 } from '../actions';
+import { currentShortcutPlatform, matches } from '../../../shared/shortcuts';
 import { editingEnabledFor, readOnlyReasonTitle } from '../lib/editability';
 import { showsChapterCanvas } from '../lib/chapters';
 import { getScroll, recordScroll } from '../state/session';
@@ -302,6 +303,43 @@ export function DocumentEditor({ runtime, active }: DocumentEditorProps): JSX.El
         return;
       }
       if (
+        matches(event, 'block-previous') ||
+        matches(event, 'block-next') ||
+        ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') &&
+          !event.shiftKey &&
+          !event.ctrlKey &&
+          (currentShortcutPlatform() === 'win'
+            ? event.altKey && !event.metaKey
+            : event.metaKey && !event.altKey))
+      ) {
+        if (target !== null && target.closest('input, textarea, select') !== null) return;
+        event.preventDefault();
+        if (matches(event, 'block-previous')) {
+          const ids = visibleBlockIds(runtime.document, runtime.collapsed, runtime.collapsedChapters);
+          const next = ids[ids.indexOf(blockId) - 1];
+          if (next !== undefined) runtime.focusBlock(next);
+        } else if (matches(event, 'block-next')) {
+          const ids = visibleBlockIds(runtime.document, runtime.collapsed, runtime.collapsedChapters);
+          const next = ids[ids.indexOf(blockId) + 1];
+          if (next !== undefined) runtime.focusBlock(next);
+        } else if (event.key === 'ArrowLeft') {
+          const ancestors = ancestorPath(runtime.document, blockId);
+          const parentId = ancestors.length >= 2 ? ancestors[ancestors.length - 2] : undefined;
+          if (parentId !== undefined) {
+            runtime.focusBlock(parentId);
+          } else {
+            const ids = visibleBlockIds(runtime.document, runtime.collapsed, runtime.collapsedChapters);
+            const prev = ids[ids.indexOf(blockId) - 1];
+            if (prev !== undefined) runtime.focusBlock(prev);
+          }
+        } else {
+          const ids = visibleBlockIds(runtime.document, runtime.collapsed, runtime.collapsedChapters);
+          const next = ids[ids.indexOf(blockId) + 1];
+          if (next !== undefined) runtime.focusBlock(next);
+        }
+        return;
+      }
+      if (
         event.altKey &&
         !event.metaKey &&
         !event.ctrlKey &&
@@ -447,7 +485,7 @@ function EditorSurface({
         useShell.getState().openDialog({ kind: 'link', href });
       },
       focusRelative: (blockId: string, direction: -1 | 1) => {
-        const ids = visibleBlockIds(runtime.document, runtime.collapsed);
+        const ids = visibleBlockIds(runtime.document, runtime.collapsed, runtime.collapsedChapters);
         const index = ids.indexOf(blockId);
         const target = ids[index + direction];
         if (target !== undefined) runtime.focusBlock(target);
@@ -461,7 +499,7 @@ function EditorSurface({
             return;
           }
         }
-        const ids = visibleBlockIds(runtime.document, runtime.collapsed);
+        const ids = visibleBlockIds(runtime.document, runtime.collapsed, runtime.collapsedChapters);
         const index = ids.indexOf(blockId);
         const target = ids[index + direction];
         if (target !== undefined) runtime.focusBlock(target);
@@ -559,6 +597,16 @@ function EditorSurface({
   const handleDeactivateBlock = useCallback((blockId: string, _caretPos?: number) => {
     editRestoreRef.current = null;
     setActiveEditBlockId((current) => (current === blockId ? null : current));
+    // Return focus to the scroll surface so block-level shortcuts (Enter, Tab,
+    // Alt+Up/Down, Cmd+Arrows) remain reachable immediately after Escape.
+    const activeEl = document.activeElement;
+    if (
+      activeEl === null ||
+      activeEl === document.body ||
+      (scrollRef.current !== null && scrollRef.current.contains(activeEl))
+    ) {
+      scrollRef.current?.focus({ preventScroll: true });
+    }
   }, []);
 
   const handleEditorReady = useCallback(
@@ -786,7 +834,17 @@ function EditorSurface({
       if (pendingAnchor !== null) {
         runtime.selectAnchor(pendingAnchor.blockId, pendingAnchor.anchorId, pendingAnchor.branchId);
       }
-      if (select) setActiveEditBlockId(null);
+      if (select) {
+        setActiveEditBlockId(null);
+        const activeEl = document.activeElement;
+        if (
+          activeEl === null ||
+          activeEl === document.body ||
+          (scrollRef.current !== null && scrollRef.current.contains(activeEl))
+        ) {
+          scrollRef.current?.focus({ preventScroll: true });
+        }
+      }
     }
     runtime.clearFocusRequest(seq);
     if (scroll !== false) {
@@ -1125,7 +1183,11 @@ function EditorSurface({
   const handleToggleMultiSelect = useCallback(
     (blockId: string, modifiers: { meta: boolean; shift: boolean }) => {
       setActiveEditBlockId(null);
-      const visibleOrder = visibleBlockIds(runtime.document, runtime.collapsed);
+      const visibleOrder = visibleBlockIds(
+        runtime.document,
+        runtime.collapsed,
+        runtime.collapsedChapters,
+      );
       const anchor = multiAnchorRef.current ?? runtime.selectedBlockId;
       setMultiSelectedIds((prev) => {
         const next = nextMultiSelection(prev, anchor, blockId, {

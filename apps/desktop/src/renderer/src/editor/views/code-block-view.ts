@@ -121,7 +121,7 @@ export class CodeBlockNodeView {
     });
     this.languageInput.addEventListener('keydown', (event) => {
       event.stopPropagation();
-      if (event.key === 'Enter') {
+      if (event.key === 'Enter' || (event.key === 'Tab' && !event.shiftKey)) {
         event.preventDefault();
         this.commitLanguage();
         this.editor.view.focus();
@@ -276,8 +276,6 @@ export class CodeBlockNodeView {
   }
 
   private copy(): void {
-    // Copy is editing chrome; Read closes the fence that owns it.
-    if (!this.editor.isEditable) return;
     void writeClipboardText(this.node.textContent).then((ok) => {
       if (!ok) return;
       this.copyButton.textContent = 'Copied';

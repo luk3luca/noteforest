@@ -1352,6 +1352,7 @@ export class DocumentRuntime {
       undoFocusBlockId: options.undoFocusBlockId,
     });
     if (this.singleBlockMode) {
+      this.expandAncestors(createdId);
       this.selectedBlockId = createdId;
       setEditorSelectedBlock(this, createdId, true);
       this.focusRequest = {
@@ -1551,6 +1552,9 @@ export class DocumentRuntime {
     }
 
     return this.session.queue.run(async () => {
+      // Flush pending typing onto its own undo entry BEFORE capturing
+      // `startDepth` so undoing the extraction never erases prior typing.
+      await this.commitContentInternal({ recordUndoBeforeStructural: true });
       const startDepth = this.session.undoStackDepth();
       const edited = await this.runCommandInternal({
         type: 'block.editContent',
@@ -2757,7 +2761,9 @@ export class DocumentRuntime {
     if (sourceBlock === undefined) {
       return { ok: false, message: 'This block no longer exists.' };
     }
-    await this.commitPending();
+    await this.session.queue.run(() =>
+      this.commitContentInternal({ recordUndoBeforeStructural: true }),
+    );
 
     interface ClonePlan {
       content: ContentNode;
@@ -2845,6 +2851,7 @@ export class DocumentRuntime {
         return failedOutcome(result, 'The block wasn’t moved.');
       }
       await this.acceptStructural(result.document, result.inverse, null, { rebuild: false });
+      this.expandAncestors(blockId);
       if (!this.projection.moveBlockNodeToNewParent(blockId, oldParent)) {
         this.rebuildEditor(blockId);
       }
@@ -2874,6 +2881,7 @@ export class DocumentRuntime {
         return failedOutcome(result, 'The block wasn’t indented.');
       }
       await this.acceptStructural(result.document, result.inverse, null, { rebuild: false });
+      this.expandAncestors(blockId);
       if (!this.projection.moveBlockNodeToNewParent(blockId, oldParent)) {
         this.rebuildEditor(blockId);
       }
@@ -2964,6 +2972,9 @@ export class DocumentRuntime {
         this.rebuildEditor(fallback);
       } else if (fallback !== null) {
         this.focusBlock(fallback);
+      }
+      if (fallback === null) {
+        this.selectBlock(null);
       }
       this.reconcileEditor(fallback);
       // The deleted block no longer exists, so `chapterIdOf` cannot resolve its

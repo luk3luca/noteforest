@@ -408,11 +408,13 @@ export async function createChapter(): Promise<ApplyOutcome | null> {
     toast.error('The chapter wasn’t created.');
     return { ok: false, message: 'The chapter wasn’t created.' };
   }
-  await runtime.saveNow();
+  // Focus the new chapter's title immediately before the async save so disk
+  // I/O never steals focus mid-typing.
   setEditorChapterFocus(runtime, chapterId);
   if (runtime.editor !== null) {
     setEditorChapterFocus(runtime.editor, chapterId);
   }
+  await runtime.saveNow();
   return created;
 }
 

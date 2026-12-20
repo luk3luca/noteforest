@@ -195,6 +195,20 @@ export function TableToolbar({ editor }: { editor: Editor }): JSX.Element {
     });
   };
 
+  useEffect(() => {
+    if (!sourceOpen) return undefined;
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        setSourceOpen(false);
+        editor.view.focus();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [sourceOpen, editor]);
+
   return (
     <>
       <BubbleMenu
@@ -388,7 +402,10 @@ export function TableToolbar({ editor }: { editor: Editor }): JSX.Element {
                   className="nf-bubble-button"
                   aria-label="Close table source"
                   title="Close table source"
-                  onClick={() => setSourceOpen(false)}
+                  onClick={() => {
+                    setSourceOpen(false);
+                    editor.view.focus();
+                  }}
                 >
                   <X size={14} strokeWidth={1.5} aria-hidden="true" />
                 </button>

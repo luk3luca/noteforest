@@ -374,10 +374,11 @@ export function blockCount(document: Document): number {
   return Object.keys(document.blocks).length;
 }
 
-/** Visible ids honoring per-document collapse state. */
+/** Visible ids honoring per-document block and chapter collapse state. */
 export function visibleBlockIds(
   document: Document,
   collapsed: ReadonlySet<string>,
+  collapsedChapters?: ReadonlySet<string>,
 ): string[] {
   const index = structureIndexFor(document);
   const result: string[] = [];
@@ -390,7 +391,10 @@ export function visibleBlockIds(
       if (!collapsed.has(id)) walk(index.childIds(id));
     }
   };
-  for (const chapter of document.chapters) walk(chapter.topLevelBlockIds);
+  for (const chapter of document.chapters) {
+    if (collapsedChapters?.has(chapter.id) === true) continue;
+    walk(chapter.topLevelBlockIds);
+  }
   return result;
 }
 
