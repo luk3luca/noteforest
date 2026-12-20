@@ -267,7 +267,10 @@ export function inlineNodes(token: Token): MarkdownNodeJson[] {
         nodes.push({ type: 'hardBreak', ...(marks().length === 0 ? {} : { marks: marks() }) });
         break;
       case 'code_inline':
-        pushText(nodes, child.content, [...marks(), { type: 'code' }]);
+        // TipTap's `code` mark has `excludes: '_'`, so combining it with
+        // surrounding marks like `bold` (`**`[CLS]`**`) fails `node.check()`
+        // and causes `validDocument` to fall back to unformatted raw Markdown.
+        pushText(nodes, child.content, [{ type: 'code' }]);
         break;
       case 'strong_open':
         frames.push({ mark: { type: 'bold' } });

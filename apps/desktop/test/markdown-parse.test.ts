@@ -219,4 +219,21 @@ describe('Markdown parser', () => {
     expect(nodesOfType(fenced, 'blockMath')).toHaveLength(0);
     expect(nodesOfType(fenced, 'codeBlock')[0]?.content?.[0]?.text).toBe('$$x^2$$');
   });
+
+  it('preserves bold and inline code when inline code sits inside bold (**`[CLS]`**)', () => {
+    const source =
+      "come in **BERT**, si introduce un token speciale **`[CLS]`** con il compito di rappresentare l'**intera immagine**.";
+    const document = parseMarkdown(source);
+    const texts = nodesOfType(document, 'text');
+    expect(
+      texts.some((t) => t.text === 'BERT' && t.marks?.some((m) => m.type === 'bold')),
+    ).toBe(true);
+    expect(
+      texts.some((t) => t.text === '[CLS]' && t.marks?.some((m) => m.type === 'code')),
+    ).toBe(true);
+    expect(
+      texts.some((t) => t.text === 'intera immagine' && t.marks?.some((m) => m.type === 'bold')),
+    ).toBe(true);
+    expect(textOf(document)).not.toContain('**BERT**');
+  });
 });
