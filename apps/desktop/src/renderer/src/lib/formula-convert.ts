@@ -41,6 +41,46 @@ export function consumeFormulaAutoEdit(editor: Editor, pos: number): boolean {
   return true;
 }
 
+function trimTrailingBreaks(fragment: Fragment): Fragment {
+  let end = fragment.childCount;
+  while (end > 0) {
+    const last = fragment.child(end - 1);
+    if (last.type.name === 'hardBreak') {
+      end -= 1;
+      continue;
+    }
+    if (last.isText && (last.text ?? '').trim().length === 0 && end >= 2 && fragment.child(end - 2).type.name === 'hardBreak') {
+      end -= 1;
+      continue;
+    }
+    break;
+  }
+  if (end === fragment.childCount) return fragment;
+  const kept: PMNode[] = [];
+  for (let i = 0; i < end; i += 1) kept.push(fragment.child(i));
+  return Fragment.from(kept);
+}
+
+function trimLeadingBreaks(fragment: Fragment): Fragment {
+  let start = 0;
+  while (start < fragment.childCount) {
+    const first = fragment.child(start);
+    if (first.type.name === 'hardBreak') {
+      start += 1;
+      continue;
+    }
+    if (first.isText && (first.text ?? '').trim().length === 0 && start + 1 < fragment.childCount && fragment.child(start + 1).type.name === 'hardBreak') {
+      start += 1;
+      continue;
+    }
+    break;
+  }
+  if (start === 0) return fragment;
+  const kept: PMNode[] = [];
+  for (let i = start; i < fragment.childCount; i += 1) kept.push(fragment.child(i));
+  return Fragment.from(kept);
+}
+
 /**
  * The one transaction that flips an inline formula to a block or back. Pure so
  * the transaction shape and resulting document are unit-tested without a view.
@@ -74,8 +114,8 @@ export function formulaKindTransaction(
     const indexAfter = $pos.indexAfter(-1);
     const paragraphStart = $pos.before();
     const paragraphEnd = paragraphStart + paragraph.nodeSize;
-    const before = paragraph.content.cut(0, $pos.parentOffset);
-    const after = paragraph.content.cut($pos.parentOffset + node.nodeSize);
+    const before = trimTrailingBreaks(paragraph.content.cut(0, $pos.parentOffset));
+    const after = trimLeadingBreaks(paragraph.content.cut($pos.parentOffset + node.nodeSize));
     let beforeParagraph: PMNode | null =
       before.size > 0 ? paragraphType.create(null, before) : null;
     const afterParagraph: PMNode | null =

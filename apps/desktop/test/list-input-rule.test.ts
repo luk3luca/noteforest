@@ -236,5 +236,45 @@ describe('paren ordered-list input rule', () => {
     expect(listItem.childCount).toBe(2);
     expect(listItem.child(0).type.name).toBe('paragraph');
     expect(listItem.child(1).type.name).toBe('blockMath');
+
+    // Converting an inline formula that followed a hardBreak strips the trailing
+    // hardBreak so no phantom blank line stays above the blockMath.
+    const withBreak = flatSchema.nodeFromJSON({
+      type: 'doc',
+      content: [
+        {
+          type: 'bulletList',
+          content: [
+            {
+              type: 'listItem',
+              content: [
+                {
+                  type: 'paragraph',
+                  content: [
+                    { type: 'text', text: 'u_t:' },
+                    { type: 'hardBreak' },
+                    { type: 'inlineMath', attrs: { latex: 'S_{i,t} = v_i \\cdot u_t' } },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    let breakFormulaPos = -1;
+    withBreak.descendants((node, pos) => {
+      if (node.type.name === 'inlineMath') breakFormulaPos = pos;
+    });
+    const breakPlan = formulaKindTransaction(
+      EditorState.create({ doc: withBreak }),
+      breakFormulaPos,
+      'blockMath',
+      'S_{i,t} = v_i \\cdot u_t',
+    );
+    expect(breakPlan).not.toBeNull();
+    const cleanedPara = breakPlan!.tr.doc.firstChild!.firstChild!.child(0);
+    expect(cleanedPara.childCount).toBe(1);
+    expect(cleanedPara.child(0).text).toBe('u_t:');
   });
 });

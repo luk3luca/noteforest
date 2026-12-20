@@ -1971,9 +1971,14 @@
 
 .nf-block-prose [data-type="block-math"],
 .nf-block-prose .block-math {
-  margin: 12px 0;
+  margin: 8px 0;
   text-align: center;
   overflow-x: auto;
+}
+
+.nf-block-prose [data-type="block-math"] .katex-display,
+.nf-block-prose .block-math .katex-display {
+  margin: 0;
 }
 
 .nf-block-prose p.is-empty {
