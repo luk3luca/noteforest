@@ -193,6 +193,7 @@ export interface ContinuousTreeViewProps {
   focusChapterId?: string | null;
   scrollContainerRef?: RefObject<HTMLDivElement | null>;
   onVisibleRangeChange?: () => void;
+  onMeasureBlockWidths?: (updates: ReadonlyArray<readonly [string, number]>) => void;
   findHighlight?: ContinuousFindHighlight | null;
   onActivateAnchor?: (blockId: string, anchorId: string) => void;
   onActivateBlock: (blockId: string, placement: InitialCaretPlacement) => void;
@@ -213,6 +214,7 @@ interface ChapterSectionProps {
   virtualize: boolean;
   scrollContainerRef?: RefObject<HTMLDivElement | null>;
   onVisibleRangeChange?: () => void;
+  onMeasureBlockWidths?: (updates: ReadonlyArray<readonly [string, number]>) => void;
   activeEditBlockId: string | null;
   activeEditPath: ReadonlySet<string>;
   initialPlacement: InitialCaretPlacement | null;
@@ -242,6 +244,7 @@ const ChapterSection = memo(function ChapterSection({
   virtualize,
   scrollContainerRef,
   onVisibleRangeChange,
+  onMeasureBlockWidths,
   activeEditBlockId,
   activeEditPath,
   initialPlacement,
@@ -489,6 +492,7 @@ const ChapterSection = memo(function ChapterSection({
       frame = 0;
       if (disposed) return;
       let changed = false;
+      const widthUpdates: Array<readonly [string, number]> = [];
       for (const child of blocksEl.children) {
         if (!(child instanceof HTMLElement)) continue;
         if (child.classList.contains('nf-virtual-row')) continue;
@@ -499,6 +503,13 @@ const ChapterSection = memo(function ChapterSection({
           heightsRef.current.set(id, height);
           changed = true;
         }
+        const width = Math.ceil(child.scrollWidth || child.offsetWidth);
+        if (width > 0) {
+          widthUpdates.push([id, width]);
+        }
+      }
+      if (widthUpdates.length > 0) {
+        onMeasureBlockWidths?.(widthUpdates);
       }
       if (changed) {
         setHeightVersion((v) => v + 1);
@@ -528,7 +539,7 @@ const ChapterSection = memo(function ChapterSection({
       cancelAnimationFrame(frame);
       observer.disconnect();
     };
-  }, [virtualize, mountedSignature, onVisibleRangeChange]);
+  }, [virtualize, mountedSignature, onVisibleRangeChange, onMeasureBlockWidths]);
 
   const chapterCollapsed = runtime.isChapterCollapsed(chapter.id);
 
@@ -2380,6 +2391,7 @@ export function ContinuousTreeView({
   focusChapterId = null,
   scrollContainerRef,
   onVisibleRangeChange,
+  onMeasureBlockWidths,
   findHighlight = null,
   onActivateAnchor,
   onActivateBlock,
@@ -2393,6 +2405,56 @@ export function ContinuousTreeView({
   const totalBlockCount = Object.keys(runtime.document.blocks).length;
   const virtualize =
     totalBlockCount > VIRTUALIZE_BLOCK_THRESHOLD && scrollContainerRef !== undefined;
+
+  // Keep the Continuous canvas at least as wide as the widest top-level subtree
+  // rendered so far under the current view settings, so virtualizing a wide
+  // branch out of the viewport never shrinks the canvas or snaps scrollLeft.
+  const continuousSettings = useSettingsStore((state) => state.app.continuous);
+  const continuousSettingsKey = JSON.stringify(continuousSettings);
+  const blockWidthsRef = useRef<Map<string, number>>(new Map());
+  const [canvasMinWidth, setCanvasMinWidth] = useState(0);
+
+  useEffect(() => {
+    blockWidthsRef.current.clear();
+    setCanvasMinWidth(0);
+  }, [runtime.document.id, continuousSettingsKey]);
+
+  useEffect(() => {
+    const widths = blockWidthsRef.current;
+    let pruned = false;
+    for (const id of widths.keys()) {
+      if (runtime.document.blocks[id] === undefined) {
+        widths.delete(id);
+        pruned = true;
+      }
+    }
+    if (!pruned) return;
+    let max = 0;
+    for (const value of widths.values()) {
+      if (value > max) max = value;
+    }
+    setCanvasMinWidth((prev) => (Math.abs(max - prev) >= 2 ? max : prev));
+  }, [runtime.document.blocks]);
+
+  const handleMeasureBlockWidths = useCallback(
+    (updates: ReadonlyArray<readonly [string, number]>) => {
+      const widths = blockWidthsRef.current;
+      let changed = false;
+      for (const [id, width] of updates) {
+        if (Math.abs((widths.get(id) ?? 0) - width) >= 2) {
+          widths.set(id, width);
+          changed = true;
+        }
+      }
+      if (!changed) return;
+      let max = 0;
+      for (const value of widths.values()) {
+        if (value > max) max = value;
+      }
+      setCanvasMinWidth((prev) => (Math.abs(max - prev) >= 2 ? max : prev));
+    },
+    [],
+  );
 
   const activeEditPath = useMemo<ReadonlySet<string>>(
     () =>
@@ -2441,6 +2503,7 @@ export function ContinuousTreeView({
         aria-multiline="true"
         aria-label={readOnly ? 'Document body, read mode' : 'Document body'}
         aria-readonly={readOnly ? 'true' : undefined}
+        style={virtualize && canvasMinWidth > 0 ? { minWidth: canvasMinWidth } : undefined}
       >
         {runtime.document.chapters.map((chapter) => (
           <ChapterSection
@@ -2454,6 +2517,7 @@ export function ContinuousTreeView({
             virtualize={virtualize}
             scrollContainerRef={scrollContainerRef}
             onVisibleRangeChange={onVisibleRangeChange}
+            onMeasureBlockWidths={handleMeasureBlockWidths}
             activeEditBlockId={activeEditBlockId}
             activeEditPath={activeEditPath}
             initialPlacement={initialPlacement}

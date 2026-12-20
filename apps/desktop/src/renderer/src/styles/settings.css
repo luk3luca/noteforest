@@ -1134,8 +1134,8 @@
 /* --------------------------------------------------------------- scrollbar */
 
 ::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+  width: 14px;
+  height: 14px;
 }
 
 ::-webkit-scrollbar-track {
@@ -1143,15 +1143,23 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--border-1);
-  border: 3px solid transparent;
+  background: var(--border-2);
+  border: 5px solid transparent;
   background-clip: content-box;
-  border-radius: 6px;
+  border-radius: 999px;
+  min-height: 36px;
+  min-width: 36px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--border-2);
-  border: 3px solid transparent;
+  background: var(--text-3);
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:active {
+  background: var(--text-2);
+  border: 1px solid transparent;
   background-clip: content-box;
 }
 
