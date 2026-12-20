@@ -107,5 +107,14 @@ describe('sidebar hover-expand and canvas format bar CSS contracts', () => {
     expect(css).toContain('data-resizing-sidebar="true"');
     expect(css).toContain('.nf-header-format');
     expect(css).toContain('.nf-header-swatch-dot[data-highlight-tone="green"]');
+
+    const settingsCss = readFileSync(
+      resolve(__dirname, '../src/renderer/src/styles/settings.css'),
+      'utf8',
+    );
+    expect(settingsCss).toContain('::-webkit-scrollbar-thumb:hover');
+    expect(settingsCss).toContain('::-webkit-scrollbar-thumb:active');
+    expect(settingsCss).toContain('border: 2px solid transparent;');
+    expect(settingsCss).toContain('border: 1px solid transparent;');
   });
 });
