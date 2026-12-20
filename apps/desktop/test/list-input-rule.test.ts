@@ -3,7 +3,10 @@ import type { Node as ProseNode, NodeType } from '@tiptap/pm/model';
 import { EditorState } from '@tiptap/pm/state';
 import { describe, expect, it } from 'vitest';
 import { createEditorExtensions } from '../src/renderer/src/editor/extensions';
+import { createSingleBlockExtensions } from '../src/renderer/src/editor/single-block-extensions';
+import { formulaKindTransaction } from '../src/renderer/src/lib/formula-convert';
 import {
+  convertListItemTypeTransaction,
   mixedListTarget,
   PAREN_ORDERED_LIST_INPUT,
   ParenOrderedListInput,
@@ -149,5 +152,89 @@ describe('paren ordered-list input rule', () => {
     expect(mixedListTarget('bulletList', '0.')).toEqual({ kind: 'ordered', start: 1 });
     expect(mixedListTarget('bulletList', '-')).toBeNull();
     expect(mixedListTarget('paragraph', '-')).toBeNull();
+  });
+
+  it('converts a nested orderedList item to a bulletList inside an orderedList without lifting', () => {
+    const flatSchema = getSchema(createSingleBlockExtensions());
+    const doc = flatSchema.nodeFromJSON({
+      type: 'doc',
+      content: [
+        {
+          type: 'orderedList',
+          content: [
+            {
+              type: 'listItem',
+              content: [
+                { type: 'paragraph', content: [{ type: 'text', text: 'Parent' }] },
+                {
+                  type: 'orderedList',
+                  content: [
+                    {
+                      type: 'listItem',
+                      content: [{ type: 'paragraph', content: [{ type: 'text', text: '-' }] }],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    // Locate the `-` inside the nested orderedList item.
+    let markerPos = -1;
+    doc.descendants((node, pos) => {
+      if (node.isText && node.text === '-') markerPos = pos;
+    });
+    expect(markerPos).toBeGreaterThan(0);
+
+    const state = EditorState.create({ doc });
+    const tr = convertListItemTypeTransaction(state, markerPos + 1, markerPos, { kind: 'bullet' });
+    expect(tr).not.toBeNull();
+    const outer = tr!.doc.firstChild!;
+    expect(outer.type.name).toBe('orderedList');
+    const parentItem = outer.firstChild!;
+    expect(parentItem.childCount).toBe(2);
+    expect(parentItem.child(1).type.name).toBe('bulletList');
+    expect(parentItem.child(1).textContent).toBe('');
+  });
+
+  it('converts inlineMath to blockMath inside a listItem (both after prose and at start)', () => {
+    const flatSchema = getSchema(createSingleBlockExtensions());
+    const doc = flatSchema.nodeFromJSON({
+      type: 'doc',
+      content: [
+        {
+          type: 'orderedList',
+          content: [
+            {
+              type: 'listItem',
+              content: [
+                {
+                  type: 'paragraph',
+                  content: [
+                    { type: 'text', text: 'dove: ' },
+                    { type: 'inlineMath', attrs: { latex: 'N = \\frac{H \\cdot W}{P^2}' } },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    let formulaPos = -1;
+    doc.descendants((node, pos) => {
+      if (node.type.name === 'inlineMath') formulaPos = pos;
+    });
+    expect(formulaPos).toBeGreaterThan(0);
+
+    const state = EditorState.create({ doc });
+    const plan = formulaKindTransaction(state, formulaPos, 'blockMath', 'N = \\frac{H \\cdot W}{P^2}');
+    expect(plan).not.toBeNull();
+    const listItem = plan!.tr.doc.firstChild!.firstChild!;
+    expect(listItem.childCount).toBe(2);
+    expect(listItem.child(0).type.name).toBe('paragraph');
+    expect(listItem.child(1).type.name).toBe('blockMath');
   });
 });

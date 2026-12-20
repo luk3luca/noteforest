@@ -44,7 +44,11 @@ const VOID_ELEMENTS: ReadonlySet<string> = new Set([
 const MATH_CLASS_TOKENS: ReadonlySet<string> = new Set([
   'math',
   'math-inline',
+  'math-block',
+  'math-display',
+  'display-math',
   'katex',
+  'katex-display',
   'katex-mathml',
   'mathjax',
 ]);
@@ -266,15 +270,35 @@ function inlineMathHtml(tex: string): string {
   return `<span data-type="inline-math" data-latex="${escapeAttribute(tex)}"></span>`;
 }
 
+function blockMathHtml(tex: string): string {
+  return `<div data-type="block-math" data-latex="${escapeAttribute(tex)}"></div>`;
+}
+
+const DISPLAY_MATH_CLASS = /\b(?:katex-display|math-block|math-display|display-math|mjx-display)\b/i;
+
+function isDisplayMathContainer(tag: HtmlTag, inner: string): boolean {
+  const classAttr = attribute(tag, 'class');
+  if (classAttr !== null && DISPLAY_MATH_CLASS.test(classAttr)) return true;
+  const displayAttr = attribute(tag, 'display')?.trim().toLowerCase();
+  if (displayAttr === 'true' || displayAttr === 'block') return true;
+  if (tag.name === 'script') {
+    const type = attribute(tag, 'type')?.toLowerCase() ?? '';
+    if (/mode\s*=\s*display/.test(type)) return true;
+  }
+  if (tag.name === 'div' && classAttr !== null && /\bmath\b/i.test(classAttr)) return true;
+  if (/<math\b[^>]*\bdisplay\s*=\s*(?:"block"|'block'|block)/i.test(inner)) return true;
+  return false;
+}
+
 /** Whether the fragment already carries the editor's own math node shape. */
 export function hasOwnMathHtml(html: string): boolean {
   return OWN_MATH_SHAPE.test(html);
 }
 
 /**
- * Rewrite every foreign math container to the editor's own inline-math shape.
- * A NoteForest-to-NoteForest paste is returned unchanged; a fragment with no
- * math container is returned byte-for-byte.
+ * Rewrite every foreign math container to the editor's own inline-math or
+ * block-math shape. A NoteForest-to-NoteForest paste is returned unchanged; a
+ * fragment with no math container is returned byte-for-byte.
  */
 export function normalizeForeignMathHtml(html: string): string {
   if (html.length === 0 || hasOwnMathHtml(html)) return html;
@@ -303,7 +327,11 @@ export function normalizeForeignMathHtml(html: string): string {
       cursor = tag.end;
       continue;
     }
-    output += html.slice(cursor, tag.start) + inlineMathHtml(tex);
+    const inner = html.slice(tag.end, range.innerEnd);
+    const rendered = isDisplayMathContainer(tag, inner)
+      ? blockMathHtml(tex)
+      : inlineMathHtml(tex);
+    output += html.slice(cursor, tag.start) + rendered;
     cursor = range.outerEnd;
   }
   return output;

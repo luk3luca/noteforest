@@ -99,6 +99,25 @@ describe('foreign HTML math normalization', () => {
     const html = '<span class="mathematics">x</span>';
     expect(normalizeForeignMathHtml(html)).toBe(html);
   });
+
+  it('preserves display math containers as block-math instead of flattening to inline-math', () => {
+    const katexDisplay =
+      '<ol><li>Si suddivide, dove:<span class="katex-display"><span class="katex">' +
+      '<span class="katex-mathml"><math display="block"><semantics>' +
+      '<annotation encoding="application/x-tex">N = \\frac{H \\cdot W}{P^2}</annotation>' +
+      '</semantics></math></span></span></span></li></ol>';
+    expect(normalizeForeignMathHtml(katexDisplay)).toBe(
+      '<ol><li>Si suddivide, dove:<div data-type="block-math" data-latex="N = \\frac{H \\cdot W}{P^2}"></div></li></ol>',
+    );
+
+    const mjxDisplay =
+      '<mjx-container display="true"><math><semantics>' +
+      '<annotation encoding="application/x-tex">x^2</annotation>' +
+      '</semantics></math></mjx-container>';
+    expect(normalizeForeignMathHtml(mjxDisplay)).toBe(
+      '<div data-type="block-math" data-latex="x^2"></div>',
+    );
+  });
 });
 
 describe('HTML math paste wiring', () => {

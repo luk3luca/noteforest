@@ -8,7 +8,7 @@
  */
 
 import type { Editor } from '@tiptap/core';
-import type { Node as PMNode } from '@tiptap/pm/model';
+import { Fragment, type Node as PMNode } from '@tiptap/pm/model';
 import { NodeSelection, type EditorState, type Transaction } from '@tiptap/pm/state';
 import { formulaKindTarget, type FormulaKind } from './formula-clipboard';
 
@@ -62,33 +62,44 @@ export function formulaKindTransaction(
   const $pos = state.doc.resolve(pos);
 
   if (target === 'blockMath') {
-    // Inline → block: the formula only becomes a block where the paragraph's
-    // container accepts a block node. A table cell keeps its inline-only
-    // paragraph, while a block body and a flat `doc` (Page Edit, Markdown
-    // guest) both accept it.
+    // Inline → block: the formula becomes a block wherever the container
+    // accepts the resulting fragment (blockBody, flat doc, or listItem where
+    // `paragraph block*` requires a leading paragraph). A table cell keeps its
+    // inline-only paragraph and rejects `blockMath`.
     const paragraph = $pos.parent;
     if (paragraph.type.name !== 'paragraph' || $pos.depth < 1) return null;
     const block = type.create(attrs);
-    if (
-      !$pos
-        .node(-1)
-        .canReplaceWith($pos.index(-1), $pos.indexAfter(-1), block.type)
-    ) {
-      return null;
-    }
+    const parent = $pos.node(-1);
+    const index = $pos.index(-1);
+    const indexAfter = $pos.indexAfter(-1);
     const paragraphStart = $pos.before();
     const paragraphEnd = paragraphStart + paragraph.nodeSize;
     const before = paragraph.content.cut(0, $pos.parentOffset);
     const after = paragraph.content.cut($pos.parentOffset + node.nodeSize);
-    const beforeParagraph: PMNode | null =
+    let beforeParagraph: PMNode | null =
       before.size > 0 ? paragraphType.create(null, before) : null;
     const afterParagraph: PMNode | null =
       after.size > 0 ? paragraphType.create(null, after) : null;
-    const replacement = [
+    let replacement: PMNode[] = [
       ...(beforeParagraph === null ? [] : [beforeParagraph]),
       block,
       ...(afterParagraph === null ? [] : [afterParagraph]),
     ];
+    if (!parent.canReplace(index, indexAfter, Fragment.from(replacement))) {
+      // Inside a listItem's first paragraph (`paragraph block*`), keep an empty
+      // leading paragraph so `blockMath` can sit as the second child.
+      if (beforeParagraph === null && parent.type.name === 'listItem' && index === 0) {
+        beforeParagraph = paragraphType.create();
+        replacement = [
+          beforeParagraph,
+          block,
+          ...(afterParagraph === null ? [] : [afterParagraph]),
+        ];
+      }
+      if (!parent.canReplace(index, indexAfter, Fragment.from(replacement))) {
+        return null;
+      }
+    }
     const tr = state.tr.replaceWith(paragraphStart, paragraphEnd, replacement);
     const newPos = paragraphStart + (beforeParagraph?.nodeSize ?? 0);
     tr.setSelection(NodeSelection.create(tr.doc, newPos));

@@ -10,7 +10,7 @@
 
 import { InputRule, type Editor } from '@tiptap/core';
 import { BlockMath, InlineMath } from '@tiptap/extension-mathematics';
-import type { Node as PMNode, NodeType } from '@tiptap/pm/model';
+import { Fragment, type Node as PMNode, type NodeType } from '@tiptap/pm/model';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { anchorIdsAttribute } from './anchor-attrs';
@@ -47,17 +47,34 @@ function blockMathInputRule(getType: () => NodeType): InputRule {
       if (typeof latex !== 'string' || latex.length === 0) return null;
       const $from = state.doc.resolve(range.from);
       const node = getType().create({ latex });
-      const replacement =
-        $from.parent.isTextblock &&
-        range.from === $from.start() &&
-        range.to === $from.end() &&
-        $from.depth > 0 &&
-        $from.node(-1).canReplaceWith($from.index(-1), $from.indexAfter(-1), node.type)
-          ? { from: $from.before(), to: $from.after() }
-          : null;
-      if (replacement === null) return null;
-      state.tr.replaceWith(replacement.from, replacement.to, node);
-      return undefined;
+      if (
+        !$from.parent.isTextblock ||
+        range.from !== $from.start() ||
+        range.to !== $from.end() ||
+        $from.depth < 1
+      ) {
+        return null;
+      }
+      const parent = $from.node(-1);
+      const index = $from.index(-1);
+      const indexAfter = $from.indexAfter(-1);
+      const paragraphType = state.schema.nodes['paragraph'];
+      if (parent.canReplaceWith(index, indexAfter, node.type)) {
+        state.tr.replaceWith($from.before(), $from.after(), node);
+        return undefined;
+      }
+      if (
+        parent.type.name === 'listItem' &&
+        index === 0 &&
+        paragraphType !== undefined
+      ) {
+        const replacement = [paragraphType.create(), node];
+        if (parent.canReplace(index, indexAfter, Fragment.from(replacement))) {
+          state.tr.replaceWith($from.before(), $from.after(), replacement);
+          return undefined;
+        }
+      }
+      return null;
     },
   });
 }
@@ -143,20 +160,35 @@ export const BlockFormulaNode = BlockMath.extend({
         // A table cell is inline-only: keep the paragraph and let the normal
         // key handling run instead of building an illegal block formula.
         if ($from.depth < 1) return false;
-        if (
-          !$from
-            .node(-1)
-            .canReplaceWith($from.index(-1), $from.indexAfter(-1), this.type)
-        ) {
-          return false;
-        }
+        const parent = $from.node(-1);
+        const index = $from.index(-1);
+        const indexAfter = $from.indexAfter(-1);
         const node = this.type.create({ latex: '' });
         const from = $from.before();
-        markFormulaAutoEdit(this.editor, from);
-        const tr = this.editor.state.tr.replaceWith(from, $from.after(), node);
-        this.editor.view.dispatch(tr.scrollIntoView());
-        this.editor.view.focus();
-        return true;
+        if (parent.canReplaceWith(index, indexAfter, this.type)) {
+          markFormulaAutoEdit(this.editor, from);
+          const tr = this.editor.state.tr.replaceWith(from, $from.after(), node);
+          this.editor.view.dispatch(tr.scrollIntoView());
+          this.editor.view.focus();
+          return true;
+        }
+        const paragraphType = this.editor.state.schema.nodes['paragraph'];
+        if (
+          parent.type.name === 'listItem' &&
+          index === 0 &&
+          paragraphType !== undefined
+        ) {
+          const lead = paragraphType.create();
+          const replacement = [lead, node];
+          if (parent.canReplace(index, indexAfter, Fragment.from(replacement))) {
+            markFormulaAutoEdit(this.editor, from + lead.nodeSize);
+            const tr = this.editor.state.tr.replaceWith(from, $from.after(), replacement);
+            this.editor.view.dispatch(tr.scrollIntoView());
+            this.editor.view.focus();
+            return true;
+          }
+        }
+        return false;
       },
     };
   },
