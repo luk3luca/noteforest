@@ -301,6 +301,10 @@
   text-align: center;
 }
 
+.nf-page-scope .nf-math-display .katex-display {
+  margin: 0;
+}
+
 /* Display formulas still measure their unbroken width in min-content sizing,
    but wrap at top-level operators inside a constrained Page/Print card
    instead of overflowing horizontally. */

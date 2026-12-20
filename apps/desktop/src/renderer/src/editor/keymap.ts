@@ -250,11 +250,18 @@ export const BranchKeymap = Extension.create({
         if (
           (nodeName === 'image' || nodeName === 'blockMath') &&
           key === 'ArrowDown' &&
-          selection.to === editor.state.doc.content.size
+          selection.$from.indexAfter() === selection.$from.parent.childCount
         ) {
           const paragraph = editor.state.schema.nodes['paragraph'];
           const inserted = paragraph?.createAndFill() ?? null;
-          if (inserted !== null) {
+          if (
+            inserted !== null &&
+            selection.$from.parent.canReplaceWith(
+              selection.$from.indexAfter(),
+              selection.$from.indexAfter(),
+              inserted.type,
+            )
+          ) {
             const insertAt = selection.to;
             const tr = editor.state.tr.insert(insertAt, inserted);
             tr.setSelection(TextSelection.create(tr.doc, insertAt + 1));
@@ -326,8 +333,12 @@ export const BranchKeymap = Extension.create({
         !atomic && (key === 'ArrowUp' || key === 'ArrowDown')
           ? visualLineAt(editor, $from)
           : null;
-      const atFirstChild = $from.index(depth) === 0;
-      const atLastChild = $from.index(depth) === body.childCount - 1;
+      let atFirstChild = true;
+      let atLastChild = true;
+      for (let d = depth; d < $from.depth; d += 1) {
+        if ($from.index(d) !== 0) atFirstChild = false;
+        if ($from.index(d) !== $from.node(d).childCount - 1) atLastChild = false;
+      }
       // Clear sticky inline formatting marks (bold, italic, strike, link,
       // highlight, underline) when pressing ArrowLeft at line start or
       // ArrowRight at line end so the user can type plain text or `- ` outside
