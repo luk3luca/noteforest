@@ -430,18 +430,46 @@ export function SearchSection(): JSX.Element {
             placeholder="Replace with"
             aria-label="Replace with"
             onChange={(event) => setReplaceText(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                if (
+                  runtime === null ||
+                  normalized.length === 0 ||
+                  currentResult?.blockId === null ||
+                  currentResult?.blockId === undefined
+                ) {
+                  return;
+                }
+                const changes = replaceInDocument(runtime.document, query, replaceText, {
+                  wholeWord,
+                  targetBlockId: currentResult.blockId,
+                  limit: 1,
+                });
+                void runtime.replaceInBlocks(changes);
+              } else if (event.key === 'Escape') {
+                event.preventDefault();
+                setReplaceOpen(false);
+              }
+            }}
           />
           <button
             type="button"
             className="nf-search-replace-button"
             data-search-replace-one="true"
-            disabled={runtime === null || normalized.length === 0 || results.length === 0}
+            disabled={
+              runtime === null ||
+              normalized.length === 0 ||
+              currentResult?.blockId === null ||
+              currentResult?.blockId === undefined
+            }
             onClick={() => {
               if (runtime === null) return;
-              const target = currentResult?.blockId ?? results.find((r) => r.blockId !== null)?.blockId ?? undefined;
+              const target = currentResult?.blockId;
+              if (target === null || target === undefined) return;
               const changes = replaceInDocument(runtime.document, query, replaceText, {
                 wholeWord,
-                ...(target === undefined ? {} : { targetBlockId: target }),
+                targetBlockId: target,
                 limit: 1,
               });
               void runtime.replaceInBlocks(changes);
@@ -488,7 +516,9 @@ export function SearchSection(): JSX.Element {
                       data-library-search-hit={hit.packagePath}
                       onClick={() => {
                         void openPath(hit.packagePath).then(() => {
-                          if (hit.blockId !== null) getRuntime(hit.packagePath)?.focusBlock(hit.blockId);
+                          if (hit.blockId !== null) {
+                            getRuntime(hit.packagePath)?.focusBlock(hit.blockId, { scroll: true });
+                          }
                         });
                       }}
                     >

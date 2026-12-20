@@ -211,6 +211,7 @@ interface ChapterSectionProps {
   readOnly: boolean;
   canAuthor: boolean;
   focusRequested: boolean;
+  collapsed: boolean;
   virtualize: boolean;
   estimatedChapterTop: number;
   scrollContainerRef?: RefObject<HTMLDivElement | null>;
@@ -242,6 +243,7 @@ const ChapterSection = memo(function ChapterSection({
   readOnly,
   canAuthor,
   focusRequested,
+  collapsed: chapterCollapsed,
   virtualize,
   estimatedChapterTop,
   scrollContainerRef,
@@ -351,6 +353,12 @@ const ChapterSection = memo(function ChapterSection({
     if (event.key === 'Enter') {
       event.preventDefault();
       commit();
+      const firstBlockId = chapter.topLevelBlockIds.find(
+        (id) => runtime.document.blocks[id] !== undefined,
+      );
+      if (firstBlockId !== undefined && !chapterCollapsed) {
+        runtime.focusBlock(firstBlockId, { at: 'start' });
+      }
     } else if (event.key === 'Escape') {
       event.preventDefault();
       cancel();
@@ -542,8 +550,6 @@ const ChapterSection = memo(function ChapterSection({
       observer.disconnect();
     };
   }, [virtualize, mountedSignature, onVisibleRangeChange, onMeasureBlockWidths]);
-
-  const chapterCollapsed = runtime.isChapterCollapsed(chapter.id);
 
   useEffect(() => {
     onVisibleRangeChange?.();
@@ -1946,13 +1952,32 @@ const BlockCard = memo(function BlockCard({
               endRange.collapse(true);
               const startRect = startRange.getBoundingClientRect();
               const endRect = endRange.getBoundingClientRect();
-              if (startRect.height > 0 && endRect.height > 0) {
+              let fromX = startRect.left;
+              let fromY = startRect.top + startRect.height / 2;
+              let toX = endRect.left;
+              let toY = endRect.top + endRect.height / 2;
+              let valid = startRect.height > 0 && endRect.height > 0;
+              if (!valid) {
+                const rects = Array.from(range.getClientRects()).filter(
+                  (r) => r.width > 0 && r.height > 0,
+                );
+                if (rects.length > 0) {
+                  const first = rects[0]!;
+                  const last = rects[rects.length - 1]!;
+                  fromX = first.left;
+                  fromY = first.top + first.height / 2;
+                  toX = last.right;
+                  toY = last.top + last.height / 2;
+                  valid = true;
+                }
+              }
+              if (valid) {
                 onActivateBlock(blockId, {
                   kind: 'rangeCoords',
-                  fromX: startRect.left,
-                  fromY: startRect.top + startRect.height / 2,
-                  toX: endRect.left,
-                  toY: endRect.top + endRect.height / 2,
+                  fromX,
+                  fromY,
+                  toX,
+                  toY,
                 });
                 return;
               }
@@ -2529,6 +2554,7 @@ export function ContinuousTreeView({
             readOnly={readOnly}
             canAuthor={canAuthor}
             focusRequested={focusChapterId === chapter.id}
+            collapsed={runtime.isChapterCollapsed(chapter.id)}
             virtualize={virtualize}
             estimatedChapterTop={estimatedChapterTops[index] ?? 0}
             scrollContainerRef={scrollContainerRef}

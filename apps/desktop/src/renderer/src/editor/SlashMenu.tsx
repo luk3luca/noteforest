@@ -35,7 +35,9 @@ export interface SlashTrigger {
  */
 export function findSlashTrigger(editor: Editor): SlashTrigger | null {
   if (!editor.isEditable || editor.isDestroyed) return null;
-  if (editor.isActive('codeBlock') || editor.isActive('table')) return null;
+  if (editor.isActive('codeBlock') || editor.isActive('table') || editor.isActive('code')) {
+    return null;
+  }
   const { selection, doc } = editor.state;
   if (!selection.empty || selection instanceof NodeSelection) return null;
   const { $from } = selection;

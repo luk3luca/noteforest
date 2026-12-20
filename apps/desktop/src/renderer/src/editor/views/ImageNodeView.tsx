@@ -569,7 +569,16 @@ export function ImageNodeView({ node, editor, getPos }: NodeViewProps): JSX.Elem
     event.preventDefault();
     event.stopPropagation();
     const frameWidth = frameRef.current?.getBoundingClientRect().width ?? 0;
-    const containerWidth = committedScale > 0 ? frameWidth / committedScale : frameWidth;
+    const parentWidth = frameRef.current?.parentElement?.getBoundingClientRect().width ?? 0;
+    // When upscaled (`committedScale > 1`), `.nf-image-frame` may be clamped by
+    // `max-width: 100%`; use the parent's width as the 100% reference so drag
+    // sensitivity stays 1:1.
+    const containerWidth =
+      committedScale > 1 && parentWidth > 0
+        ? parentWidth
+        : committedScale > 0
+          ? frameWidth / committedScale
+          : frameWidth;
     if (containerWidth <= 0) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     resizeDragRef.current = {
@@ -780,7 +789,7 @@ export function ImageNodeView({ node, editor, getPos }: NodeViewProps): JSX.Elem
             role="slider"
             aria-label="Resize image"
             aria-valuemin={15}
-            aria-valuemax={100}
+            aria-valuemax={150}
             aria-valuenow={Math.round(displayScale * 100)}
             title="Drag to resize image"
             onPointerDown={onResizePointerDown}

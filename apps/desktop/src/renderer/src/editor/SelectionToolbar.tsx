@@ -158,7 +158,12 @@ export function SelectionToolbar({ editor, variant = 'forest' }: ToolbarProps): 
           </button>
         </form>
       ) : (
-        <div className="nf-bubble-row">
+        <div
+          className="nf-bubble-row"
+          onMouseDown={(event) => {
+            if (!(event.target instanceof HTMLInputElement)) event.preventDefault();
+          }}
+        >
           {variant === 'markdown' ? null : (
             <button
               type="button"

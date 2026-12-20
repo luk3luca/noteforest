@@ -132,8 +132,12 @@ function applyInitialPlacement(
   view.dom.focus({ preventScroll: true });
   const hit = view.posAtCoords({ left: placement.x, top: placement.y });
   if (hit !== null) {
+    // Use backward bias (-1) when inside a node so clicking at the trailing
+    // edge of a line or right after an inline formula/code node stays on that
+    // line instead of snapping forward into the next paragraph.
+    const bias = hit.inside >= 0 ? -1 : 1;
     const tr = view.state.tr
-      .setSelection(TextSelection.near(view.state.doc.resolve(hit.pos)))
+      .setSelection(TextSelection.near(view.state.doc.resolve(hit.pos), bias))
       .setMeta('addToHistory', false);
     view.dispatch(tr);
   } else if (placement.fallbackPath !== undefined && placement.fallbackPath.length > 0) {
@@ -150,19 +154,23 @@ function placeCaretAtNodePath(editor: Editor, path: readonly number[]): void {
   // without depending on layout settling or viewport coordinates.
   let pos = 0;
   let node = view.state.doc;
-  for (const index of path) {
+  for (let depth = 0; depth < path.length; depth += 1) {
+    const index = path[depth]!;
     if (index >= node.childCount) break;
-    pos += 1;
+    if (depth > 0) pos += 1;
     for (let sibling = 0; sibling < index; sibling += 1) {
       pos += node.child(sibling).nodeSize;
     }
     node = node.child(index);
   }
-  const atEnd = pos + node.nodeSize - 1;
+  const atEnd = Math.max(pos, pos + node.nodeSize - 1);
   view.dispatch(
     view.state.tr
       .setSelection(
-        TextSelection.near(view.state.doc.resolve(Math.min(atEnd, view.state.doc.content.size))),
+        TextSelection.near(
+          view.state.doc.resolve(Math.min(atEnd, view.state.doc.content.size)),
+          -1,
+        ),
       )
       .setMeta('addToHistory', false),
   );

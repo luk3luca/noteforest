@@ -1,11 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { ContentNode } from '@noteforest/core';
+import { createDocument, executeCommand, type ContentNode } from '@noteforest/core';
 import {
   looksLikeRichMarkdown,
   shouldPreferMarkdownOverHtml,
 } from '../src/renderer/src/editor/auto-pair';
+import { visibleBlockIds } from '../src/renderer/src/lib/tree';
 import { buildSegments } from '../src/renderer/src/page/segments';
 
 const stylesDir = path.resolve(
@@ -152,5 +153,31 @@ describe('CSS caret, table parity, and light-mode tokens', () => {
   it('does not reference undefined --surface-0 or --surface-hover tokens', () => {
     expect(editorCss).not.toContain('--surface-0');
     expect(editorCss).not.toContain('--surface-hover');
+  });
+});
+
+describe('Continuous writing flow & chapter collapse', () => {
+  it('visibleBlockIds skips blocks inside collapsed chapters', () => {
+    const doc = createDocument({ title: 'Collapse Test' });
+    const ch1 = doc.chapters[0]!.id;
+    const r1 = executeCommand(doc, {
+      type: 'block.create',
+      placement: { kind: 'top-level', chapterId: ch1 },
+    });
+    expect(r1.ok).toBe(true);
+    const ch1Block = r1.created!.blockIds[0]!;
+    const r2 = executeCommand(r1.document!, { type: 'chapter.create', title: 'Chapter 2' });
+    expect(r2.ok).toBe(true);
+    const ch2 = r2.document!.chapters[1]!.id;
+    const r3 = executeCommand(r2.document!, {
+      type: 'block.create',
+      placement: { kind: 'top-level', chapterId: ch2 },
+    });
+    expect(r3.ok).toBe(true);
+    const ch2Block = r3.created!.blockIds[0]!;
+
+    expect(visibleBlockIds(r3.document!, new Set())).toEqual([ch1Block, ch2Block]);
+    expect(visibleBlockIds(r3.document!, new Set(), new Set([ch1]))).toEqual([ch2Block]);
+    expect(visibleBlockIds(r3.document!, new Set(), new Set([ch2]))).toEqual([ch1Block]);
   });
 });

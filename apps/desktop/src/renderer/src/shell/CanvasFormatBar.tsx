@@ -64,10 +64,8 @@ function FormatButtons({
   const disabled = editor === null || !editor.isEditable;
 
   useEffect(() => {
-    if (disabled) {
-      setLinkOpen(false);
-      setHref('');
-    }
+    setLinkOpen(false);
+    setHref('');
   }, [disabled, editor]);
 
   const keepFocus = (event: React.MouseEvent): void => {
@@ -106,6 +104,11 @@ function FormatButtons({
     return (
       <form
         className="nf-header-format-link"
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+            setLinkOpen(false);
+          }
+        }}
         onSubmit={(event) => {
           event.preventDefault();
           applyLink();
@@ -129,6 +132,17 @@ function FormatButtons({
         <button type="submit" className="nf-header-link-apply">
           Apply
         </button>
+        <button
+          type="button"
+          className="nf-header-link-apply"
+          onMouseDown={keepFocus}
+          onClick={() => {
+            setLinkOpen(false);
+            editor.commands.focus();
+          }}
+        >
+          Cancel
+        </button>
       </form>
     );
   }
@@ -139,6 +153,7 @@ function FormatButtons({
       role="group"
       aria-label="Formatting"
       data-canvas-format-bar="true"
+      onMouseDown={keepFocus}
     >
       <button
         type="button"
