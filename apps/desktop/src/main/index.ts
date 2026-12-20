@@ -375,6 +375,7 @@ function registerIpc(): void {
     if (theme !== 'light' && theme !== 'dark') return;
     const palette = resolveWindowTheme(theme, true);
     initialWindowTheme = palette;
+    nativeTheme.themeSource = theme;
     if (process.platform === 'darwin') return;
     const win = BrowserWindow.fromWebContents(event.sender);
     if (win === null || win.isDestroyed()) return;
