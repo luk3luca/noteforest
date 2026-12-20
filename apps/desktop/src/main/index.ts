@@ -4,7 +4,7 @@ import { realpath } from 'node:fs/promises';
 import type { FlushResult, MarkdownFlushResult, MenuCommand } from '../shared/api.js';
 import { resolveExportDefaultFolder } from '../shared/export.js';
 import { normalizeFlushResult, normalizeMarkdownFlushResult } from '../shared/flush.js';
-import { appSupportDir, closeAllStores, dirtyDocuments, discardAllDraftSessions, readSettings, saveAllDirty } from './library.js';
+import { appSupportDir, bootstrap, closeAllStores, dirtyDocuments, discardAllDraftSessions, readSettings, saveAllDirty } from './library.js';
 import { attachTextContextMenu, installApplicationMenu } from './menu.js';
 import { flushDecision, quitCanProceed } from './lifecycle.js';
 import { installE2EDialogGuard } from './dialog-guard.js';
@@ -32,6 +32,7 @@ let allowClose = false;
 let closeInProgress = false;
 let quitting = false;
 let initialWindowTheme: WindowThemePalette = resolveWindowTheme('dark', true);
+let prewarmedBootstrap: ReturnType<typeof bootstrap> | null = null;
 
 /** Production `print.html` or the dev-server equivalent for the hidden export window. */
 function printPageTarget(): PrintPageTarget {
@@ -349,7 +350,11 @@ function createMainWindow(theme: WindowThemePalette = initialWindowTheme): void 
 /** Native directory picker used by the library open/create/locate flows. */
 function registerIpc(): void {
   const getMainWindow = (): BrowserWindow | null => mainWindow;
-  registerLibraryIpc(getMainWindow);
+  registerLibraryIpc(getMainWindow, () => {
+    const pending = prewarmedBootstrap;
+    prewarmedBootstrap = null;
+    return pending;
+  });
   registerDocumentIpc(getMainWindow);
   registerMarkdownIpc(getMainWindow);
   registerSettingsIpc(getMainWindow);
@@ -430,6 +435,10 @@ if (!gotLock) {
     installMarkdownProtocol();
     registerIpc();
     installApplicationMenu(() => mainWindow, sendMenuCommand);
+    // Start bootstrap in parallel with Chromium loading/parsing the renderer
+    // bundle so main-process disk I/O overlaps with window startup.
+    prewarmedBootstrap = bootstrap();
+    prewarmedBootstrap.catch(() => undefined);
     createMainWindow(initialWindowTheme);
 
     app.on('activate', () => {

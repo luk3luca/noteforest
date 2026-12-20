@@ -677,7 +677,16 @@ describe('NoteForest M2 editor shell', () => {
     const restored = await h.state();
     assert.equal(restored.tabs.length, 2, 'tabs restored after relaunch');
     assert.equal(restored.activeTab, beforeQuit.activeTab, 'active tab restored');
-    assert.equal(restored.runtimes.length, 2);
+    assert.equal(restored.runtimes.length, 1, 'only active tab runtime loaded eagerly on relaunch');
+    // Switching to the deferred background tab hydrates its runtime lazily.
+    await page.locator('.nf-tab').nth(1).click();
+    await page.waitForFunction(
+      () => window.__noteforestTest.state().runtimes.length === 2,
+      undefined,
+      { timeout: 10000 },
+    );
+    await page.locator('.nf-tab').first().click();
+    await waitActiveTab(firstPath);
     await h.waitEditorText('Root block');
     const allText = await h.activeEditor().locator('.nf-block-prose').allTextContents();
     assert.ok(allText.some((text) => text.includes('Root block')), 'content restored');

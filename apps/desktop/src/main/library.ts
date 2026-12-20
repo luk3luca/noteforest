@@ -128,12 +128,26 @@ export async function bootstrap(): Promise<{
   }
   const sessionRead = await readSessionWithOverrides();
   const session = sessionRead.session;
+  // Authorize any guest `.md` tabs in the session so lazy opening a background
+  // Markdown tab later passes the allowlist without blocking startup on reads.
+  await Promise.all(
+    session.tabs
+      .filter((tab) => isMarkdownPath(tab.packagePath))
+      .map((tab) => authorizeMarkdownPath(tab.packagePath)),
+  );
+  // Only open the active tab eagerly during bootstrap; background tabs are
+  // hydrated lazily when the user switches to them so startup work is O(1)
+  // regardless of how many large notes are left open in the tab strip.
+  const activeTab =
+    session.tabs.find((tab) => tab.packagePath === session.activeTab) ??
+    session.tabs[0] ??
+    null;
+  const tabsToOpen = activeTab === null ? [] : [activeTab];
   const tabResults = await Promise.all(
-    session.tabs.map(async (tab) => {
+    tabsToOpen.map(async (tab) => {
       // A `.md` tab is a guest file, re-read from its own path. It never goes
       // through the package store, lock, schema validation, or recent manifest.
       if (isMarkdownPath(tab.packagePath)) {
-        await authorizeMarkdownPath(tab.packagePath);
         const read = await readMarkdownFile(tab.packagePath);
         const file: MarkdownFileView = read.ok
           ? read.file

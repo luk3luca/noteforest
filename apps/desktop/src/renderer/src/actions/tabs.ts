@@ -22,6 +22,111 @@ import { toast } from 'sonner';
 import { useShell } from '../state/shell';
 import { shell, activeRuntime, report, blockedByReadMode } from './shared.js';
 
+const openingDeferredTabs = new Set<string>();
+
+/**
+ * Hydrate a background tab that was restored lazily from `shell-session.json`
+ * without opening its package during bootstrap. Safe to call concurrently.
+ */
+export async function hydrateDeferredTab(packagePath: string): Promise<void> {
+  if (openingDeferredTabs.has(packagePath)) return;
+  const tab = shell().tabs.find((item) => item.packagePath === packagePath);
+  if (tab?.deferred !== true) return;
+  openingDeferredTabs.add(packagePath);
+  try {
+    if (isMarkdownPath(packagePath)) {
+      const read = await window.noteforest.readMarkdownFile(packagePath);
+      const file: MarkdownFileView = read.ok
+        ? read.file
+        : {
+            path: packagePath,
+            title: tab.title,
+            markdown: '',
+            base: null,
+            readOnly: true,
+            error: read.message ?? 'The Markdown file could not be read.',
+          };
+      clearMarkdownSaveState(file.path);
+      useMarkdownFiles.getState().openFile(file);
+      shell().openTab(
+        {
+          packagePath: file.path,
+          tabKey: file.path,
+          title: file.title,
+          kind: 'markdown',
+          ...(file.readOnly ? { readOnlyReason: file.readOnlyReason } : {}),
+          ...(file.error !== undefined ? { missing: true } : {}),
+        },
+        { activate: false },
+      );
+      if (file.readOnly) {
+        useShell.getState().setDocumentViewState(file.path, {
+          layout: 'continuous',
+          interactionMode: 'read',
+        });
+      }
+      return;
+    }
+
+    const result = await window.noteforest.openDocument(packagePath);
+    if (isOpenFailure(result)) {
+      shell().openTab(
+        {
+          packagePath,
+          tabKey: packagePath,
+          title: tab.title,
+          missing: true,
+        },
+        { activate: false },
+      );
+      errorToast(result.message, result.details);
+      return;
+    }
+    if (isRecoveryResult(result)) {
+      shell().openTab(
+        {
+          packagePath: result.packagePath,
+          tabKey: result.packagePath,
+          title: result.title,
+          recovery: {
+            status: result.status,
+            reason: result.reason,
+            ...(result.reasonDetails === undefined
+              ? {}
+              : { reasonDetails: result.reasonDetails }),
+            details: result.details,
+            warnings: result.warnings,
+          },
+        },
+        { activate: false },
+      );
+      return;
+    }
+    registerRuntime(
+      result,
+      tab.deferredSessionTab,
+      shell().collapsedTopics[packagePath],
+    );
+    useSettingsStore
+      .getState()
+      .adoptDocumentSettings(packagePath, result.document.id);
+    shell().openTab(
+      {
+        packagePath,
+        tabKey: `${result.document.id}:${packagePath}`,
+        title: result.document.title,
+        ...(result.status === 'read-only' ? { readOnlyReason: result.readOnlyReason } : {}),
+      },
+      { activate: false },
+    );
+    if (result.status === 'read-only') {
+      toast.error('This note opened read-only. Your file was not changed.');
+    }
+  } finally {
+    openingDeferredTabs.delete(packagePath);
+  }
+}
+
 export async function openPath(packagePath: string): Promise<boolean> {
   if (isMarkdownPath(packagePath)) return openMarkdownPath(packagePath);
   const existing = getRuntime(packagePath);
@@ -53,7 +158,14 @@ export async function openPath(packagePath: string): Promise<boolean> {
     });
     return true;
   }
-  const runtime = registerRuntime(result, undefined, undefined);
+  const deferredSessionTab = shell().tabs.find(
+    (item) => item.packagePath === packagePath,
+  )?.deferredSessionTab;
+  const runtime = registerRuntime(
+    result,
+    deferredSessionTab,
+    shell().collapsedTopics[packagePath],
+  );
   // A document moved/renamed on disk keeps its personal settings: re-key the
   // durable entry from the canonical id to the newly opened path (S2-2).
   useSettingsStore

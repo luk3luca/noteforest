@@ -228,6 +228,9 @@ export function Workspace(): JSX.Element {
           // surface. It stays mounted (hidden) so tab switches keep its undo
           // history and in-memory edits.
           if (isMarkdownPath(tab.packagePath)) {
+            if (tab.deferred === true) {
+              return active ? <div className="nf-editor-loading" aria-busy="true" /> : null;
+            }
             return (
               <MarkdownFileEditor
                 key={tab.tabKey ?? tab.packagePath}
@@ -235,6 +238,10 @@ export function Workspace(): JSX.Element {
                 active={active}
               />
             );
+          }
+          if (!active) return null;
+          if (tab.deferred === true) {
+            return <div className="nf-editor-loading" aria-busy="true" />;
           }
           const runtime = getRuntime(tab.packagePath);
           const recovery =
@@ -248,14 +255,14 @@ export function Workspace(): JSX.Element {
                 }
               : null);
           if (recovery !== null) {
-            return active ? (
+            return (
               <RecoverySurface
                 key={tab.packagePath}
                 packagePath={tab.packagePath}
                 title={tab.title}
                 recovery={recovery}
               />
-            ) : null;
+            );
           }
           if (runtime === null) return null;
           return (

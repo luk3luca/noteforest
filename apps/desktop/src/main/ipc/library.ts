@@ -68,9 +68,13 @@ function libraryActionFailure(error: unknown): { ok: false; message: string } {
   };
 }
 
-export function registerLibraryIpc(getMainWindow: MainWindowProvider): void {
+export function registerLibraryIpc(
+  getMainWindow: MainWindowProvider,
+  consumePrewarmedBootstrap?: () => ReturnType<typeof bootstrap> | null,
+): void {
   handleFromMainWindow(getMainWindow, 'app:bootstrap', async (): Promise<BootstrapResult> => {
-    const restored = await bootstrap();
+    const prewarmed = consumePrewarmedBootstrap?.() ?? null;
+    const restored = await (prewarmed ?? bootstrap());
     return {
       library: restored.library,
       session: restored.session,

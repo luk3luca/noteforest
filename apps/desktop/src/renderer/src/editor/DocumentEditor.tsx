@@ -749,6 +749,12 @@ function EditorSurface({
       });
       return;
     }
+    const savedScroll = getScroll(runtime.packagePath);
+    if (savedScroll > 0) {
+      requestAnimationFrame(() => {
+        if (scrollRef.current !== null) scrollRef.current.scrollTop = savedScroll;
+      });
+    }
     if (!active) return;
     const blockIds = Object.keys(runtime.document.blocks);
     if (blockIds.length !== 1) return;

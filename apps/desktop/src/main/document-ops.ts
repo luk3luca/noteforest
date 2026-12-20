@@ -445,34 +445,56 @@ export function recoveryViewForError(packagePath: string, message: string): Reco
  * touch `document.json`; a file that does not parse is left to the normal open
  * path, which owns the corrupt/newer-schema reasons.
  */
+/**
+ * Read `document.json` once and check the VH1 table-cell guard before acquiring
+ * any lock or running migrations. Returns either a recovery refusal or the
+ * preloaded raw text (and parsed document when table cells were present) so
+ * `repository.open` never reads or validates the same file twice.
+ */
+async function preloadAndGuardDocument(
+  packagePath: string,
+): Promise<
+  | { refused: RecoveryDocumentView }
+  | { preloaded?: { rawText: string; parsed?: ReturnType<typeof parseDocumentJson> } }
+> {
+  let rawText: string;
+  try {
+    rawText = await fs.readFile(documentJsonPath(packagePath), 'utf8');
+  } catch {
+    return {};
+  }
+  if (!mentionsTableCells(rawText)) {
+    return { preloaded: { rawText } };
+  }
+  const parsed = parseDocumentJson(rawText);
+  if (!parsed.ok) {
+    return { preloaded: { rawText, parsed } };
+  }
+  const refusal = unrepresentableTableCells(parsed.document)[0];
+  if (refusal === undefined) {
+    return { preloaded: { rawText, parsed } };
+  }
+  return {
+    refused: {
+      recovery: true,
+      packagePath,
+      title: recoveryTitle(packagePath, rawText),
+      status: 'unreadable',
+      // The row says why the package cannot open; the raw sentence, which names a
+      // block and a cell path, opens under Details only (copy-plan §E).
+      reason: recoveryReasonText('unreadable'),
+      reasonDetails: refusal.message,
+      details: [refusal.message],
+      warnings: [],
+    },
+  };
+}
+
 export async function refuseUnrepresentableTableCells(
   packagePath: string,
 ): Promise<RecoveryDocumentView | null> {
-  let text: string;
-  try {
-    text = await fs.readFile(documentJsonPath(packagePath), 'utf8');
-  } catch {
-    return null;
-  }
-  // Cheap gate: a document without tables needs no parse here; the normal open
-  // reads and validates it exactly once.
-  if (!mentionsTableCells(text)) return null;
-  const parsed = parseDocumentJson(text);
-  if (!parsed.ok) return null;
-  const refusal = unrepresentableTableCells(parsed.document)[0];
-  if (refusal === undefined) return null;
-  return {
-    recovery: true,
-    packagePath,
-    title: recoveryTitle(packagePath, text),
-    status: 'unreadable',
-    // The row says why the package cannot open; the raw sentence, which names a
-    // block and a cell path, opens under Details only (copy-plan §E).
-    reason: recoveryReasonText('unreadable'),
-    reasonDetails: refusal.message,
-    details: [refusal.message],
-    warnings: [],
-  };
+  const checked = await preloadAndGuardDocument(packagePath);
+  return 'refused' in checked ? checked.refused : null;
 }
 
 export async function openStore(packagePath: string): Promise<OpenStoreResult> {
@@ -493,10 +515,13 @@ export async function openStore(packagePath: string): Promise<OpenStoreResult> {
     if (current !== null) return { store: existing, snapshot: current };
   }
 
-  const refused = await refuseUnrepresentableTableCells(resolved);
-  if (refused !== null) return { recovery: refused };
+  const checked = await preloadAndGuardDocument(resolved);
+  if ('refused' in checked) return { recovery: checked.refused };
 
-  const result = await repository.open(resolved, { registerRecent: true });
+  const result = await repository.open(resolved, {
+    registerRecent: true,
+    ...(checked.preloaded === undefined ? {} : { preloaded: checked.preloaded }),
+  });
   if (result.document === null) {
     // Recovery-only stores are closed by the repository: they have no
     // document, no lock, and no writable path.
