@@ -255,7 +255,7 @@ function FormatButtons({
               onMouseDown={keepFocus}
               onClick={() => applyHighlight(tone)}
             >
-              <span className="nf-bubble-swatch-dot" data-highlight-tone={tone} aria-hidden="true" />
+              <span className="nf-header-swatch-dot" data-highlight-tone={tone} aria-hidden="true" />
             </button>
           );
         })}

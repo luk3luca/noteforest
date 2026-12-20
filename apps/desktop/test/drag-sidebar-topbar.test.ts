@@ -106,5 +106,6 @@ describe('sidebar hover-expand and canvas format bar CSS contracts', () => {
     expect(css).toContain('.nf-sidebar:is(:hover, :focus-within)');
     expect(css).toContain('data-resizing-sidebar="true"');
     expect(css).toContain('.nf-header-format');
+    expect(css).toContain('.nf-header-swatch-dot[data-highlight-tone="green"]');
   });
 });

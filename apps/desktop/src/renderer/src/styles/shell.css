@@ -206,6 +206,30 @@ html[data-platform="linux"] .nf-titlebar {
   cursor: default;
 }
 
+.nf-header-swatch-dot {
+  display: block;
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--border-2);
+  border-radius: 50%;
+}
+
+.nf-header-swatch-dot[data-highlight-tone="blue"] {
+  background: var(--nf-highlight-blue);
+}
+
+.nf-header-swatch-dot[data-highlight-tone="green"] {
+  background: var(--nf-highlight-green);
+}
+
+.nf-header-swatch-dot[data-highlight-tone="amber"] {
+  background: var(--nf-highlight-amber);
+}
+
+.nf-header-swatch-dot[data-highlight-tone="rose"] {
+  background: var(--nf-highlight-rose);
+}
+
 .nf-header-format-link {
   display: flex;
   align-items: center;
