@@ -31,9 +31,77 @@ import { useSettingsStore } from '../state/settings';
 import { toLayoutDocument } from './adapter';
 import { assetUrlsForRuntime } from './asset-urls';
 import { createDomPageMeasurement } from './measurement';
-import { computePageModel, pageSettingsFingerprint, type PageModelData } from './model';
+import { pageSettingsFingerprint, type PageModelData } from './model';
+import {
+  computePageModelIncremental,
+  planIncrementalChapters,
+  type ChapterModelCache,
+} from './incremental';
 
 const DEBOUNCE_MS = 150;
+const MAX_CACHED_MODELS = 6;
+
+interface CachedPageModelEntry {
+  readonly runKey: string;
+  readonly identity: string;
+  readonly settingsFingerprint: string;
+  readonly model: PageModelData;
+  readonly chapterCache: ChapterModelCache;
+  readonly failedAssetIds: ReadonlySet<string>;
+  readonly assetUrls: Readonly<Record<string, string>>;
+  readonly lastRunMs: number | null;
+  readonly lastComputeMs: number | null;
+}
+
+/**
+ * Module-level LRU cache keyed by `(identity, settingsFingerprint)`.
+ *
+ * Switching Continuous → Page without edits hits the exact `runKey` in 0 ms
+ * with no loading flash. When only a subset of chapters changed, the cached
+ * `chapterCache` lets `computePageModelIncremental` re-measure and re-paginate
+ * only the modified chapters while reusing all others with shifted page numbers.
+ */
+const pageModelCache = new Map<string, CachedPageModelEntry>();
+
+function cacheBucketKey(identity: string, settingsFingerprint: string): string {
+  return `${identity}::${settingsFingerprint}`;
+}
+
+function readCachedModel(
+  identity: string,
+  settingsFingerprint: string,
+): CachedPageModelEntry | null {
+  const bucket = cacheBucketKey(identity, settingsFingerprint);
+  const entry = pageModelCache.get(bucket);
+  if (entry === undefined) return null;
+  // Refresh LRU order.
+  pageModelCache.delete(bucket);
+  pageModelCache.set(bucket, entry);
+  return entry;
+}
+
+function writeCachedModel(entry: CachedPageModelEntry): void {
+  const bucket = cacheBucketKey(entry.identity, entry.settingsFingerprint);
+  pageModelCache.delete(bucket);
+  pageModelCache.set(bucket, entry);
+  while (pageModelCache.size > MAX_CACHED_MODELS) {
+    const oldest = pageModelCache.keys().next().value;
+    if (oldest === undefined) break;
+    pageModelCache.delete(oldest);
+  }
+}
+
+function clearCachedModelsForIdentity(identity: string): void {
+  const prefix = `${identity}::`;
+  for (const key of [...pageModelCache.keys()]) {
+    if (key.startsWith(prefix)) pageModelCache.delete(key);
+  }
+}
+
+/** Clear all cached page models (used by tests). */
+export function clearPageModelCache(): void {
+  pageModelCache.clear();
+}
 
 export interface PageModelState {
   /** Layout-shaped document of the completed run (null before the first run). */
@@ -110,54 +178,103 @@ export function usePageModel(
   // revision: they must not trigger a full measurement pass.
   const revision = runtime.document.revision;
   const identity = pageModelIdentityKey(runtime);
-  // The completed model carries the identity it measured: a render that lands
-  // before the run for a newly activated document returns no pages instead of
-  // the previous document's pages.
-  const [completed, setCompleted] = useState<{
-    identity: string;
-    model: PageModelData;
-  } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [updating, setUpdating] = useState(false);
-  const [failedAssetIds, setFailedAssetIds] = useState<ReadonlySet<string>>(new Set());
-  const [assetUrls, setAssetUrls] = useState<Readonly<Record<string, string>>>({});
-  const [reloadToken, setReloadToken] = useState(0);
-  const [runs, setRuns] = useState(0);
-  const [lastRunMs, setLastRunMs] = useState<number | null>(null);
-  const [lastComputeMs, setLastComputeMs] = useState<number | null>(null);
-  const hasRun = useRef(false);
-  const completedKey = useRef<string | null>(null);
-  const identityRef = useRef(identity);
-
-  const reload = useCallback(() => {
-    setReloadToken((value) => value + 1);
-  }, []);
-
   // The code font is the one appearance value that changes page metrics; it
   // joins the measured-run identity so the pages re-measure when it changes.
   const codeFont: CodeFontId = useSettingsStore(
     (state) => state.app.appearance.codeFont,
   );
   const settingsFingerprint = pageSettingsFingerprint(settings, codeFont);
+  const initialRunKey = pageModelRunKey({
+    runtime,
+    revision,
+    reloadToken: 0,
+    settingsFingerprint,
+  });
+  const initialCached = readCachedModel(identity, settingsFingerprint);
+  const initialExactHit =
+    initialCached !== null && initialCached.runKey === initialRunKey;
+
+  // The completed model carries the identity it measured: a render that lands
+  // before the run for a newly activated document returns no pages instead of
+  // the previous document's pages.
+  const [completed, setCompleted] = useState<{
+    identity: string;
+    model: PageModelData;
+  } | null>(() =>
+    initialCached !== null ? { identity, model: initialCached.model } : null,
+  );
+  const [error, setError] = useState<string | null>(null);
+  const [updating, setUpdating] = useState(false);
+  const [failedAssetIds, setFailedAssetIds] = useState<ReadonlySet<string>>(
+    () => (initialCached !== null ? new Set(initialCached.failedAssetIds) : new Set()),
+  );
+  const [assetUrls, setAssetUrls] = useState<Readonly<Record<string, string>>>(
+    () => (initialCached !== null ? initialCached.assetUrls : {}),
+  );
+  const [reloadToken, setReloadToken] = useState(0);
+  const [runs, setRuns] = useState(0);
+  const [lastRunMs, setLastRunMs] = useState<number | null>(
+    () => (initialExactHit ? initialCached.lastRunMs : null),
+  );
+  const [lastComputeMs, setLastComputeMs] = useState<number | null>(
+    () => (initialExactHit ? initialCached.lastComputeMs : null),
+  );
+  const hasRun = useRef(initialCached !== null);
+  const completedKey = useRef<string | null>(initialExactHit ? initialRunKey : null);
+  const identityRef = useRef(identity);
+
+  const reload = useCallback(() => {
+    clearCachedModelsForIdentity(identityRef.current);
+    completedKey.current = null;
+    setReloadToken((value) => value + 1);
+  }, []);
 
   // Switching tabs at the same revision/settings must not serve the previous
-  // document's pages. Clear the completed run and its companion surfaces as
-  // soon as the identity changes; the run effect below starts the new measure.
+  // document's pages. Restore from the module LRU cache if this document has
+  // one, otherwise clear until the new run completes.
   useEffect(() => {
     if (identityRef.current === identity) return;
     identityRef.current = identity;
+    const cached = readCachedModel(identity, settingsFingerprint);
+    const key = pageModelRunKey({ runtime, revision, reloadToken, settingsFingerprint });
+    if (cached !== null) {
+      const exact = cached.runKey === key;
+      completedKey.current = exact ? key : null;
+      hasRun.current = true;
+      setCompleted({ identity, model: cached.model });
+      setError(null);
+      setFailedAssetIds(new Set(cached.failedAssetIds));
+      setAssetUrls(cached.assetUrls);
+      if (exact) {
+        setLastRunMs(cached.lastRunMs);
+        setLastComputeMs(cached.lastComputeMs);
+      }
+      return;
+    }
     completedKey.current = null;
     hasRun.current = false;
     setCompleted(null);
     setError(null);
     setFailedAssetIds(new Set());
     setAssetUrls({});
-  }, [identity]);
+  }, [identity, revision, reloadToken, runtime, settingsFingerprint]);
 
   useEffect(() => {
     if (!active) return undefined;
     const key = pageModelRunKey({ runtime, revision, reloadToken, settingsFingerprint });
     if (completedKey.current === key) return undefined;
+    const cachedBucket = readCachedModel(identity, settingsFingerprint);
+    if (cachedBucket !== null && cachedBucket.runKey === key) {
+      completedKey.current = key;
+      hasRun.current = true;
+      setCompleted({ identity, model: cachedBucket.model });
+      setFailedAssetIds(new Set(cachedBucket.failedAssetIds));
+      setAssetUrls(cachedBucket.assetUrls);
+      setError(null);
+      setLastRunMs(cachedBucket.lastRunMs);
+      setLastComputeMs(cachedBucket.lastComputeMs);
+      return undefined;
+    }
     const controller = new AbortController();
     const delay = hasRun.current ? DEBOUNCE_MS : 0;
     const timer = setTimeout(() => {
@@ -171,29 +288,58 @@ export function usePageModel(
           // refuses a view that belongs to another snapshot.
           const anchorView = runtime.anchorIndex.view();
           const urls = assetUrlsForRuntime(runtime);
+          const previousChapterCache =
+            cachedBucket !== null && cachedBucket.settingsFingerprint === settingsFingerprint
+              ? cachedBucket.chapterCache
+              : null;
+          const plan = planIncrementalChapters(
+            noteDocument,
+            settings,
+            anchorView,
+            urls,
+            previousChapterCache,
+          );
           const measurement = createDomPageMeasurement(noteDocument, urls, settings, codeFont);
           try {
-            await measurement.prepare(Object.values(noteDocument.blocks), controller.signal);
+            if (plan.dirtyBlocks.length > 0) {
+              await measurement.prepare(plan.dirtyBlocks, controller.signal);
+            }
             if (controller.signal.aborted) return;
             const computeStartedAt = performance.now();
-            const computed = computePageModel(
+            const result = computePageModelIncremental(
               noteDocument,
               measurement,
               settings,
               codeFont,
               anchorView,
+              urls,
+              previousChapterCache,
+              plan,
             );
             const computeMs = performance.now() - computeStartedAt;
+            const runMs = performance.now() - startedAt;
             if (controller.signal.aborted) return;
-            setCompleted({ identity, model: computed });
-            setFailedAssetIds(new Set(measurement.failedAssetIds));
+            const nextFailedAssets = new Set<string>(measurement.failedAssetIds);
+            writeCachedModel({
+              runKey: key,
+              identity,
+              settingsFingerprint,
+              model: result.model,
+              chapterCache: result.chapterCache,
+              failedAssetIds: nextFailedAssets,
+              assetUrls: urls,
+              lastRunMs: runMs,
+              lastComputeMs: computeMs,
+            });
+            setCompleted({ identity, model: result.model });
+            setFailedAssetIds(nextFailedAssets);
             setAssetUrls(urls);
             setError(null);
             completedKey.current = key;
             hasRun.current = true;
             setRuns((value) => value + 1);
             setLastComputeMs(computeMs);
-            setLastRunMs(performance.now() - startedAt);
+            setLastRunMs(runMs);
           } finally {
             measurement.dispose();
           }
