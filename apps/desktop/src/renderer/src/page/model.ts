@@ -77,3 +77,17 @@ export function clampPageNumber(current: number, pageCount: number): number {
   if (!Number.isFinite(current)) return 1;
   return Math.min(pageCount, Math.max(1, Math.round(current)));
 }
+
+/** First 1-based page number containing a fragment of `blockId`, or null. */
+export function pageNumberForBlock(
+  pages: readonly DerivedPage[],
+  blockId: string | null | undefined,
+): number | null {
+  if (blockId === null || blockId === undefined) return null;
+  for (const page of pages) {
+    if (page.fragments.some((fragment) => fragment.blockId === blockId)) {
+      return page.pageNumber;
+    }
+  }
+  return null;
+}
