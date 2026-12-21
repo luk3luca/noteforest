@@ -84,7 +84,7 @@ describe('Page/PDF rendering parity', () => {
     expect(segments.some((seg) => seg.html.includes('nf-nested-code-block'))).toBe(true);
   });
 
-  it('cycles nested bullet and ordered list markers across depths', () => {
+  it('keeps numbered lists decimal across depths and renders lettered lists with alpha markers', () => {
     const content: ContentNode = {
       type: 'doc',
       children: [
@@ -104,6 +104,7 @@ describe('Page/PDF rendering parity', () => {
                         { type: 'paragraph', children: [{ type: 'text', text: 'Level 1' }] },
                         {
                           type: 'orderedList',
+                          attrs: { type: 'a' },
                           children: [
                             {
                               type: 'listItem',
@@ -132,8 +133,8 @@ describe('Page/PDF rendering parity', () => {
       },
     );
     expect(segments[0]?.html).toContain('>1.<');
-    expect(segments[1]?.html).toContain('>a.<');
-    expect(segments[2]?.html).toContain('>i.<');
+    expect(segments[1]?.html).toContain('>1.<');
+    expect(segments[2]?.html).toContain('>a.<');
   });
 });
 

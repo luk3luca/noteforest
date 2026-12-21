@@ -1,12 +1,14 @@
 import { createChainableState, getSchema, type SingleCommands } from '@tiptap/core';
 import type { Node as ProseNode, NodeType } from '@tiptap/pm/model';
-import { EditorState } from '@tiptap/pm/state';
+import { EditorState, TextSelection } from '@tiptap/pm/state';
 import { describe, expect, it } from 'vitest';
 import { createEditorExtensions } from '../src/renderer/src/editor/extensions';
 import { createSingleBlockExtensions } from '../src/renderer/src/editor/single-block-extensions';
 import { formulaKindTransaction } from '../src/renderer/src/lib/formula-convert';
 import {
+  alphaOrderedListStart,
   convertListItemTypeTransaction,
+  indentListItemTransaction,
   mixedListTarget,
   PAREN_ORDERED_LIST_INPUT,
   ParenOrderedListInput,
@@ -141,17 +143,188 @@ describe('paren ordered-list input rule', () => {
     expect(PAREN_ORDERED_LIST_INPUT.source).toBe('^(\\d+)\\)\\s$');
   });
 
-  it('detects mixed nested list switches in both directions', () => {
+  it('detects mixed nested list switches across all three families (bullet, numbered, lettered)', () => {
     expect(mixedListTarget('orderedList', '-')).toEqual({ kind: 'bullet' });
     expect(mixedListTarget('orderedList', '*')).toEqual({ kind: 'bullet' });
     expect(mixedListTarget('orderedList', '+')).toEqual({ kind: 'bullet' });
     expect(mixedListTarget('orderedList', '1.')).toBeNull();
+    expect(mixedListTarget('orderedList', 'a.')).toEqual({
+      kind: 'ordered',
+      start: 1,
+      listType: 'a',
+    });
+    expect(mixedListTarget('orderedList', 'c)')).toEqual({
+      kind: 'ordered',
+      start: 3,
+      listType: 'a',
+    });
 
-    expect(mixedListTarget('bulletList', '1.')).toEqual({ kind: 'ordered', start: 1 });
-    expect(mixedListTarget('bulletList', '3)')).toEqual({ kind: 'ordered', start: 3 });
-    expect(mixedListTarget('bulletList', '0.')).toEqual({ kind: 'ordered', start: 1 });
+    expect(mixedListTarget('orderedList', '1.', 'a')).toEqual({
+      kind: 'ordered',
+      start: 1,
+      listType: null,
+    });
+    expect(mixedListTarget('orderedList', '-', 'a')).toEqual({ kind: 'bullet' });
+    expect(mixedListTarget('orderedList', 'a.', 'a')).toBeNull();
+
+    expect(mixedListTarget('bulletList', '1.')).toEqual({
+      kind: 'ordered',
+      start: 1,
+      listType: null,
+    });
+    expect(mixedListTarget('bulletList', '3)')).toEqual({
+      kind: 'ordered',
+      start: 3,
+      listType: null,
+    });
+    expect(mixedListTarget('bulletList', '0.')).toEqual({
+      kind: 'ordered',
+      start: 1,
+      listType: null,
+    });
+    expect(mixedListTarget('bulletList', 'a.')).toEqual({
+      kind: 'ordered',
+      start: 1,
+      listType: 'a',
+    });
     expect(mixedListTarget('bulletList', '-')).toBeNull();
     expect(mixedListTarget('paragraph', '-')).toBeNull();
+
+    expect(alphaOrderedListStart('a. ')).toBe(1);
+    expect(alphaOrderedListStart('b) ')).toBe(2);
+    expect(alphaOrderedListStart('z. ')).toBe(26);
+    expect(alphaOrderedListStart('1. ')).toBeNull();
+    expect(alphaOrderedListStart('ab. ')).toBeNull();
+  });
+
+  it('indents cross-family sibling lists (1. followed by - or a.) and nests to unlimited depth', () => {
+    const flatSchema = getSchema(createSingleBlockExtensions());
+    // 1. Parent followed by a sibling bulletList `- Child` (user typed Enter -> `- ` -> Tab).
+    const doc = flatSchema.nodeFromJSON({
+      type: 'doc',
+      content: [
+        {
+          type: 'orderedList',
+          content: [
+            {
+              type: 'listItem',
+              content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Parent' }] }],
+            },
+          ],
+        },
+        {
+          type: 'bulletList',
+          content: [
+            {
+              type: 'listItem',
+              content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Child' }] }],
+            },
+          ],
+        },
+      ],
+    });
+    let childPos = -1;
+    doc.descendants((node, pos) => {
+      if (node.isText && node.text === 'Child') childPos = pos + 5;
+    });
+    expect(childPos).toBeGreaterThan(0);
+
+    const state1 = EditorState.create({
+      doc,
+      selection: TextSelection.create(doc, childPos),
+    });
+    const tr1 = indentListItemTransaction(state1);
+    expect(tr1).not.toBeNull();
+    // Bullet list is now nested inside `1. Parent`!
+    expect(tr1!.doc.childCount).toBe(1);
+    const parentItem = tr1!.doc.firstChild!.firstChild!;
+    expect(parentItem.childCount).toBe(2);
+    expect(parentItem.child(1).type.name).toBe('bulletList');
+    expect(parentItem.child(1).textContent).toBe('Child');
+
+    // Now test deep nesting (depth 2 & depth 3) preserving lettered family `type: 'a'`.
+    const deepDoc = flatSchema.nodeFromJSON({
+      type: 'doc',
+      content: [
+        {
+          type: 'orderedList',
+          content: [
+            {
+              type: 'listItem',
+              content: [
+                { type: 'paragraph', content: [{ type: 'text', text: 'L0' }] },
+                {
+                  type: 'bulletList',
+                  content: [
+                    {
+                      type: 'listItem',
+                      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'L1' }] }],
+                    },
+                  ],
+                },
+                {
+                  type: 'orderedList',
+                  attrs: { type: 'a' },
+                  content: [
+                    {
+                      type: 'listItem',
+                      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'L2a' }] }],
+                    },
+                    {
+                      type: 'listItem',
+                      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'L2b' }] }],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    let l2aPos = -1;
+    deepDoc.descendants((node, pos) => {
+      if (node.isText && node.text === 'L2a') l2aPos = pos + 3;
+    });
+    const tr2 = indentListItemTransaction(
+      EditorState.create({ doc: deepDoc, selection: TextSelection.create(deepDoc, l2aPos) }),
+    );
+    expect(tr2).not.toBeNull();
+    // L2a sank into L1 (depth 2) as orderedList(type: 'a'), leaving L2b at depth 1.
+    const l1Item = tr2!.doc.firstChild!.firstChild!.child(1).firstChild!;
+    expect(l1Item.childCount).toBe(2);
+    expect(l1Item.child(1).type.name).toBe('orderedList');
+    expect(l1Item.child(1).attrs['type']).toBe('a');
+    expect(l1Item.child(1).textContent).toBe('L2a');
+
+    // Now indent L2b into L1 -> appends to the existing nested `orderedList(type: 'a')`,
+    // and then indent L2b again into L2a (depth 3) preserving `type: 'a'`!
+    let l2bPos = -1;
+    tr2!.doc.descendants((node, pos) => {
+      if (node.isText && node.text === 'L2b') l2bPos = pos + 3;
+    });
+    const tr3 = indentListItemTransaction(
+      EditorState.create({ doc: tr2!.doc, selection: TextSelection.create(tr2!.doc, l2bPos) }),
+    );
+    expect(tr3).not.toBeNull();
+    const l1SubAlpha = tr3!.doc.firstChild!.firstChild!.child(1).firstChild!.child(1);
+    expect(l1SubAlpha.type.name).toBe('orderedList');
+    expect(l1SubAlpha.attrs['type']).toBe('a');
+    expect(l1SubAlpha.childCount).toBe(2);
+
+    let l2bPos2 = -1;
+    tr3!.doc.descendants((node, pos) => {
+      if (node.isText && node.text === 'L2b') l2bPos2 = pos + 3;
+    });
+    const tr4 = indentListItemTransaction(
+      EditorState.create({ doc: tr3!.doc, selection: TextSelection.create(tr3!.doc, l2bPos2) }),
+    );
+    expect(tr4).not.toBeNull();
+    const l2aItem = tr4!.doc.firstChild!.firstChild!.child(1).firstChild!.child(1).firstChild!;
+    expect(l2aItem.childCount).toBe(2);
+    expect(l2aItem.child(1).type.name).toBe('orderedList');
+    expect(l2aItem.child(1).attrs['type']).toBe('a');
+    expect(l2aItem.child(1).textContent).toBe('L2b');
   });
 
   it('converts a nested orderedList item to a bulletList inside an orderedList without lifting', () => {

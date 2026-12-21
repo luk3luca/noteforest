@@ -4,6 +4,7 @@ import { NodeSelection, TextSelection } from '@tiptap/pm/state';
 import type { ResolvedPos } from '@tiptap/pm/model';
 import { getEditorBindings, getEditorBlockId } from './bindings';
 import { toggleLastHighlight } from './highlight-mark';
+import { indentListItemTransaction } from './lists';
 import { backspaceAction } from '../lib/backspace';
 import {
   arrowBoundaryAction,
@@ -544,7 +545,12 @@ export const BranchKeymap = Extension.create({
         const editor = this.editor;
         if (editor.isActive('codeBlock') || editor.isActive('table')) return false;
         if (editor.isActive('listItem')) {
-          editor.commands.sinkListItem('listItem');
+          const tr = indentListItemTransaction(editor.state);
+          if (tr !== null) {
+            editor.view.dispatch(tr.scrollIntoView());
+          } else {
+            editor.commands.sinkListItem('listItem');
+          }
           return true;
         }
         const selection = selectedBlock(editor);

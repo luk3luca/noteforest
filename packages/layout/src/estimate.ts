@@ -352,11 +352,16 @@ function listSegments(
 ): void {
   const ordered = list.type === 'orderedList';
   const start = typeof list.attrs?.['start'] === 'number' ? list.attrs['start'] : 1;
+  const listType = typeof list.attrs?.['type'] === 'string' ? list.attrs['type'] : undefined;
   let index = 0;
   for (const [itemIndex, item] of (list.children ?? []).entries()) {
     index += 1;
     const number = ordered ? start + index - 1 : 1;
-    const marker = ordered ? `${number}.` : '•';
+    const marker = ordered
+      ? listType === 'a'
+        ? `${String.fromCharCode(96 + (((number - 1) % 26) + 1))}.`
+        : `${number}.`
+      : '•';
     const indent = depth * 18 + 18;
     const directTexts: string[] = [];
     const nested: Array<{ index: number; node: ContentNode }> = [];

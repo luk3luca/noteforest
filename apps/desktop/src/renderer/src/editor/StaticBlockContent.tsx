@@ -791,8 +791,17 @@ function renderNode(
       return <ul key={key}>{renderNodes(node.children ?? [], path, context)}</ul>;
     case 'orderedList': {
       const start = numberAttr(node.attrs, 'start');
+      const rawType = typeof node.attrs?.['type'] === 'string' ? node.attrs['type'] : undefined;
+      const listType =
+        rawType === 'a' || rawType === 'A' || rawType === 'i' || rawType === 'I'
+          ? rawType
+          : undefined;
       return (
-        <ol key={key} start={start !== undefined && start !== 1 ? start : undefined}>
+        <ol
+          key={key}
+          start={start !== undefined && start !== 1 ? start : undefined}
+          type={listType}
+        >
           {renderNodes(node.children ?? [], path, context)}
         </ol>
       );
