@@ -56,33 +56,17 @@ async function listStyleRules(): Promise<CssRule[]> {
 }
 
 describe('list markers', () => {
-  it('cycles bullet and ordered markers by list depth inside the block prose', async () => {
+  it('renders the three list families (symbols, numbered, lettered) inside block prose', async () => {
     const all = rules(await sheet());
     const typeOf = (selector: string): string | undefined => {
       const rule = all.find((candidate) => candidate.selector === selector);
       return rule === undefined ? undefined : declarations(rule.body).get('list-style-type');
     };
 
+    // Symbols (ul) cycle disc -> circle -> square by ul nesting depth.
     expect(typeOf('.nf-block-prose ul')).toBe('disc');
-    expect(typeOf('.nf-block-prose :is(ul, ol) ul')).toBe('circle');
-    expect(typeOf('.nf-block-prose ol')).toBe('decimal');
-    expect(typeOf('.nf-block-prose :is(ul, ol) ol')).toBe('lower-alpha');
-    // The brief's ordered cycle is decimal -> lower-alpha -> lower-roman.
-    const ordered = all.filter(
-      (rule) =>
-        rule.selector.startsWith('.nf-block-prose') &&
-        rule.selector.trimEnd().endsWith(' ol') &&
-        declarations(rule.body).has('list-style-type'),
-    );
-    expect(ordered.map((rule) => declarations(rule.body).get('list-style-type'))).toEqual([
-      'decimal',
-      'lower-alpha',
-      'lower-roman',
-      'decimal',
-      'lower-alpha',
-      'lower-roman',
-    ]);
-    // The bullet cycle repeats after depth 3 (depth 4 is disc again).
+    expect(typeOf('.nf-block-prose ul ul')).toBe('circle');
+    expect(typeOf('.nf-block-prose ul ul ul')).toBe('square');
     const bullet = all.filter(
       (rule) =>
         rule.selector.startsWith('.nf-block-prose') &&
@@ -97,6 +81,13 @@ describe('list markers', () => {
       'circle',
       'square',
     ]);
+
+    // Numbered (ol) stays decimal at every depth; lettered (ol[type="a"]) stays lower-alpha.
+    expect(typeOf('.nf-block-prose ol')).toBe('decimal');
+    expect(typeOf('.nf-block-prose ol[type="a"]')).toBe('lower-alpha');
+    expect(typeOf('.nf-block-prose ol[type="A"]')).toBe('upper-alpha');
+    expect(typeOf('.nf-block-prose ol[type="i"]')).toBe('lower-roman');
+    expect(typeOf('.nf-block-prose ol[type="I"]')).toBe('upper-roman');
   });
 
   it('uses the muted text role for the marker and keeps the 20 px gutter', async () => {
@@ -160,6 +151,6 @@ describe('list markers', () => {
     // Page/PDF keep emitting their own bullet/number glyph; the editor CSS
     // never reaches that markup.
     expect(segments).toContain('class="nf-li-marker"');
-    expect(segments).toContain('listItemMarker(ordered, index, depth)');
+    expect(segments).toContain('listItemMarker(ordered, index, bulletDepth, listType)');
   });
 });

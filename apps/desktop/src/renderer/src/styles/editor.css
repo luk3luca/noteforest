@@ -1494,38 +1494,33 @@
    renderer keep their own explicit `.nf-li-marker` glyphs and its print
    compositor never mounts this scope.
 
-   The depth cycle counts any list ancestor, so a mixed `ol` inside `ul` still
-   gets the depth-2 marker for its type. Depth 1–6 cycle; deeper nesting keeps
-   the depth-6 step (the marker stays visible, it just repeats). The 20 px
-   padding-left above is the marker gutter: an outside marker is painted there,
-   inside the card, so it is never clipped. */
+   Three explicit list families:
+   - Symbols (`ul`): disc -> circle -> square cycling by `ul` nesting depth.
+   - Numbered (`ol`): decimal (`1.`, `2.`, …) at every depth.
+   - Lettered (`ol[type="a"]`): lower-alpha (`a.`, `b.`, …) at every depth.
+   The 20 px padding-left above is the marker gutter: an outside marker is
+   painted there, inside the card, so it is never clipped. */
 .nf-block-prose ul {
   list-style-type: disc;
 }
 
-.nf-block-prose :is(ul, ol) ul {
+.nf-block-prose ul ul {
   list-style-type: circle;
 }
 
-.nf-block-prose :is(ul, ol) :is(ul, ol) ul {
+.nf-block-prose ul ul ul {
   list-style-type: square;
 }
 
-.nf-block-prose :is(ul, ol) :is(ul, ol) :is(ul, ol) ul {
+.nf-block-prose ul ul ul ul {
   list-style-type: disc;
 }
 
-.nf-block-prose :is(ul, ol) :is(ul, ol) :is(ul, ol) :is(ul, ol) ul {
+.nf-block-prose ul ul ul ul ul {
   list-style-type: circle;
 }
 
-.nf-block-prose
-  :is(ul, ol)
-  :is(ul, ol)
-  :is(ul, ol)
-  :is(ul, ol)
-  :is(ul, ol)
-  ul {
+.nf-block-prose ul ul ul ul ul ul {
   list-style-type: square;
 }
 
@@ -1533,30 +1528,20 @@
   list-style-type: decimal;
 }
 
-.nf-block-prose :is(ul, ol) ol {
+.nf-block-prose ol[type="a"] {
   list-style-type: lower-alpha;
 }
 
-.nf-block-prose :is(ul, ol) :is(ul, ol) ol {
+.nf-block-prose ol[type="A"] {
+  list-style-type: upper-alpha;
+}
+
+.nf-block-prose ol[type="i"] {
   list-style-type: lower-roman;
 }
 
-.nf-block-prose :is(ul, ol) :is(ul, ol) :is(ul, ol) ol {
-  list-style-type: decimal;
-}
-
-.nf-block-prose :is(ul, ol) :is(ul, ol) :is(ul, ol) :is(ul, ol) ol {
-  list-style-type: lower-alpha;
-}
-
-.nf-block-prose
-  :is(ul, ol)
-  :is(ul, ol)
-  :is(ul, ol)
-  :is(ul, ol)
-  :is(ul, ol)
-  ol {
-  list-style-type: lower-roman;
+.nf-block-prose ol[type="I"] {
+  list-style-type: upper-roman;
 }
 
 /* The marker is a quiet label, not content: the muted text role. */

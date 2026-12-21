@@ -21,6 +21,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { markFormulaAutoEdit } from '../lib/formula-convert';
 import { overlayOwnsCommands } from '../shell/overlay-owner';
+import { convertListItemTypeTransaction, type MixedListTarget } from './lists';
 
 export interface SlashTrigger {
   from: number;
@@ -61,6 +62,36 @@ interface SlashCommandItem {
   keywords: readonly string[];
   icon: JSX.Element;
   run: (editor: Editor, trigger: SlashTrigger) => void;
+}
+
+function applySlashListFamily(
+  editor: Editor,
+  trigger: SlashTrigger,
+  target: MixedListTarget,
+): void {
+  editor
+    .chain()
+    .focus()
+    .deleteRange({ from: trigger.from, to: trigger.to })
+    .run();
+  if (editor.isActive('listItem')) {
+    const pos = editor.state.selection.from;
+    const tr = convertListItemTypeTransaction(editor.state, pos, pos, target);
+    if (tr !== null) {
+      editor.view.dispatch(tr.scrollIntoView());
+      return;
+    }
+  }
+  if (target.kind === 'bullet') {
+    editor.chain().focus().toggleBulletList().run();
+    return;
+  }
+  editor
+    .chain()
+    .focus()
+    .toggleOrderedList()
+    .updateAttributes('orderedList', { type: target.listType ?? null })
+    .run();
 }
 
 const SLASH_ITEMS: readonly SlashCommandItem[] = [
@@ -116,30 +147,30 @@ const SLASH_ITEMS: readonly SlashCommandItem[] = [
     id: 'bullet-list',
     label: 'Bullet list',
     hint: '-',
-    keywords: ['ul', 'bullet', 'list', 'elenco'],
+    keywords: ['ul', 'bullet', 'list', 'elenco', 'simboli'],
     icon: <List size={14} strokeWidth={1.6} aria-hidden="true" />,
     run: (editor, trigger) => {
-      editor
-        .chain()
-        .focus()
-        .deleteRange({ from: trigger.from, to: trigger.to })
-        .toggleBulletList()
-        .run();
+      applySlashListFamily(editor, trigger, { kind: 'bullet' });
     },
   },
   {
     id: 'ordered-list',
     label: 'Numbered list',
     hint: '1.',
-    keywords: ['ol', 'ordered', 'number', 'list', 'numerato'],
+    keywords: ['ol', 'ordered', 'number', 'list', 'numerato', 'numerati'],
     icon: <ListOrdered size={14} strokeWidth={1.6} aria-hidden="true" />,
     run: (editor, trigger) => {
-      editor
-        .chain()
-        .focus()
-        .deleteRange({ from: trigger.from, to: trigger.to })
-        .toggleOrderedList()
-        .run();
+      applySlashListFamily(editor, trigger, { kind: 'ordered', start: 1, listType: null });
+    },
+  },
+  {
+    id: 'lettered-list',
+    label: 'Lettered list',
+    hint: 'a.',
+    keywords: ['ol', 'alpha', 'letter', 'lettered', 'list', 'lettere', 'elenco'],
+    icon: <ListOrdered size={14} strokeWidth={1.6} aria-hidden="true" />,
+    run: (editor, trigger) => {
+      applySlashListFamily(editor, trigger, { kind: 'ordered', start: 1, listType: 'a' });
     },
   },
   {

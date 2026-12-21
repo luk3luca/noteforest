@@ -517,13 +517,20 @@ function toLowerRoman(n: number): string {
   return out;
 }
 
-function listItemMarker(ordered: boolean, index: number, depth: number): string {
-  const level = depth % 3;
+function listItemMarker(
+  ordered: boolean,
+  index: number,
+  bulletDepth: number,
+  listType?: string,
+): string {
   if (!ordered) {
+    const level = bulletDepth % 3;
     return level === 0 ? '•' : level === 1 ? '◦' : '▪';
   }
-  if (level === 1) return `${toLowerAlpha(index)}.`;
-  if (level === 2) return `${toLowerRoman(index)}.`;
+  if (listType === 'a') return `${toLowerAlpha(index)}.`;
+  if (listType === 'A') return `${toLowerAlpha(index).toUpperCase()}.`;
+  if (listType === 'i') return `${toLowerRoman(index)}.`;
+  if (listType === 'I') return `${toLowerRoman(index).toUpperCase()}.`;
   return `${index}.`;
 }
 
@@ -531,21 +538,24 @@ function listHtml(
   list: ContentNode,
   depth: number,
   options: SegmentOptions,
+  bulletDepth = 0,
 ): InlineResult {
   const ordered = list.type === 'orderedList';
   const start = numberAttr(list.attrs, 'start') ?? 1;
+  const listType = stringAttr(list.attrs, 'type');
+  const nextBulletDepth = ordered ? bulletDepth : bulletDepth + 1;
   let index = start;
   let html = '';
   const anchorIds: string[] = [];
   for (const item of list.children ?? []) {
-    const marker = listItemMarker(ordered, index, depth);
+    const marker = listItemMarker(ordered, index, bulletDepth, listType);
     index += 1;
     const result = listItemHtml(item, depth, marker, options);
     html += result.html;
     anchorIds.push(...result.anchorIds);
     for (const child of item.children ?? []) {
       if (child.type === 'bulletList' || child.type === 'orderedList') {
-        const nested = listHtml(child, depth + 1, options);
+        const nested = listHtml(child, depth + 1, options, nextBulletDepth);
         html += nested.html;
         anchorIds.push(...nested.anchorIds);
       }
@@ -590,12 +600,15 @@ function flattenList(
   depth: number,
   options: SegmentOptions,
   out: PageRenderSegment[],
+  bulletDepth = 0,
 ): void {
   const ordered = list.type === 'orderedList';
   const start = numberAttr(list.attrs, 'start') ?? 1;
+  const listType = stringAttr(list.attrs, 'type');
+  const nextBulletDepth = ordered ? bulletDepth : bulletDepth + 1;
   let index = start;
   for (const [itemIndex, item] of (list.children ?? []).entries()) {
-    const marker = listItemMarker(ordered, index, depth);
+    const marker = listItemMarker(ordered, index, bulletDepth, listType);
     index += 1;
     const result = listItemHtml(item, depth, marker, options);
     pushSegment(out, {
@@ -606,7 +619,14 @@ function flattenList(
     });
     for (const [nestedIndex, child] of (item.children ?? []).entries()) {
       if (child.type === 'bulletList' || child.type === 'orderedList') {
-        flattenList(child, [...path, itemIndex, nestedIndex], depth + 1, options, out);
+        flattenList(
+          child,
+          [...path, itemIndex, nestedIndex],
+          depth + 1,
+          options,
+          out,
+          nextBulletDepth,
+        );
       }
     }
   }
