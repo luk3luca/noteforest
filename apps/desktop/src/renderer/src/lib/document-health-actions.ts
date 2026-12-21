@@ -115,6 +115,8 @@ export function documentHealthActionPlan(
       return { primary: null, secondary: null, menu: [], guidance: 'no-fix' };
     case 'empty-chapter':
       return { primary: 'add-block', secondary: null, menu: ['delete-chapter'], guidance: null };
+    case 'empty-block':
+      return { primary: 'delete-block', secondary: null, menu: [], guidance: null };
     case 'hidden':
       // Show in note and Close stay active; nothing is repaired from here.
       return { primary: null, secondary: null, menu: [], guidance: null };
@@ -139,6 +141,7 @@ const STATE_TEXT: Record<DocumentHealthCategory, string> = {
   'duplicate-primary': 'Duplicate home',
   cycle: 'Loop',
   'empty-chapter': 'Empty chapter',
+  'empty-block': 'Empty block',
   hidden: 'Hidden anchor',
 };
 
@@ -164,6 +167,7 @@ const PROBLEM_LINES: Record<DocumentHealthCategory, string> = {
   'duplicate-primary': 'Two primary branches point here; a block can have only one home.',
   cycle: 'Primary branches form a loop.',
   'empty-chapter': 'This chapter has no blocks.',
+  'empty-block': 'This block has no content.',
   hidden: 'Its marker is hidden because a parent block is closed.',
 };
 

@@ -22,7 +22,7 @@ import type {
   DocumentHealthRow,
 } from './document-health';
 
-export type DocumentHealthSectionId = 'anchors' | 'unused' | 'structure' | 'hidden';
+export type DocumentHealthSectionId = 'anchors' | 'unused' | 'structure' | 'empty' | 'hidden';
 
 export interface DocumentHealthSectionDefinition {
   id: DocumentHealthSectionId;
@@ -51,6 +51,11 @@ export const DOCUMENT_HEALTH_SECTIONS: readonly DocumentHealthSectionDefinition[
       'cycle',
       'empty-chapter',
     ],
+  },
+  {
+    id: 'empty',
+    label: 'Empty blocks',
+    categories: ['empty-block'],
   },
   {
     id: 'hidden',
