@@ -9,6 +9,7 @@ import '@fontsource/jetbrains-mono/500.css';
 import 'katex/dist/katex.min.css';
 import './styles.css';
 import { App } from './App';
+import { AppErrorBoundary } from './shell/AppErrorBoundary';
 import { applyDesignTokens } from './lib/apply-design-tokens';
 import { applyCachedAppearance, prefersDarkNow } from './lib/apply-appearance';
 
@@ -25,6 +26,8 @@ const container = document.getElementById('root');
 if (container === null) throw new Error('missing #root');
 createRoot(container).render(
   <StrictMode>
-    <App />
+    <AppErrorBoundary>
+      <App />
+    </AppErrorBoundary>
   </StrictMode>,
 );

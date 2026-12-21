@@ -75,7 +75,7 @@ const sessionSaver = createSessionSaver((session) =>
  * carry a reason for the native Retry/Cancel dialog; session-state failures are
  * logged and never block (see `lib/flush.ts`).
  */
-async function flushOpenDocuments(): Promise<FlushResult> {
+export async function flushOpenDocuments(): Promise<FlushResult> {
   const documents = allRuntimes();
   // An open Page Edit overlay is not in the runtime until it commits. Commit it
   // first so closing the window never drops typed text, and block the flush
