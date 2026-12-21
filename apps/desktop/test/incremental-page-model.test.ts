@@ -8,7 +8,7 @@ import {
   type MeasurementPort,
   type NoteDocument,
 } from '@noteforest/layout';
-import { computePageModel } from '../src/renderer/src/page/model';
+import { computePageModel, pageNumberForBlock } from '../src/renderer/src/page/model';
 import {
   computePageModelIncremental,
   planIncrementalChapters,
@@ -239,5 +239,21 @@ describe('incremental per-chapter page model', () => {
     expect(portInc.measuredIds).toEqual([]);
     expect(incremental.model.pages).toEqual(full.pages);
     expect(incremental.model.layout.chapters).toEqual(full.layout.chapters);
+  });
+
+  it('resolves the first page containing a selected block for Page view open', () => {
+    const doc = makeThreeChapterDoc(30);
+    const computed = computePageModel(
+      doc,
+      makePort().port,
+      DEFAULT_PAGE_SETTINGS,
+      DEFAULT_CODE_FONT,
+      undefined,
+    );
+    expect(pageNumberForBlock(computed.pages, 'b-1')).toBe(1);
+    expect(pageNumberForBlock(computed.pages, 'b-3')).toBe(2);
+    expect(pageNumberForBlock(computed.pages, 'b-4')).toBeGreaterThan(2);
+    expect(pageNumberForBlock(computed.pages, 'non-existent')).toBeNull();
+    expect(pageNumberForBlock(computed.pages, null)).toBeNull();
   });
 });

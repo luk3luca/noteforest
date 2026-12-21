@@ -62,7 +62,7 @@ import { locatePageEditFragment, type PageEditLocation } from './edit-location';
 import { PageChromeView } from './PageChromeView';
 import { commitPageEdit, type PageEditCommitReason } from './page-edit-state';
 import { corePageGeometry } from './adapter';
-import { clampPageNumber } from './model';
+import { clampPageNumber, pageNumberForBlock } from './model';
 import { PageEdges } from './PageEdges';
 import { matches } from '../../../shared/shortcuts';
 import { clearPageFindHighlights, paintPageFind } from './find-highlight';
@@ -342,6 +342,7 @@ export function PageView({
   /** Esc returns keyboard focus to the committed block when it is still here. */
   const pendingFocusBlockId = useRef<string | null>(null);
   const [focusRequest, setFocusRequest] = useState(0);
+  const initialSelectedBlockSynced = useRef(false);
 
   const pageCount = model.pages.length;
   const pageNumber = clampPageNumber(currentPage, pageCount);
@@ -470,6 +471,17 @@ export function PageView({
     anchorToPage(element, pageNumber);
     syncRange(element);
   }, [active, anchorToPage, pageNumber, pageCount, syncRange, stepPx]);
+
+  // On opening Page view, jump straight to the page containing the currently
+  // selected block (if any) once the first ready model arrives.
+  useLayoutEffect(() => {
+    if (!active || !model.ready || initialSelectedBlockSynced.current) return;
+    initialSelectedBlockSynced.current = true;
+    const targetPage = pageNumberForBlock(model.pages, runtime.selectedBlockId);
+    if (targetPage !== null && targetPage !== currentPage) {
+      useShell.getState().setDocumentPage(runtime.packagePath, targetPage);
+    }
+  }, [active, model.ready, model.pages, runtime, currentPage]);
 
   // Derived model may shrink the page count; keep the shell page in range.
   // Wait for the first derived model: clamping against the loading state would
