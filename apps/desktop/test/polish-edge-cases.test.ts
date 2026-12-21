@@ -184,4 +184,15 @@ describe('Continuous writing flow & chapter collapse', () => {
     expect(visibleBlockIds(r3.document!, new Set(), new Set([ch1]))).toEqual([ch2Block]);
     expect(visibleBlockIds(r3.document!, new Set(), new Set([ch2]))).toEqual([ch1Block]);
   });
+
+  it('FindBar declares all React hooks before its early return null', () => {
+    const findBarSrc = fs.readFileSync(
+      path.resolve(__dirname, '../src/renderer/src/shell/FindBar.tsx'),
+      'utf8',
+    );
+    const earlyReturnIdx = findBarSrc.indexOf('if (!open) return null;');
+    expect(earlyReturnIdx).toBeGreaterThan(0);
+    const afterReturn = findBarSrc.slice(earlyReturnIdx);
+    expect(afterReturn).not.toMatch(/\buse(Effect|LayoutEffect|State|Memo|Callback|Ref)\s*\(/);
+  });
 });
