@@ -60,6 +60,7 @@ export type DocumentHealthCategory =
   | 'duplicate-primary'
   | 'cycle'
   | 'empty-chapter'
+  | 'empty-block'
   | 'hidden';
 
 export type DocumentHealthFilter =
@@ -183,6 +184,7 @@ export const DOCUMENT_HEALTH_CATEGORY_LABELS: Record<DocumentHealthCategory, str
   'duplicate-primary': 'Duplicate home',
   cycle: 'Cycle',
   'empty-chapter': 'Empty chapter',
+  'empty-block': 'Empty block',
   hidden: 'Hidden anchor',
 };
 
@@ -212,6 +214,7 @@ const SEVERITY_BY_CATEGORY: Record<DocumentHealthCategory, DocumentHealthSeverit
   'duplicate-primary': 'S1',
   cycle: 'S1',
   'empty-chapter': 'S3',
+  'empty-block': 'S3',
   hidden: 'S3',
 };
 
@@ -227,7 +230,8 @@ const CATEGORY_RANK: Record<DocumentHealthCategory, number> = {
   'orphan-record': 12,
   idle: 20,
   'empty-chapter': 21,
-  hidden: 22,
+  'empty-block': 22,
+  hidden: 23,
 };
 
 const STRUCTURE_CATEGORIES: ReadonlySet<DocumentHealthCategory> = new Set([
@@ -244,6 +248,24 @@ const ORPHAN_CATEGORIES: ReadonlySet<DocumentHealthCategory> = new Set([
 ]);
 
 const MAX_QUOTE = 64;
+
+/** True when a block contains no visible text, image, formula, or non-empty code. */
+export function isBlockEmpty(block: ContentBlock | undefined): boolean {
+  if (block === undefined) return true;
+  const hasContent = (node: ContentNode): boolean => {
+    if (typeof node.text === 'string' && node.text.trim().length > 0) return true;
+    if (node.type === 'image') return true;
+    if (node.type === 'inlineMath' || node.type === 'blockMath' || node.type === 'mathBlock') {
+      const latex = formulaLatex(node);
+      return latex !== null && latex.trim().length > 0;
+    }
+    if (node.type === 'codeBlock') {
+      return codeBlockText(node).trim().length > 0;
+    }
+    return (node.children ?? []).some(hasContent);
+  };
+  return !hasContent(block.content);
+}
 
 function compareStrings(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
@@ -772,6 +794,24 @@ export function auditDocumentHealth(
         chapterTitle: chapter.title?.trim() || 'Untitled chapter',
         blockTitle: 'No top-level blocks',
         detail: chapter.id,
+      }),
+    );
+  }
+
+  for (const blockId of Object.keys(document.blocks).sort(compareStrings)) {
+    if (!reachable.has(blockId)) continue;
+    const block = document.blocks[blockId];
+    if (!isBlockEmpty(block)) continue;
+    rows.push(
+      baseRow(document, {
+        id: `empty-block:${blockId}`,
+        category: 'empty-block',
+        blockId,
+        quote: '',
+        branches: anchorHealthBranchViews(
+          document,
+          branchesByBlock.get(blockId) ?? [],
+        ),
       }),
     );
   }
