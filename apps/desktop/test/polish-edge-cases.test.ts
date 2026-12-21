@@ -8,6 +8,7 @@ import {
 } from '../src/renderer/src/editor/auto-pair';
 import { visibleBlockIds } from '../src/renderer/src/lib/tree';
 import { buildSegments } from '../src/renderer/src/page/segments';
+import { useShell } from '../src/renderer/src/state/shell';
 
 const stylesDir = path.resolve(
   __dirname,
@@ -194,5 +195,35 @@ describe('Continuous writing flow & chapter collapse', () => {
     expect(earlyReturnIdx).toBeGreaterThan(0);
     const afterReturn = findBarSrc.slice(earlyReturnIdx);
     expect(afterReturn).not.toMatch(/\buse(Effect|LayoutEffect|State|Memo|Callback|Ref)\s*\(/);
+  });
+
+  it('setFindResults preserves current index on passive revision rescans', () => {
+    const makeHit = (id: string) => ({
+      id,
+      blockId: id,
+      chapterId: 'ch-1',
+      field: 'body' as const,
+      occurrence: 0,
+      matchStart: 0,
+      matchEnd: 4,
+      snippet: 'test',
+      blockTitle: id,
+      chapterTitle: 'Chapter 1',
+    });
+    const hits = [makeHit('b-1'), makeHit('b-2'), makeHit('b-3')];
+    const shell = useShell.getState();
+    shell.setFindResults(hits, 3, false);
+    shell.setFindIndex(2);
+    expect(useShell.getState().findIndex).toBe(2);
+
+    // Passive rescan after an edit adds a new hit at the top: preserve 'b-3'.
+    const updatedHits = [makeHit('b-0'), ...hits];
+    shell.setFindResults(updatedHits, 4, false, { preserveIndex: true });
+    expect(useShell.getState().findIndex).toBe(3);
+
+    // Explicit new search resets back to index 0.
+    shell.setFindResults(updatedHits, 4, false);
+    expect(useShell.getState().findIndex).toBe(0);
+    shell.setFindResults([], 0, false);
   });
 });
