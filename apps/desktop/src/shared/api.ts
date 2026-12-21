@@ -472,6 +472,7 @@ export interface SessionTabState {
   scrollTop: number;
   selectedBlockId: string | null;
   collapsed?: string[];
+  collapsedChapters?: string[];
   /** ADR-0007 view state; absent on legacy sessions and normalized on read. */
   layout?: DocumentLayout;
   interactionMode?: InteractionMode;

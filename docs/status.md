@@ -1,5 +1,24 @@
 # Status
 
+**Release:** 0.2.5, 21 December 2026.
+
+- Tag `v0.2.5`; dmg `dist/NoteForest-0.2.5-arm64.dmg`; Windows x64 NSIS + portable built via
+  `.github/workflows/build-windows.yml`.
+- Distribution: local unsigned build, ad-hoc signed by the `afterPack` hook. No Developer ID, no
+  notarization, no auto-update.
+- Repo: public on GitHub, MIT. Bundle id `com.github.luk3luca.noteforest`.
+- Shipped: 5.5× faster cold startup (lazy background tabs, single-pass store open, parallel
+  bootstrap, chapter-top virtualization), instant Continuous ↔ Page toggle with LRU cache &
+  per-chapter incremental pagination + auto-focus on selected block's page, three distinct list
+  families (numbered `1.`, lettered `a.`, bullet symbols) with unlimited cross-family nesting &
+  CanvasFormatBar controls, smooth `blockMath` cursor placement / 4-way arrow navigation / clean
+  list paste, collapsible chapters persisted across sessions, Health Empty blocks section, Find
+  scroll across virtualized chapters & no-jump on edit, `AppErrorBoundary` with fallback flush &
+  Quit Anyway escape hatch, image `125%`/`150%` upscaling + Copy image, block drag ghost + edge
+  auto-scroll + direct cross-parent drop, and Windows `Ctrl+Y` redo.
+
+## 0.2.4 — 13 December 2026
+
 **Release:** 0.2.4, 13 December 2026.
 
 - Tag `v0.2.4`; dmg `dist/NoteForest-0.2.4-arm64.dmg`; Windows x64 NSIS + portable built via

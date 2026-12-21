@@ -14,7 +14,7 @@ import { clampPageNumber } from '../page/model';
 import { commitPageEdit } from '../page/page-edit-state';
 import { errorToast } from '../lib/toast-details';
 import { extractBlockBodies } from '../state/editor-projection';
-import { flattenBlocks } from '../lib/tree';
+import { chapterIdOf, flattenBlocks } from '../lib/tree';
 import { getRuntime } from '../state/registry';
 import { isMarkdownPath } from '../../../shared/markdown';
 import { markdownHistory } from '../markdown/markdown-editor-registry';
@@ -370,12 +370,31 @@ export function navigateToFindResult(runtime: DocumentRuntime, result: FindResul
   if (target === null) return;
   if (runtime.document.blocks[target] === undefined) return;
   runtime.expandAncestors(target);
+  const targetChapterId = result.chapterId ?? chapterIdOf(runtime.document, target);
   requestAnimationFrame(() => {
     const scope = document.querySelector('.nf-editor[data-active="true"]');
-    const card = scope?.querySelector<HTMLElement>(
+    if (scope === null) return;
+    const card = scope.querySelector<HTMLElement>(
       `[data-block-card="${CSS.escape(target)}"]`,
     );
-    card?.scrollIntoView({ block: 'center', inline: 'nearest' });
+    if (card !== null) {
+      card.scrollIntoView({ block: 'center', inline: 'nearest' });
+      return;
+    }
+    // Virtualized offscreen chapter: scroll the chapter placeholder into view
+    // first so `ChapterSection` mounts its cards, then center the target card.
+    if (targetChapterId !== null) {
+      const chapterEl = scope.querySelector<HTMLElement>(
+        `[data-chapter-id="${CSS.escape(targetChapterId)}"]`,
+      );
+      chapterEl?.scrollIntoView({ block: 'start', inline: 'nearest' });
+    }
+    requestAnimationFrame(() => {
+      const mounted = scope.querySelector<HTMLElement>(
+        `[data-block-card="${CSS.escape(target)}"]`,
+      );
+      mounted?.scrollIntoView({ block: 'center', inline: 'nearest' });
+    });
   });
 }
 

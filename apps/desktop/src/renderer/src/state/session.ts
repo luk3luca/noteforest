@@ -46,6 +46,12 @@ export function buildSession(): SessionState {
               : deferred !== undefined
                 ? [...(deferred.collapsed ?? [])]
                 : [],
+          collapsedChapters:
+            runtime !== undefined
+              ? [...runtime.collapsedChapters]
+              : deferred !== undefined
+                ? [...(deferred.collapsedChapters ?? [])]
+                : [],
           layout: markdown ? ('continuous' as const) : view.layout,
           interactionMode: view.interactionMode,
           currentPage: markdown ? 1 : view.currentPage,

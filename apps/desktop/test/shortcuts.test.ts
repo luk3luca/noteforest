@@ -47,9 +47,10 @@ describe('shortcut catalogue', () => {
   it('matches every chord itself', () => {
     for (const shortcut of SHORTCUTS) {
       for (const chord of shortcut.chords) {
-        expect(matches(eventFor(chord), shortcut.id), `${shortcut.id}: ${chordLabel(chord)}`).toBe(
-          true,
-        );
+        expect(
+          matches(eventFor(chord), shortcut.id, chord.platform),
+          `${shortcut.id}: ${chordLabel(chord)}`,
+        ).toBe(true);
       }
     }
   });
@@ -319,7 +320,14 @@ describe('shortcut catalogue', () => {
         );
         expect(members.length).toBeGreaterThan(0);
         expect(row.keys).toBe(
-          members.map((member) => member.chords.map(display).join(' / ')).join(' / '),
+          members
+            .map((member) =>
+              member.chords
+                .filter((chord) => chord.platform === undefined || chord.platform === 'mac')
+                .map((chord) => display(chord, 'mac'))
+                .join(' / '),
+            )
+            .join(' / '),
         );
       }
     }

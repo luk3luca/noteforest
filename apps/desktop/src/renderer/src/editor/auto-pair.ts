@@ -155,6 +155,8 @@ export function looksLikeRichMarkdown(raw: string): boolean {
   if (/^>\s+\S/m.test(text)) return true;
   if (/^[-*+]\s+\S/m.test(text)) return true;
   if (/^\d+[.)]\s+\S/m.test(text)) return true;
+  if (/^a[.)]\s+\S/m.test(text)) return true;
+  if (/^[a-z][.)]\s+\S.*\n[a-z][.)]\s+\S/m.test(text)) return true;
   if (/\*\*[^*\n]+\*\*/.test(text)) return true;
   if (/\[[^\]]+\]\(https?:\/\/[^)\s]+\)/.test(text)) return true;
   if (/^\$\$/m.test(text)) return true;

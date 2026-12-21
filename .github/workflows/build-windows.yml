@@ -21,7 +21,7 @@ jobs:
         run: npm ci
 
       - name: Typecheck, boundaries, and Windows unit tests
-        run: npm run check:boundaries && npm run typecheck && npx vitest run apps/desktop/test/windows-shortcuts.test.ts apps/desktop/test/image-scale-and-smoothness.test.ts apps/desktop/test/export-scope.test.ts apps/desktop/test/extract-chapter.test.ts apps/desktop/test/library-dnd.test.ts apps/desktop/test/multi-select.test.ts apps/desktop/test/study-features.test.ts
+        run: npm run check:boundaries && npm run typecheck && npx vitest run apps/desktop/test/windows-shortcuts.test.ts apps/desktop/test/image-scale-and-smoothness.test.ts apps/desktop/test/export-scope.test.ts apps/desktop/test/extract-chapter.test.ts apps/desktop/test/library-dnd.test.ts apps/desktop/test/multi-select.test.ts apps/desktop/test/study-features.test.ts apps/desktop/test/list-input-rule.test.ts apps/desktop/test/incremental-page-model.test.ts apps/desktop/test/app-error-boundary.test.ts apps/desktop/test/document-health-sections.test.ts apps/desktop/test/polish-edge-cases.test.ts apps/desktop/test/html-math-paste.test.ts
 
       - name: Build Windows installer & portable
         run: npm run dist:win

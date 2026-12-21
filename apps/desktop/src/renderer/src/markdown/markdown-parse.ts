@@ -124,6 +124,66 @@ tokenizer.block.ruler.before(
   { alt: ['paragraph', 'reference', 'blockquote', 'list'] },
 );
 
+const ALPHA_LIST_LINE = /^([a-z])[.)]\s+(.*)$/;
+
+// Parse lowercase lettered lists (`a. Foo\nb. Bar` or `a) Foo\nb) Bar`) as
+// `<ol type="a">` so pasting lettered lists preserves the lettered family.
+tokenizer.block.ruler.before(
+  'list',
+  'alpha_list',
+  (state, startLine, endLine, silent): boolean => {
+    if (state.sCount[startLine]! - state.blkIndent >= 4) return false;
+    const baseIndent = state.sCount[startLine]!;
+    const firstStart = state.bMarks[startLine]! + state.tShift[startLine]!;
+    const firstMax = state.eMarks[startLine]!;
+    const firstMatch = ALPHA_LIST_LINE.exec(state.src.slice(firstStart, firstMax));
+    if (firstMatch === null) return false;
+
+    const firstLetter = firstMatch[1]!;
+    const items: string[] = [firstMatch[2]!];
+    let nextLine = startLine + 1;
+    while (nextLine < endLine) {
+      const lineStart = state.bMarks[nextLine]! + state.tShift[nextLine]!;
+      const lineMax = state.eMarks[nextLine]!;
+      if (lineStart >= lineMax) break;
+      if (state.sCount[nextLine]! !== baseIndent) break;
+      const m = ALPHA_LIST_LINE.exec(state.src.slice(lineStart, lineMax));
+      if (m === null) break;
+      items.push(m[2]!);
+      nextLine += 1;
+    }
+
+    // Require either starting at `a.`/`a)` or at least 2 consecutive lettered items
+    // so stray prose starting with e.g. `e. ...` is never mistaken for a list.
+    if (firstLetter !== 'a' && items.length < 2) return false;
+    if (silent) return true;
+
+    const startNum = firstLetter.charCodeAt(0) - 96;
+    const open = state.push('ordered_list_open', 'ol', 1);
+    open.attrSet('type', 'a');
+    if (startNum !== 1) open.attrSet('start', String(startNum));
+    open.map = [startLine, nextLine];
+
+    for (let i = 0; i < items.length; i += 1) {
+      const liOpen = state.push('list_item_open', 'li', 1);
+      liOpen.map = [startLine + i, startLine + i + 1];
+      const pOpen = state.push('paragraph_open', 'p', 1);
+      pOpen.map = [startLine + i, startLine + i + 1];
+      const inline = state.push('inline', '', 0);
+      inline.content = items[i]!;
+      inline.map = [startLine + i, startLine + i + 1];
+      inline.children = [];
+      state.push('paragraph_close', 'p', -1);
+      state.push('list_item_close', 'li', -1);
+    }
+
+    state.push('ordered_list_close', 'ol', -1);
+    state.line = nextLine;
+    return true;
+  },
+  { alt: ['paragraph', 'reference', 'blockquote'] },
+);
+
 const EXTERNAL_LINK = /^(?:https?|mailto):/i;
 
 function paragraph(content: MarkdownNodeJson[] = []): MarkdownNodeJson {
@@ -476,11 +536,18 @@ function parseBlocks(tokens: Token[], start = 0, end = tokens.length): MarkdownN
           token.type === 'ordered_list_open'
             ? Number.parseInt(token.attrGet('start') ?? '1', 10)
             : 1;
+        const listTypeAttr =
+          token.type === 'ordered_list_open' ? token.attrGet('type') : null;
+        const orderedAttrs: Record<string, unknown> = {};
+        if (token.type === 'ordered_list_open') {
+          if (Number.isFinite(startValue) && startValue !== 1) orderedAttrs['start'] = startValue;
+          if (listTypeAttr === 'a' || listTypeAttr === 'A' || listTypeAttr === 'i' || listTypeAttr === 'I') {
+            orderedAttrs['type'] = listTypeAttr;
+          }
+        }
         blocks.push({
           type: token.type === 'bullet_list_open' ? 'bulletList' : 'orderedList',
-          ...(token.type === 'ordered_list_open' && Number.isFinite(startValue) && startValue !== 1
-            ? { attrs: { start: startValue } }
-            : {}),
+          ...(Object.keys(orderedAttrs).length > 0 ? { attrs: orderedAttrs } : {}),
           content: items,
         });
         index = close + 1;
