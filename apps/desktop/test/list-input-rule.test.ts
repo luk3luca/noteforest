@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { createEditorExtensions } from '../src/renderer/src/editor/extensions';
 import { createSingleBlockExtensions } from '../src/renderer/src/editor/single-block-extensions';
 import { formulaKindTransaction } from '../src/renderer/src/lib/formula-convert';
+import { parseMarkdown } from '../src/renderer/src/markdown/markdown-parse';
+import { looksLikeRichMarkdown } from '../src/renderer/src/editor/auto-pair';
 import {
   alphaOrderedListStart,
   convertListItemTypeTransaction,
@@ -449,5 +451,15 @@ describe('paren ordered-list input rule', () => {
     const cleanedPara = breakPlan!.tr.doc.firstChild!.firstChild!.child(0);
     expect(cleanedPara.childCount).toBe(1);
     expect(cleanedPara.child(0).text).toBe('u_t:');
+  });
+
+  it('parses pasted Markdown lettered lists (a. / b.) as orderedList with type "a"', () => {
+    const md = 'a. Prima\nb. Seconda\nc. Terza';
+    expect(looksLikeRichMarkdown(md)).toBe(true);
+    const parsed = parseMarkdown(md);
+    expect(parsed.content).toHaveLength(1);
+    expect(parsed.content[0]?.type).toBe('orderedList');
+    expect(parsed.content[0]?.attrs).toEqual({ start: 1, type: 'a' });
+    expect(parsed.content[0]?.content).toHaveLength(3);
   });
 });

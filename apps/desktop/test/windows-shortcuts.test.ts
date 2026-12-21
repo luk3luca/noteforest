@@ -23,7 +23,7 @@ describe('cross-platform Windows shortcuts', () => {
     expect(shortcutHint('save', 'mac')).toBe('⌘S');
     expect(shortcutHint('save', 'win')).toBe('Ctrl+S');
     expect(shortcutHint('redo', 'mac')).toBe('⇧⌘Z');
-    expect(shortcutHint('redo', 'win')).toBe('Ctrl+Shift+Z');
+    expect(shortcutHint('redo', 'win')).toBe('Ctrl+Shift+Z / Ctrl+Y');
     expect(shortcutHint('add-child', 'win')).toBe('Ctrl+Enter');
     expect(shortcutHint('add-sibling', 'win')).toBe('Alt+Enter');
     expect(display({ key: 'k', mod: true }, 'win')).toBe('Ctrl+K');
@@ -44,6 +44,11 @@ describe('cross-platform Windows shortcuts', () => {
     const winS = keyEvent({ key: 's', metaKey: true });
     expect(matches(winS, 'save', 'win')).toBe(false);
     expect(matches(keyEvent({ key: 's', ctrlKey: true }), 'save', 'win')).toBe(true);
+
+    // Ctrl+Y triggers Redo on Windows but does not hijack macOS Control+Y.
+    const ctrlY = keyEvent({ key: 'y', ctrlKey: true });
+    expect(matches(ctrlY, 'redo', 'win')).toBe(true);
+    expect(matches(ctrlY, 'redo', 'mac')).toBe(false);
   });
 
   it('produces Windows labels in Settings list and aria-keyshortcuts', () => {
@@ -51,7 +56,7 @@ describe('cross-platform Windows shortcuts', () => {
     const allKeys = winGroups.flatMap((g) => g.rows.map((r) => r.keys)).join(' ');
     expect(allKeys).toContain('Ctrl+S');
     expect(allKeys).not.toContain('⌘');
-    expect(ariaKeyshortcuts(['save', 'redo'], 'win')).toBe('Control+S Control+Shift+Z');
+    expect(ariaKeyshortcuts(['save', 'redo'], 'win')).toBe('Control+S Control+Shift+Z Control+Y');
     expect(ariaKeyshortcuts(['save', 'redo'], 'mac')).toBe('Meta+S Shift+Meta+Z');
   });
 });

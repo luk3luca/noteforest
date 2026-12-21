@@ -72,6 +72,10 @@ export async function readSessionWithOverrides(): Promise<SessionRead> {
         const collapsed = Array.isArray(collapsedRaw)
           ? collapsedRaw.filter((item): item is string => typeof item === 'string')
           : [];
+        const collapsedChaptersRaw = (tab as { collapsedChapters?: unknown }).collapsedChapters;
+        const collapsedChapters = Array.isArray(collapsedChaptersRaw)
+          ? collapsedChaptersRaw.filter((item): item is string => typeof item === 'string')
+          : [];
         const view = normalizeDocumentViewState({
           layout: (tab as { layout?: unknown }).layout,
           interactionMode: (tab as { interactionMode?: unknown }).interactionMode,
@@ -94,6 +98,7 @@ export async function readSessionWithOverrides(): Promise<SessionRead> {
           scrollTop: Number.isFinite(scrollTop) && scrollTop >= 0 ? scrollTop : 0,
           selectedBlockId: typeof selectedBlockId === 'string' ? selectedBlockId : null,
           collapsed,
+          ...(collapsedChapters.length > 0 ? { collapsedChapters } : {}),
           layout: view.layout,
           interactionMode: view.interactionMode,
           currentPage: view.currentPage,

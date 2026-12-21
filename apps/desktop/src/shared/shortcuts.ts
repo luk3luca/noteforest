@@ -60,6 +60,8 @@ export interface Chord {
   ctrl?: boolean;
   /** The list glyph, when the key's own glyph would read wrong (`Tab` in a tab row). */
   glyph?: string;
+  /** Restrict this chord to one platform (e.g. Windows-only `Ctrl+Y` redo). */
+  platform?: ShortcutPlatform;
 }
 
 export interface Shortcut {
@@ -209,6 +211,7 @@ function chordMatches(
   chord: Chord,
   platform: ShortcutPlatform = currentShortcutPlatform(),
 ): boolean {
+  if (chord.platform !== undefined && chord.platform !== platform) return false;
   return keyMatches(event, chord) && modifiersMatch(event, chord, platform);
 }
 
@@ -417,7 +420,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
     label: 'Redo',
     group: 'Shell',
     scope: 'global',
-    chords: [cmdShift('z')],
+    chords: [cmdShift('z'), { key: 'y', ctrl: true, glyph: 'Y', platform: 'win' }],
     menu: 'CmdOrCtrl+Shift+Z',
     row: 'history',
   },
@@ -818,11 +821,19 @@ export function matches(
  * `undefined` for a verb with no key (Fit page), which is exactly what a
  * palette row with no hint needs.
  */
+function chordsForPlatform(shortcut: Shortcut, platform: ShortcutPlatform): Chord[] {
+  return shortcut.chords.filter(
+    (chord) => chord.platform === undefined || chord.platform === platform,
+  );
+}
+
 export function shortcutHint(
   id: string,
   platform: ShortcutPlatform = currentShortcutPlatform(),
 ): string | undefined {
-  const chords = shortcutFor(id).chords.map((chord) => display(chord, platform));
+  const chords = chordsForPlatform(shortcutFor(id), platform).map((chord) =>
+    display(chord, platform),
+  );
   return chords.length === 0 ? undefined : chords.join(' / ');
 }
 
@@ -897,7 +908,11 @@ export function ariaKeyshortcuts(
   ids: readonly string[],
   platform: ShortcutPlatform = currentShortcutPlatform(),
 ): string {
-  return ids.flatMap((id) => shortcutFor(id).chords.map((chord) => ariaChord(chord, platform))).join(' ');
+  return ids
+    .flatMap((id) =>
+      chordsForPlatform(shortcutFor(id), platform).map((chord) => ariaChord(chord, platform)),
+    )
+    .join(' ');
 }
 
 export interface ShortcutListRow {
@@ -937,7 +952,11 @@ export function shortcutsForList(
         members.find((item) => item.rowLabel !== undefined)?.rowLabel ??
         members.map((item) => item.label).join(' / ');
       const keys = members
-        .map((item) => item.chords.map((chord) => display(chord, platform)).join(' / '))
+        .map((item) =>
+          chordsForPlatform(item, platform)
+            .map((chord) => display(chord, platform))
+            .join(' / '),
+        )
         .filter((value) => value.length > 0)
         .join(' / ');
       const note = members.find((item) => item.note !== undefined)?.note;

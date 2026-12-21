@@ -56,11 +56,13 @@ export function registerRuntime(
   const existing = runtimes.get(snapshot.packagePath);
   if (existing !== undefined) return existing;
   const collapsed = tab?.collapsed ?? collapsedTopics ?? [];
+  const collapsedChapters = tab?.collapsedChapters ?? [];
   const restore: RestorePoint | null =
     tab === undefined
       ? null
       : { scrollTop: tab.scrollTop, selectedBlockId: tab.selectedBlockId };
   const runtime = new DocumentRuntime(snapshot, collapsed, restore, documentGateway);
+  for (const id of collapsedChapters) runtime.collapsedChapters.add(id);
   runtime.onPackagePathChange = (previous, next, _documentId, library) => {
     handlePackagePathChange(runtime, previous, next, library);
   };

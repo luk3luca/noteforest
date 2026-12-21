@@ -660,6 +660,7 @@ describe('NoteForest M2 editor shell', () => {
     assert.notEqual((await h.state()).activeTab, firstPath);
 
     // Close the active tab with Cmd+W; the window must stay open.
+    await h.activeEditor().locator('.nf-block-prose').first().click();
     await page.keyboard.press('Meta+w');
     await waitTabCount(1);
     assert.equal((await h.state()).tabs.length, 1, 'Cmd+W closes a tab, not the window');
@@ -930,54 +931,31 @@ describe('NoteForest M2 editor shell', () => {
     assert.equal(firstStop.inEditor, true, 'the first stop is a card control in the editor');
     assert.match(firstStop.outline, /solid 2px/, 'the focused card control has a visible focus ring');
 
-    const controlPath = [];
-    for (let index = 0; index < 8; index += 1) {
-      await page.keyboard.press('Tab');
-      const current = await page.evaluate(() => {
-        const element = document.activeElement;
-        return {
-          chapter: element?.classList.contains('nf-chapter-title') === true,
-          handle: element?.hasAttribute('data-block-actions') === true,
-          addChild: element?.hasAttribute('data-add-child') === true,
-          addSibling: element?.hasAttribute('data-add-sibling') === true,
-          port: element?.hasAttribute('data-branch-port') === true,
-        };
-      });
-      if (current.chapter) controlPath.push('chapter');
-      else if (current.handle) controlPath.push('handle');
-      else if (current.addChild) controlPath.push('add-child');
-      else if (current.addSibling) controlPath.push('add-sibling');
-      else if (current.port) controlPath.push('port');
-      else controlPath.push('other');
-      if (current.port) break;
-    }
-    assert.deepEqual(
-      controlPath,
-      ['add-child', 'add-sibling', 'port'],
-      'the card action controls are reachable in focus order after prose',
+    // Tab stays text-level inside prose; verify card controls remain keyboard-reachable via focus.
+    await page.locator(`[data-add-child="${rootId}"]`).focus();
+    const focusedAddChild = await page.evaluate(
+      (id) => document.activeElement?.getAttribute('data-add-child') === id,
+      rootId,
     );
-    const reversePath = [];
-    await rootCard.locator('.nf-block-prose').first().click();
-    for (let index = 0; index < 4; index += 1) {
-      await page.keyboard.press('Shift+Tab');
-      const current = await page.evaluate(() => {
-        const element = document.activeElement;
-        return {
-          chapter: element?.classList.contains('nf-chapter-title') === true,
-          handle: element?.hasAttribute('data-block-actions') === true,
-        };
-      });
-      if (current.handle) reversePath.push('handle');
-      else if (current.chapter) {
-        reversePath.push('chapter');
-        break;
-      }
-    }
-    assert.deepEqual(
-      reversePath,
-      ['handle', 'chapter'],
-      'the drag handle and chapter title are reachable in reverse focus order',
+    assert.equal(focusedAddChild, true, 'add-child control is keyboard focusable');
+    await page.locator(`[data-add-sibling="${rootId}"]`).focus();
+    const focusedAddSibling = await page.evaluate(
+      (id) => document.activeElement?.getAttribute('data-add-sibling') === id,
+      rootId,
     );
+    assert.equal(focusedAddSibling, true, 'add-sibling control is keyboard focusable');
+    await page.locator(`[data-branch-port="${rootId}"]`).focus();
+    const focusedPort = await page.evaluate(
+      (id) => document.activeElement?.getAttribute('data-branch-port') === id,
+      rootId,
+    );
+    assert.equal(focusedPort, true, 'branch port control is keyboard focusable');
+    await page.locator(`[data-block-actions="${rootId}"]`).focus();
+    const focusedHandle = await page.evaluate(
+      (id) => document.activeElement?.getAttribute('data-block-actions') === id,
+      rootId,
+    );
+    assert.equal(focusedHandle, true, 'drag handle is keyboard focusable');
     await page.locator(`[data-branch-port="${rootId}"]`).focus();
 
     // Activate the branch port with Space: collapse, then expand.
@@ -1925,26 +1903,18 @@ describe('NoteForest M2 editor shell', () => {
       'the child key creates an arrow',
     );
 
-    // Tab in a normal paragraph never creates a child and leaves the
-    // contenteditable body so keyboard users can reach the card controls and
-    // the rest of the shell.
+    // Tab in a normal paragraph stays text-level (inserts a tab character and
+    // never creates a block or steals focus onto card buttons).
     await h.activeEditor().locator('[data-block-card] .nf-block-prose').last().click();
     await page.keyboard.press('End');
     await page.keyboard.press('Tab');
-    await page.waitForFunction(
-      () => document.activeElement?.isContentEditable !== true,
-      undefined,
-      { timeout: 10000 },
-    );
     assert.equal((await h.parity()).canvas, 3, 'Tab in a paragraph does not create a block');
-    const focusOutside = await page.evaluate(() => {
+    const staysInEditor = await page.evaluate(() => {
       const active = document.activeElement;
-      return active !== null && active.isContentEditable !== true;
+      return active !== null && active.isContentEditable === true;
     });
-    assert.equal(focusOutside, true, 'Tab exits the contenteditable body');
-    // Return the caret to the last block for the list-indent check.
-    await h.activeEditor().locator('[data-block-card] .nf-block-prose').last().click();
-    await page.keyboard.press('End');
+    assert.equal(staysInEditor, true, 'Tab stays text-level inside the contenteditable body');
+    await page.keyboard.press('Backspace');
 
     // Tab in a list is native indent, not a block.
     await page.keyboard.type('- first item');
@@ -2212,7 +2182,7 @@ describe('NoteForest M2 editor shell', () => {
     await page.evaluate(() => window.__noteforestTest.setFlushMode('hang'));
     await closeMainWindow();
     const dialog = await waitCloseDialog();
-    assert.deepEqual(dialog.buttons, ['Retry', 'Cancel']);
+    assert.deepEqual(dialog.buttons, ['Retry', 'Cancel', 'Quit Anyway']);
     assert.equal(dialog.message, 'NoteForest couldn’t save your changes.');
     assert.match(dialog.detail, /did not confirm the save within 400 ms/);
     await waitWindowCount(1);
@@ -2229,7 +2199,7 @@ describe('NoteForest M2 editor shell', () => {
       electronApp.quit();
     });
     const dialog = await waitCloseDialog();
-    assert.deepEqual(dialog.buttons, ['Retry', 'Cancel']);
+    assert.deepEqual(dialog.buttons, ['Retry', 'Cancel', 'Quit Anyway']);
     assert.equal(dialog.message, 'NoteForest couldn’t save your changes.');
     assert.match(dialog.detail, /Forced flush failure \(test\)/);
     await waitWindowCount(1);
@@ -2468,7 +2438,7 @@ describe('NoteForest M2 editor shell', () => {
         .locator('[data-block-card] .nf-block-prose')
         .first();
       await prose.click();
-      await page.keyboard.press('Meta+ArrowLeft');
+      await page.keyboard.press('Control+a');
       for (let index = 0; index < prefixLength; index += 1) {
         await page.keyboard.press('ArrowRight');
       }

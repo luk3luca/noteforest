@@ -4,6 +4,8 @@ import {
   Eraser,
   Italic,
   Link2,
+  List,
+  ListOrdered,
   Quote,
   RemoveFormatting,
   Sigma,
@@ -14,6 +16,7 @@ import type { Editor } from '@tiptap/core';
 import { HIGHLIGHT_TONES, type HighlightTone } from '@noteforest/core';
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { highlightAttrs } from '../editor/highlight-mark';
+import { convertListItemTypeTransaction, type MixedListTarget } from '../editor/lists';
 import { toggleWholeBlockquote } from '../lib/blockquote';
 import { HIGHLIGHT_TONE_LABELS, rememberHighlightTone } from '../lib/highlight';
 import type { DocumentRuntime } from '../state/runtime';
@@ -39,6 +42,7 @@ interface FormatState {
   code: boolean;
   link: boolean;
   blockquote: boolean;
+  listFamily: 'bullet' | 'ordered' | 'alpha' | null;
   activeTone: HighlightTone | null;
 }
 
@@ -49,6 +53,7 @@ const IDLE_STATE: FormatState = {
   code: false,
   link: false,
   blockquote: false,
+  listFamily: null,
   activeTone: null,
 };
 
@@ -254,6 +259,95 @@ function FormatButtons({
         <Sigma size={13.5} strokeWidth={1.6} aria-hidden="true" />
       </button>
       <span className="nf-header-divider" aria-hidden="true" />
+      <button
+        type="button"
+        className="nf-header-button"
+        aria-label="Bullet list"
+        title="Bullet list (-)"
+        aria-pressed={state.listFamily === 'bullet'}
+        disabled={disabled}
+        onMouseDown={keepFocus}
+        onClick={() => {
+          if (editor === null) return;
+          if (state.listFamily === 'bullet') {
+            editor.chain().focus().toggleBulletList().run();
+            return;
+          }
+          if (editor.isActive('listItem')) {
+            const pos = editor.state.selection.from;
+            const tr = convertListItemTypeTransaction(editor.state, pos, pos, { kind: 'bullet' });
+            if (tr !== null) {
+              editor.view.dispatch(tr.scrollIntoView());
+              editor.view.focus();
+              return;
+            }
+          }
+          editor.chain().focus().toggleBulletList().run();
+        }}
+      >
+        <List size={13.5} strokeWidth={1.6} aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        className="nf-header-button"
+        aria-label="Numbered list"
+        title="Numbered list (1.)"
+        aria-pressed={state.listFamily === 'ordered'}
+        disabled={disabled}
+        onMouseDown={keepFocus}
+        onClick={() => {
+          if (editor === null) return;
+          if (state.listFamily === 'ordered') {
+            editor.chain().focus().toggleOrderedList().run();
+            return;
+          }
+          const target: MixedListTarget = { kind: 'ordered', start: 1, listType: null };
+          if (editor.isActive('listItem')) {
+            const pos = editor.state.selection.from;
+            const tr = convertListItemTypeTransaction(editor.state, pos, pos, target);
+            if (tr !== null) {
+              editor.view.dispatch(tr.scrollIntoView());
+              editor.view.focus();
+              return;
+            }
+          }
+          editor.chain().focus().toggleOrderedList().updateAttributes('orderedList', { type: null }).run();
+        }}
+      >
+        <ListOrdered size={13.5} strokeWidth={1.6} aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        className="nf-header-button"
+        aria-label="Lettered list"
+        title="Lettered list (a.)"
+        aria-pressed={state.listFamily === 'alpha'}
+        disabled={disabled}
+        onMouseDown={keepFocus}
+        onClick={() => {
+          if (editor === null) return;
+          if (state.listFamily === 'alpha') {
+            editor.chain().focus().toggleOrderedList().run();
+            return;
+          }
+          const target: MixedListTarget = { kind: 'ordered', start: 1, listType: 'a' };
+          if (editor.isActive('listItem')) {
+            const pos = editor.state.selection.from;
+            const tr = convertListItemTypeTransaction(editor.state, pos, pos, target);
+            if (tr !== null) {
+              editor.view.dispatch(tr.scrollIntoView());
+              editor.view.focus();
+              return;
+            }
+          }
+          editor.chain().focus().toggleOrderedList().updateAttributes('orderedList', { type: 'a' }).run();
+        }}
+      >
+        <span style={{ fontSize: '11.5px', fontWeight: 600, lineHeight: 1 }} aria-hidden="true">
+          a.
+        </span>
+      </button>
+      <span className="nf-header-divider" aria-hidden="true" />
       <div className="nf-header-swatches" role="group" aria-label="Highlight">
         {HIGHLIGHT_TONES.map((tone) => {
           const label = HIGHLIGHT_TONE_LABELS[tone];
@@ -302,6 +396,17 @@ function ActiveFormatButtons({ editor }: { editor: Editor }): JSX.Element {
       code: current.isActive('code'),
       link: current.isActive('link'),
       blockquote: current.isActive('blockquote'),
+      listFamily: (() => {
+        const $from = current.state.selection.$from;
+        for (let d = $from.depth; d >= 1; d -= 1) {
+          const node = $from.node(d);
+          if (node.type.name === 'bulletList') return 'bullet' as const;
+          if (node.type.name === 'orderedList') {
+            return node.attrs['type'] === 'a' ? ('alpha' as const) : ('ordered' as const);
+          }
+        }
+        return null;
+      })(),
       activeTone:
         HIGHLIGHT_TONES.find((tone) => current.isActive('highlight', highlightAttrs(tone))) ?? null,
     }),
