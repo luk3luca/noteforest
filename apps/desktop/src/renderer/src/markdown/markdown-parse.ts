@@ -420,6 +420,15 @@ function parseBlocks(tokens: Token[], start = 0, end = tokens.length): MarkdownN
     if (token === undefined) break;
     switch (token.type) {
       case 'math_block': {
+        // Strip any trailing hardBreak from the immediately preceding paragraph
+        // so `text:  \n$$...$$` never leaves a phantom blank line above the formula.
+        const prev = blocks[blocks.length - 1];
+        if (prev?.type === 'paragraph' && Array.isArray(prev.content)) {
+          while (prev.content.length > 0 && prev.content[prev.content.length - 1]?.type === 'hardBreak') {
+            prev.content.pop();
+          }
+          if (prev.content.length === 0) delete prev.content;
+        }
         blocks.push({ type: 'blockMath', attrs: { latex: token.content } });
         index += 1;
         break;

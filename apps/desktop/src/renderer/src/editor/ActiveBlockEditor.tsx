@@ -39,12 +39,19 @@ const COMMIT_DEBOUNCE_MS = 220;
 const PASTED_BLOCK_NODE_TYPES = new Set(['blockMath', 'codeBlock', 'table']);
 
 /** Find a real text caret near a position that may sit next to atomic nodes. */
-function textCaretNear(doc: ProseMirrorNode, pos: number): TextSelection | null {
+function textCaretNear(
+  doc: ProseMirrorNode,
+  pos: number,
+  preferForward = false,
+): TextSelection | null {
   const limit = doc.content.size;
   for (let distance = 0; distance <= 256; distance += 1) {
-    for (const candidate of [pos - distance, pos + distance]) {
+    const candidates = preferForward
+      ? [pos + distance, pos - distance]
+      : [pos - distance, pos + distance];
+    for (const candidate of candidates) {
       if (candidate < 0 || candidate > limit) continue;
-      const caret = TextSelection.near(doc.resolve(candidate));
+      const caret = TextSelection.near(doc.resolve(candidate), preferForward ? 1 : -1);
       if (caret instanceof TextSelection) return caret;
     }
   }
@@ -371,6 +378,28 @@ export function ActiveBlockEditor({
             if (current !== null) rememberCopiedImages(current, runtime.packagePath);
             return false;
           },
+          mousedown: (view, event) => {
+            if (!view.editable || event.button !== 0 || event.target !== view.dom) return false;
+            const lastChild = view.dom.lastElementChild;
+            if (!(lastChild instanceof HTMLElement)) return false;
+            if (event.clientY <= lastChild.getBoundingClientRect().bottom - 2) return false;
+            const lastNode = view.state.doc.lastChild;
+            if (
+              lastNode === null ||
+              (lastNode.type.name !== 'blockMath' && lastNode.type.name !== 'image')
+            ) {
+              return false;
+            }
+            const paragraph = view.state.schema.nodes['paragraph'];
+            if (paragraph === undefined) return false;
+            const endPos = view.state.doc.content.size;
+            const tr = view.state.tr.insert(endPos, paragraph.create());
+            tr.setSelection(TextSelection.create(tr.doc, endPos + 1));
+            view.dispatch(tr.scrollIntoView());
+            view.focus();
+            event.preventDefault();
+            return true;
+          },
         },
         handleDrop: (view, event, _slice, moved) => {
           if (!view.editable || moved) return false;
@@ -403,7 +432,7 @@ export function ActiveBlockEditor({
             if (updated.isDestroyed) return;
             const current = updated.state.selection;
             if (!(current instanceof NodeSelection)) return;
-            const caret = textCaretNear(updated.state.doc, current.from);
+            const caret = textCaretNear(updated.state.doc, current.to, true);
             if (caret !== null) updated.view.dispatch(updated.state.tr.setSelection(caret));
           });
         }

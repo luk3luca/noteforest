@@ -270,6 +270,22 @@ describe('formula paste', () => {
     expect(body.child(2).textContent).toBe('');
   });
 
+  it('inserts a block formula inside an empty listItem paragraph without failing', () => {
+    const doc = editorDoc([
+      schema.node('orderedList', null, [
+        schema.node('listItem', null, [schema.node('paragraph', null)]),
+      ]),
+    ]);
+    const empty = findPos(doc, 'paragraph');
+    const before = state(doc, Selection.near(doc.resolve(empty + 1)));
+    const tr = formulaPasteTransaction(before, '$$N = \\frac{H \\cdot W}{P^2}$$');
+    expect(tr).not.toBeNull();
+    const listItem = blockBody(before.apply(tr!).doc).child(0).child(0);
+    expect(listItem.childCount).toBe(2);
+    expect(listItem.child(0).type.name).toBe('paragraph');
+    expect(listItem.child(1).type.name).toBe('blockMath');
+  });
+
   it('keeps plain text, code blocks and mid-paragraph block pastes native', () => {
     const doc = editorDoc([schema.node('paragraph', null, [schema.text('ab')])]);
     const empty = findPos(doc, 'paragraph');

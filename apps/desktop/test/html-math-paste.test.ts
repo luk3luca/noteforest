@@ -118,6 +118,26 @@ describe('foreign HTML math normalization', () => {
       '<div data-type="block-math" data-latex="x^2"></div>',
     );
   });
+
+  it('strips phantom <p> wrappers and trailing <br> above rewritten block-math', () => {
+    const wrappedInP =
+      '<ol><li><p>dove:</p><p><span class="katex-display"><span class="katex">' +
+      '<span class="katex-mathml"><math display="block"><semantics>' +
+      '<annotation encoding="application/x-tex">N = 1</annotation>' +
+      '</semantics></math></span></span></span></p></li></ol>';
+    expect(normalizeForeignMathHtml(wrappedInP)).toBe(
+      '<ol><li><p>dove:</p><div data-type="block-math" data-latex="N = 1"></div></li></ol>',
+    );
+
+    const trailingBr =
+      '<ul><li><p>u_t:<br><span class="katex-display"><span class="katex">' +
+      '<span class="katex-mathml"><math display="block"><semantics>' +
+      '<annotation encoding="application/x-tex">S = v \\cdot u</annotation>' +
+      '</semantics></math></span></span></span></p></li></ul>';
+    expect(normalizeForeignMathHtml(trailingBr)).toBe(
+      '<ul><li><p>u_t:<div data-type="block-math" data-latex="S = v \\cdot u"></div></p></li></ul>',
+    );
+  });
 });
 
 describe('HTML math paste wiring', () => {
