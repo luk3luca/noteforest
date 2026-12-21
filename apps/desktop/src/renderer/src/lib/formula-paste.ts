@@ -39,13 +39,26 @@ export function formulaPasteTransaction(state: EditorState, text: string): Trans
     // A block formula is only legal where the container accepts a block node:
     // a table cell is inline-only and must keep its paragraph.
     const container = $from.node(-1);
-    if (!container.canReplaceWith($from.index(-1), $from.indexAfter(-1), type)) {
-      return null;
+    const index = $from.index(-1);
+    if (container.canReplaceWith(index, $from.indexAfter(-1), type)) {
+      const start = $from.before();
+      const tr = state.tr.replaceWith(start, $from.after(), node);
+      tr.setSelection(NodeSelection.create(tr.doc, start));
+      return tr;
     }
-    const start = $from.before();
-    const tr = state.tr.replaceWith(start, $from.after(), node);
-    tr.setSelection(NodeSelection.create(tr.doc, start));
-    return tr;
+    // Inside a listItem's mandatory leading paragraph (`paragraph block*`),
+    // keep the leading paragraph and insert `blockMath` directly after it.
+    if (
+      container.type.name === 'listItem' &&
+      index === 0 &&
+      container.canReplaceWith(1, 1, type)
+    ) {
+      const at = $from.after();
+      const tr = state.tr.insert(at, node);
+      tr.setSelection(NodeSelection.create(tr.doc, at));
+      return tr;
+    }
+    return null;
   }
   if ($from.parentOffset !== $from.parent.content.size) return null;
   const container = $from.node($from.depth - 1);

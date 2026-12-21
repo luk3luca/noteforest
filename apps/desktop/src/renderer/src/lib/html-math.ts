@@ -334,5 +334,22 @@ export function normalizeForeignMathHtml(html: string): string {
     output += html.slice(cursor, tag.start) + rendered;
     cursor = range.outerEnd;
   }
-  return output;
+  const rewritten = output;
+  // Clean up HTML wrapper artifacts around rewritten block-math divs so
+  // Chromium's HTML5 parser does not split `<p><div>` into phantom empty
+  // paragraphs or leave trailing `<br>` blank lines right above a display
+  // formula (common when pasting from ChatGPT, Gemini, or Obsidian).
+  return rewritten
+    .replace(
+      /<p(?:\s[^>]*)?>\s*(<div\s+data-type="block-math"[^>]*><\/div>)\s*<\/p>/gi,
+      '$1',
+    )
+    .replace(
+      /(?:<br\s*\/?>\s*)+(?=(?:<\/p>\s*)?<div\s+data-type="block-math")/gi,
+      '',
+    )
+    .replace(
+      /(<\/(?:p|li|ul|ol|blockquote|div)>\s*)<p(?:\s[^>]*)?>(?:\s|&nbsp;|&#160;|<br\s*\/?>)*<\/p>\s*(?=<div\s+data-type="block-math")/gi,
+      '$1',
+    );
 }

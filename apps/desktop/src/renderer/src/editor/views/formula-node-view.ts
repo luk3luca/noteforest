@@ -190,6 +190,28 @@ export class FormulaNodeView {
     const pos = this.getPos();
     if (typeof pos !== 'number') return;
     if (this.editor.isEditable) {
+      // For a full-width display formula (`blockMath`), clicking the empty
+      // gutter to the right or left of the rendered KaTeX box places a real
+      // blinking text caret after/before the formula (inserting a paragraph
+      // when needed) instead of opening the LaTeX source editor.
+      if (this.block) {
+        const katexEl = this.renderHost.querySelector('.katex');
+        if (katexEl instanceof HTMLElement) {
+          const rect = katexEl.getBoundingClientRect();
+          if (rect.width > 0) {
+            if (event.clientX > rect.right + 12) {
+              this.placeCaretAfterFormula(pos, true);
+              this.editor.view.focus();
+              return;
+            }
+            if (event.clientX < rect.left - 12) {
+              this.placeCaretBeforeFormula(pos);
+              this.editor.view.focus();
+              return;
+            }
+          }
+        }
+      }
       this.openSource();
       return;
     }
@@ -771,6 +793,27 @@ const FORMULA_PALETTE_MORE_GROUPS: ReadonlyArray<{
           ? 'A formula inside a table cell stays inline. Move it out of the table for a block formula.'
           : 'This formula could not be converted.',
       );
+    }
+  }
+
+  /** Place a real blinking text caret right before this block formula node. */
+  private placeCaretBeforeFormula(pos: number | undefined): void {
+    if (typeof pos !== 'number' || this.editor.isDestroyed) return;
+    const { state } = this.editor;
+    const prev = TextSelection.near(state.doc.resolve(pos), -1);
+    if (prev instanceof TextSelection && prev.from < pos) {
+      this.editor.view.dispatch(state.tr.setSelection(prev).scrollIntoView());
+      return;
+    }
+    const $before = state.doc.resolve(pos);
+    const paragraph = state.schema.nodes['paragraph'];
+    if (
+      paragraph !== undefined &&
+      $before.parent.canReplaceWith($before.index(), $before.index(), paragraph)
+    ) {
+      const tr = state.tr.insert(pos, paragraph.create());
+      tr.setSelection(TextSelection.create(tr.doc, pos + 1));
+      this.editor.view.dispatch(tr.scrollIntoView());
     }
   }
 

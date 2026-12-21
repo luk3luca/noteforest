@@ -223,22 +223,59 @@ export const BranchKeymap = Extension.create({
       const editor = this.editor;
       const singleBlockDoc = getEditorBlockId(editor) !== null;
       const selection = editor.state.selection;
+      const isBlockAtom = (node: { type: { name: string } } | null | undefined): boolean =>
+        node !== null &&
+        node !== undefined &&
+        (node.type.name === 'blockMath' || node.type.name === 'image');
+
+      const insertParagraphAt = (pos: number): boolean => {
+        const paragraph = editor.state.schema.nodes['paragraph'];
+        const inserted = paragraph?.createAndFill() ?? null;
+        if (inserted === null) return false;
+        const $at = editor.state.doc.resolve(pos);
+        if (!$at.parent.canReplaceWith($at.index(), $at.index(), inserted.type)) return false;
+        const tr = editor.state.tr.insert(pos, inserted);
+        tr.setSelection(TextSelection.create(tr.doc, pos + 1));
+        editor.view.dispatch(tr.scrollIntoView());
+        return true;
+      };
+
       if (selection.toJSON().type === 'gapcursor') {
         const $pos = selection.$from;
-        const paragraph = editor.state.schema.nodes['paragraph'];
-        if (
-          paragraph !== undefined &&
-          ((key === 'ArrowDown' && $pos.nodeAfter === null) ||
-            (key === 'ArrowUp' && $pos.nodeBefore === null)) &&
-          $pos.parent.canReplaceWith($pos.index(), $pos.index(), paragraph)
-        ) {
-          const inserted = paragraph.createAndFill();
-          if (inserted !== null) {
-            const tr = editor.state.tr.insert(selection.from, inserted);
-            tr.setSelection(TextSelection.create(tr.doc, selection.from + 1));
-            editor.view.dispatch(tr.scrollIntoView());
+        if (key === 'ArrowLeft' || key === 'ArrowUp') {
+          if (isBlockAtom($pos.nodeBefore)) {
+            const atomPos = $pos.pos - $pos.nodeBefore!.nodeSize;
+            editor.view.dispatch(
+              editor.state.tr
+                .setSelection(NodeSelection.create(editor.state.doc, atomPos))
+                .scrollIntoView(),
+            );
             return true;
           }
+          const prev = TextSelection.near($pos, -1);
+          if (prev instanceof TextSelection && prev.from < $pos.pos) {
+            editor.view.dispatch(editor.state.tr.setSelection(prev).scrollIntoView());
+            return true;
+          }
+          if ($pos.nodeBefore === null && insertParagraphAt(selection.from)) return true;
+          return true;
+        }
+        if (key === 'ArrowRight' || key === 'ArrowDown') {
+          if (isBlockAtom($pos.nodeAfter)) {
+            editor.view.dispatch(
+              editor.state.tr
+                .setSelection(NodeSelection.create(editor.state.doc, $pos.pos))
+                .scrollIntoView(),
+            );
+            return true;
+          }
+          const next = TextSelection.near($pos, 1);
+          if (next instanceof TextSelection && next.from > $pos.pos) {
+            editor.view.dispatch(editor.state.tr.setSelection(next).scrollIntoView());
+            return true;
+          }
+          if ($pos.nodeAfter === null && insertParagraphAt(selection.from)) return true;
+          return true;
         }
       }
       // A selected node is not a caret: from a formula at the block end the
@@ -249,84 +286,44 @@ export const BranchKeymap = Extension.create({
         if (atomicBlockAt(selection.$from) || nodeName === 'codeBlock' || nodeName === 'table') {
           return false;
         }
-        // When an image or block formula is the first/last node of its
-        // container (block body, blockquote, or listItem), ArrowUp/ArrowDown
-        // inserts a paragraph above/below so the user can always write before
-        // or after it.
-        if (
-          (nodeName === 'image' || nodeName === 'blockMath') &&
-          key === 'ArrowUp' &&
-          selection.$from.index() === 0
-        ) {
-          const paragraph = editor.state.schema.nodes['paragraph'];
-          const inserted = paragraph?.createAndFill() ?? null;
-          if (
-            inserted !== null &&
-            selection.$from.parent.canReplaceWith(0, 0, inserted.type)
-          ) {
-            const insertAt = selection.from;
-            const tr = editor.state.tr.insert(insertAt, inserted);
-            tr.setSelection(TextSelection.create(tr.doc, insertAt + 1));
-            editor.view.dispatch(tr.scrollIntoView());
+        // Handle all 4 arrows deterministically on blockMath / image so the
+        // caret always moves cleanly across the formula (including inside lists)
+        // and creates a paragraph when moving past the first/last node of a block.
+        if (nodeName === 'blockMath' || nodeName === 'image') {
+          if (key === 'ArrowLeft' || key === 'ArrowUp') {
+            const prev = TextSelection.near(editor.state.doc.resolve(selection.from), -1);
+            if (prev instanceof TextSelection && prev.from < selection.from) {
+              editor.view.dispatch(editor.state.tr.setSelection(prev).scrollIntoView());
+              return true;
+            }
+            if (selection.$from.index() === 0 && insertParagraphAt(selection.from)) {
+              return true;
+            }
+            return true;
+          }
+          if (key === 'ArrowRight' || key === 'ArrowDown') {
+            const next = TextSelection.near(editor.state.doc.resolve(selection.to), 1);
+            if (next instanceof TextSelection && next.from >= selection.to) {
+              editor.view.dispatch(editor.state.tr.setSelection(next).scrollIntoView());
+              return true;
+            }
+            if (
+              selection.$from.indexAfter() === selection.$from.parent.childCount &&
+              insertParagraphAt(selection.to)
+            ) {
+              return true;
+            }
             return true;
           }
         }
-        if (
-          (nodeName === 'image' || nodeName === 'blockMath') &&
-          key === 'ArrowDown' &&
-          selection.$from.indexAfter() === selection.$from.parent.childCount
-        ) {
-          const paragraph = editor.state.schema.nodes['paragraph'];
-          const inserted = paragraph?.createAndFill() ?? null;
-          if (
-            inserted !== null &&
-            selection.$from.parent.canReplaceWith(
-              selection.$from.indexAfter(),
-              selection.$from.indexAfter(),
-              inserted.type,
-            )
-          ) {
-            const insertAt = selection.to;
-            const tr = editor.state.tr.insert(insertAt, inserted);
-            tr.setSelection(TextSelection.create(tr.doc, insertAt + 1));
-            editor.view.dispatch(tr.scrollIntoView());
-            return true;
-          }
-        }
-        // Collapse a formula or image NodeSelection into a real blinking text
-        // caret on ArrowLeft/ArrowRight instead of trapping the user on an
-        // atom with no visible cursor.
-        if (
-          (nodeName === 'inlineMath' || nodeName === 'blockMath' || nodeName === 'image') &&
-          (key === 'ArrowLeft' || key === 'ArrowRight')
-        ) {
+        // Collapse an inline formula NodeSelection into a real blinking text
+        // caret on ArrowLeft/ArrowRight instead of trapping the user on an atom.
+        if (nodeName === 'inlineMath' && (key === 'ArrowLeft' || key === 'ArrowRight')) {
           const targetPos = key === 'ArrowLeft' ? selection.from : selection.to;
           const next = TextSelection.near(
             editor.state.doc.resolve(targetPos),
             key === 'ArrowLeft' ? -1 : 1,
           );
-          if (
-            (nodeName === 'blockMath' || nodeName === 'image') &&
-            key === 'ArrowRight' &&
-            (!(next instanceof TextSelection) || next.from < selection.to) &&
-            selection.$from.indexAfter() === selection.$from.parent.childCount
-          ) {
-            const paragraph = editor.state.schema.nodes['paragraph'];
-            const inserted = paragraph?.createAndFill() ?? null;
-            if (
-              inserted !== null &&
-              selection.$from.parent.canReplaceWith(
-                selection.$from.indexAfter(),
-                selection.$from.indexAfter(),
-                inserted.type,
-              )
-            ) {
-              const tr = editor.state.tr.insert(selection.to, inserted);
-              tr.setSelection(TextSelection.create(tr.doc, selection.to + 1));
-              editor.view.dispatch(tr.scrollIntoView());
-              return true;
-            }
-          }
           editor.view.dispatch(editor.state.tr.setSelection(next).scrollIntoView());
           return true;
         }
@@ -404,6 +401,65 @@ export const BranchKeymap = Extension.create({
           }
         }
       }
+      // Step cleanly onto an adjacent blockMath / image atom instead of letting
+      // Chromium's contenteditable=false navigation drop into a hidden gapcursor.
+      if (!atomic && selection.empty && $from.depth >= 1) {
+        const moveForward =
+          (key === 'ArrowRight' && $from.parentOffset === $from.parent.content.size) ||
+          (key === 'ArrowDown' && (line === null || line.atLastLine));
+        const moveBackward =
+          (key === 'ArrowLeft' && $from.parentOffset === 0) ||
+          (key === 'ArrowUp' && (line === null || line.atFirstLine));
+        if (moveForward) {
+          const parentContainer = $from.node(-1);
+          const nextIdx = $from.index(-1) + 1;
+          const nextSibling =
+            nextIdx < parentContainer.childCount ? parentContainer.child(nextIdx) : null;
+          if (isBlockAtom(nextSibling)) {
+            editor.view.dispatch(
+              editor.state.tr
+                .setSelection(NodeSelection.create(editor.state.doc, $from.after()))
+                .scrollIntoView(),
+            );
+            return true;
+          }
+        }
+        if (moveBackward) {
+          const parentContainer = $from.node(-1);
+          const prevIdx = $from.index(-1) - 1;
+          const prevSibling = prevIdx >= 0 ? parentContainer.child(prevIdx) : null;
+          if (isBlockAtom(prevSibling)) {
+            const atomPos = $from.before() - prevSibling!.nodeSize;
+            editor.view.dispatch(
+              editor.state.tr
+                .setSelection(NodeSelection.create(editor.state.doc, atomPos))
+                .scrollIntoView(),
+            );
+            return true;
+          }
+          // Start of a listItem whose immediately preceding sibling listItem
+          // ends with a blockMath / image: step directly onto that atom.
+          if (
+            prevIdx < 0 &&
+            parentContainer.type.name === 'listItem' &&
+            $from.depth >= 3 &&
+            $from.index($from.depth - 2) > 0
+          ) {
+            const listNode = $from.node($from.depth - 2);
+            const prevItem = listNode.child($from.index($from.depth - 2) - 1);
+            const lastOfPrev = prevItem.lastChild;
+            if (isBlockAtom(lastOfPrev)) {
+              const atomPos = $from.before($from.depth - 1) - 1 - lastOfPrev!.nodeSize;
+              editor.view.dispatch(
+                editor.state.tr
+                  .setSelection(NodeSelection.create(editor.state.doc, atomPos))
+                  .scrollIntoView(),
+              );
+              return true;
+            }
+          }
+        }
+      }
       const action = arrowBoundaryAction({
         key,
         selectionEmpty: domPoint !== null ? domPoint.isCollapsed : selection.empty,
@@ -435,6 +491,20 @@ export const BranchKeymap = Extension.create({
         if (!canEdit()) return false;
         const editor = this.editor;
         const sel = editor.state.selection;
+        if (sel.toJSON().type === 'gapcursor') {
+          const paragraph = editor.state.schema.nodes['paragraph'];
+          const inserted = paragraph?.createAndFill() ?? null;
+          const $at = sel.$from;
+          if (
+            inserted !== null &&
+            $at.parent.canReplaceWith($at.index(), $at.index(), inserted.type)
+          ) {
+            const tr = editor.state.tr.insert(sel.from, inserted);
+            tr.setSelection(TextSelection.create(tr.doc, sel.from + 1));
+            editor.view.dispatch(tr.scrollIntoView());
+            return true;
+          }
+        }
         if (
           sel instanceof NodeSelection &&
           (sel.node.type.name === 'inlineMath' || sel.node.type.name === 'blockMath')
