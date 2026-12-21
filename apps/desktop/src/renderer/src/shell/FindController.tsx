@@ -11,7 +11,7 @@
  * view to the current hit; the two surfaces own only their chrome.
  */
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { findInDocument, normalizeFindQuery } from '../lib/find';
 import { useRuntime } from '../state/registry';
 import { currentFindResult, findSurfaceActive, useShell } from '../state/shell';
@@ -35,6 +35,10 @@ export function FindController(): null {
   // A content commit (structural change or idle text commit) re-runs the scan so
   // the count never describes an older revision.
   const revision = runtime?.document.revision ?? 0;
+  // Track what triggered the last scan so passive revision-only rescans while
+  // the user is editing never jump scroll or steal focus back to match #1.
+  const lastSearchKeyRef = useRef<string | null>(null);
+  const suppressNavIdRef = useRef<string | null>(null);
 
   // A Markdown guest or no note has nothing to search: the cluster closes (v1)
   // and the sidebar view renders its own "no document" copy. The result set is
@@ -48,17 +52,34 @@ export function FindController(): null {
   // index, no per-keystroke audit; the 100-occurrence cap bounds the DOM. The
   // query is normalized only for matching: the input value is never rewritten.
   useEffect(() => {
-    if (!active) return undefined;
+    if (!active) {
+      lastSearchKeyRef.current = null;
+      suppressNavIdRef.current = null;
+      return undefined;
+    }
     if (normalizeFindQuery(query).length === 0 || runtime === null) {
+      lastSearchKeyRef.current = null;
+      suppressNavIdRef.current = null;
       useShell.getState().setFindResults([], 0, false);
       return undefined;
     }
+    const searchKey = `${runtime.packagePath}\u0000${query}\u0000${wholeWord ? '1' : '0'}`;
+    const revisionOnly = lastSearchKeyRef.current === searchKey;
+    lastSearchKeyRef.current = searchKey;
     const timer = window.setTimeout(() => {
       const report = findInDocument(findSearchDocument(runtime), query, {
         wholeWord,
         anchorIndex: runtime.anchorIndex,
       });
-      useShell.getState().setFindResults(report.results, report.total, report.truncated);
+      if (revisionOnly) {
+        useShell.getState().setFindResults(report.results, report.total, report.truncated, {
+          preserveIndex: true,
+        });
+        suppressNavIdRef.current = currentFindResult(useShell.getState())?.id ?? null;
+      } else {
+        suppressNavIdRef.current = null;
+        useShell.getState().setFindResults(report.results, report.total, report.truncated);
+      }
     }, FIND_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
   }, [active, query, wholeWord, runtime, revision]);
@@ -68,6 +89,10 @@ export function FindController(): null {
   // presentations change the same index, so both navigate.
   useEffect(() => {
     if (!active || runtime === null || currentId === null) return;
+    if (suppressNavIdRef.current === currentId) {
+      suppressNavIdRef.current = null;
+      return;
+    }
     const current = currentFindResult(useShell.getState());
     if (current === null) return;
     navigateToFindResult(runtime, current);

@@ -206,7 +206,12 @@ interface ShellState {
   closeFind: () => void;
   setFindQuery: (query: string) => void;
   setFindWholeWord: (wholeWord: boolean) => void;
-  setFindResults: (results: FindResult[], total: number, truncated: boolean) => void;
+  setFindResults: (
+    results: FindResult[],
+    total: number,
+    truncated: boolean,
+    options?: { preserveIndex?: boolean },
+  ) => void;
   setFindIndex: (index: number) => void;
   nextFind: () => void;
   previousFind: () => void;
@@ -462,12 +467,30 @@ export const useShell = create<ShellState>((set, get) => ({
     })),
   setFindQuery: (query) => set({ findQuery: query }),
   setFindWholeWord: (wholeWord) => set({ findWholeWord: wholeWord }),
-  setFindResults: (results, total, truncated) =>
-    set({
-      findResults: results,
-      findTotal: total,
-      findTruncated: truncated,
-      findIndex: results.length === 0 ? -1 : 0,
+  setFindResults: (results, total, truncated, options) =>
+    set((state) => {
+      let nextIndex = results.length === 0 ? -1 : 0;
+      if (options?.preserveIndex === true && results.length > 0) {
+        const previousId =
+          state.findIndex >= 0 && state.findIndex < state.findResults.length
+            ? state.findResults[state.findIndex]?.id
+            : undefined;
+        const matched =
+          previousId === undefined
+            ? -1
+            : results.findIndex((item) => item.id === previousId);
+        if (matched >= 0) {
+          nextIndex = matched;
+        } else if (state.findIndex >= 0) {
+          nextIndex = Math.min(state.findIndex, results.length - 1);
+        }
+      }
+      return {
+        findResults: results,
+        findTotal: total,
+        findTruncated: truncated,
+        findIndex: nextIndex,
+      };
     }),
   setFindIndex: (index) =>
     set((state) => {
