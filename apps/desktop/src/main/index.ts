@@ -198,20 +198,25 @@ function requestRendererMarkdownSave(win: BrowserWindow): Promise<MarkdownFlushR
   });
 }
 
-async function showFlushFailure(win: BrowserWindow, result: FlushResult): Promise<boolean> {
+async function showFlushFailure(
+  win: BrowserWindow,
+  result: FlushResult,
+): Promise<'retry' | 'cancel' | 'quit'> {
   const reason = result.error ?? 'The editor did not report a reason.';
   const response = await dialog.showMessageBox(win, {
     type: 'error',
     title: 'Changes not saved',
     message: 'NoteForest couldn’t save your changes.',
     // Outcome first, technical reason last (copy-plan C-15.2).
-    detail: `The window is still open. Retry, or cancel and keep working.\n\n${reason}`,
-    buttons: ['Retry', 'Cancel'],
+    detail: `The window is still open. Retry, cancel and keep working, or quit anyway.\n\n${reason}`,
+    buttons: ['Retry', 'Cancel', 'Quit Anyway'],
     defaultId: 0,
     cancelId: 1,
     noLink: true,
   });
-  return response.response === 0;
+  if (response.response === 0) return 'retry';
+  if (response.response === 2) return 'quit';
+  return 'cancel';
 }
 
 async function attemptClose(win: BrowserWindow): Promise<void> {
@@ -222,9 +227,13 @@ async function attemptClose(win: BrowserWindow): Promise<void> {
     let result = await requestRendererFlush(win);
     while (flushDecision(result, !win.isDestroyed()) === 'block') {
       if (win.isDestroyed()) return;
-      if (!(await showFlushFailure(win, result))) {
+      const choice = await showFlushFailure(win, result);
+      if (choice === 'cancel') {
         quitting = false;
         return;
+      }
+      if (choice === 'quit') {
+        break;
       }
       result = await requestRendererFlush(win);
     }

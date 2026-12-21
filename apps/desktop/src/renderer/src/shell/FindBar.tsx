@@ -57,6 +57,11 @@ export function FindBar(): JSX.Element | null {
   const [replaceText, setReplaceText] = useState('');
   const [replacing, setReplacing] = useState(false);
 
+  const empty = results.length === 0;
+  const runtime = getRuntime(activeTab);
+  const editable = runtime !== null && runtime.editable;
+  const canReplace = !empty && !replacing && editable && query.length > 0;
+
   // Open (and every ⌘F while open): focus the shared query and select it, so
   // typing replaces it. The value itself is `findQuery`, shared with the
   // sidebar Search view, so a re-press can never revert freshly typed text.
@@ -67,6 +72,10 @@ export function FindBar(): JSX.Element | null {
     input.focus();
     input.select();
   }, [open, focusRequest]);
+
+  useEffect(() => {
+    if (!editable && replaceOpen) setReplaceOpen(false);
+  }, [editable, replaceOpen]);
 
   if (!open) return null;
 
@@ -111,15 +120,6 @@ export function FindBar(): JSX.Element | null {
       useShell.getState().lastFind();
     }
   };
-
-  const empty = results.length === 0;
-  const runtime = getRuntime(activeTab);
-  const editable = runtime !== null && runtime.editable;
-  const canReplace = !empty && !replacing && editable && query.length > 0;
-
-  useEffect(() => {
-    if (!editable && replaceOpen) setReplaceOpen(false);
-  }, [editable, replaceOpen]);
 
   const replaceCurrent = async (): Promise<void> => {
     if (!canReplace || runtime === null) return;
