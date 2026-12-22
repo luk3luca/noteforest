@@ -126,7 +126,12 @@ async function optimizePrintImagesForPdf(rootElement: HTMLElement): Promise<void
     const targetW = Math.max(1, Math.round(img.naturalWidth * scale));
     const targetH = Math.max(1, Math.round(img.naturalHeight * scale));
 
-    const cacheKey = `${src}|${targetW}x${targetH}`;
+    const cardElement = img.closest('.nf-page-card');
+    const cardBg =
+      cardElement !== null ? getComputedStyle(cardElement).backgroundColor : '#ffffff';
+    const fillColor =
+      cardBg && cardBg !== 'transparent' && cardBg !== 'rgba(0, 0, 0, 0)' ? cardBg : '#ffffff';
+    const cacheKey = `${src}|${targetW}x${targetH}|${fillColor}`;
     let dataUrl = cache.get(cacheKey);
     if (dataUrl === undefined) {
       try {
@@ -135,7 +140,7 @@ async function optimizePrintImagesForPdf(rootElement: HTMLElement): Promise<void
         canvas.height = targetH;
         const ctx = canvas.getContext('2d');
         if (ctx === null) continue;
-        ctx.fillStyle = '#ffffff';
+        ctx.fillStyle = fillColor;
         ctx.fillRect(0, 0, targetW, targetH);
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = 'high';
