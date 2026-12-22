@@ -550,6 +550,12 @@ export interface LayoutOptions {
    * production maps the resolved `PageTheme.chapterGap` here.
    */
   chapterGap: number;
+  /**
+   * Reserved top band (px) at the start of every chapter with a non-empty title
+   * for the single-line chapter heading in Page and PDF views. Defaults to 0
+   * for DOM-free unit layouts; `pageLayoutOptions` sets it to `PAGE_CHAPTER_TITLE_HEIGHT`.
+   */
+  chapterTitleHeight?: number;
   cardPadding: number;
   cardBorder: number;
   segmentGap: number;

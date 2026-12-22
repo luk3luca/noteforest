@@ -251,7 +251,7 @@ describe('C-04 paginator gap and manual-hint handling', () => {
       edges: [],
       topLevelBlockIds: ['first', 'second'],
     });
-    const layout = runLayout(document, port, A5_LANDSCAPE);
+    const layout = runLayout(document, port, A5_LANDSCAPE, { chapterTitleHeight: 0 });
     const pages = paginate(layout, document);
     expect(pages.pages.every((page) => page.fragments.length > 0)).toBe(true);
     const firstPage = pages.pages[0]!;
@@ -279,7 +279,7 @@ describe('C-04 paginator gap and manual-hint handling', () => {
       edges: [],
       topLevelBlockIds: ['first', 'second'],
     });
-    const layout = runLayout(document, port, A5_LANDSCAPE);
+    const layout = runLayout(document, port, A5_LANDSCAPE, { chapterTitleHeight: 0 });
     const pages = paginate(layout, document, { manualBreakBeforeBlockIds: ['second'] });
     expect(pages.manualBreakWarnings).toEqual([]);
     expect(pages.defects.some((defect) => defect.code === 'impossible-hint')).toBe(false);
@@ -310,7 +310,7 @@ describe('C-05 subpixel break points', () => {
       },
       edges: [{ from: 'parent', to: 'child' }],
     });
-    const layout = runLayout(document, port, A5_SHORT);
+    const layout = runLayout(document, port, A5_SHORT, { chapterTitleHeight: 0 });
     const child = layout.blockById['child']!;
     expect(child.y).toBe(0);
     expect(child.y + child.height).toBeCloseTo(100, 6);
@@ -321,6 +321,23 @@ describe('C-05 subpixel break points', () => {
     expect(pages.pages[0]!.overflow).toBe(false);
     expect(fatalDefects(layout)).toEqual([]);
     expect(pages.defects.filter((defect) => defect.blocksExport)).toEqual([]);
+  });
+
+  it('reserves the chapter title band on page 0 without emitting a blank page for tall first blocks', () => {
+    const { document, port } = makeDocument({
+      specs: {
+        // 450 px card on a 468.66 px page + 34 px chapter title = 484 px > page height.
+        first: { max: 200, min: 100, segments: [{ height: 432 }] },
+      },
+      edges: [],
+      topLevelBlockIds: ['first'],
+    });
+    const layout = runLayout(document, port, A5_LANDSCAPE);
+    const pages = paginate(layout, document);
+    expect(pages.pages.every((page) => page.fragments.length > 0)).toBe(true);
+    expect(pages.pages[0]!.isChapterStart).toBe(true);
+    expect(pages.pages[0]!.yStart).toBe(0);
+    expect(pages.pages[0]!.fragments[0]!.page.y).toBeCloseTo(34, 6);
   });
 });
 
@@ -722,7 +739,7 @@ describe('M-12 content titles', () => {
       edges: [{ from: 'root', to: 'long' }],
       blocks: { long: code },
     });
-    const layout = runLayout(document, port, A5_LANDSCAPE);
+    const layout = runLayout(document, port, A5_LANDSCAPE, { chapterTitleHeight: 0 });
     const pages = paginate(layout, document);
     const continuation = pages.pages.flatMap((page) => page.continuationIn)[0]!;
     expect(continuation.blockId).toBe('long');
@@ -815,7 +832,7 @@ describe('M-14 validation and hint deduplication', () => {
     });
     document.chapters.push({ id: 'ch2', title: 'Two', topLevelBlockIds: ['tail'] });
     document.chapters[0]!.topLevelBlockIds = ['first', 'second'];
-    const layout = runLayout(document, port, A5_LANDSCAPE);
+    const layout = runLayout(document, port, A5_LANDSCAPE, { chapterTitleHeight: 0 });
     const pages = paginate(layout, document, {
       manualBreakBeforeBlockIds: ['nope', 'nope'],
     });
@@ -855,7 +872,7 @@ describe('M-14 validation and hint deduplication', () => {
         { id: 'p2', from: 'dup', to: 'dup' },
       ],
     });
-    const layout = runLayout(document, port, A5_LANDSCAPE);
+    const layout = runLayout(document, port, A5_LANDSCAPE, { chapterTitleHeight: 0 });
     const counts = new Map<string, number>();
     for (const defect of layout.defects) {
       const key = `${defect.code}\u0000${defect.blockId ?? ''}\u0000${defect.message}`;

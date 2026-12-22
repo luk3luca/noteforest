@@ -149,7 +149,9 @@ class LayoutBuilder {
 
   run(): ContinuousLayout {
     for (const [chapterIndex, chapter] of this.document.chapters.entries()) {
-      let cursorY = 0;
+      const chapterHeaderOffset =
+        chapter.title.trim().length > 0 ? Math.max(0, this.options.chapterTitleHeight ?? 0) : 0;
+      let cursorY = chapterHeaderOffset;
       for (const blockId of chapter.topLevelBlockIds) {
         const block = this.document.blocks[blockId];
         if (!block) continue;
@@ -173,12 +175,12 @@ class LayoutBuilder {
           depth: 0,
           rightLimit: this.geometry.contentWidthPx,
           wrapFloor: PAGE_CONTENT_LEFT,
-          wrapFloorY: 0,
+          wrapFloorY: chapterHeaderOffset,
           columnOriginX: PAGE_CONTENT_LEFT,
         });
         cursorY = placed.subtreeBottom + this.options.chapterGap;
       }
-      const height = Math.max(0, cursorY - this.options.chapterGap);
+      const height = Math.max(chapterHeaderOffset, cursorY - this.options.chapterGap);
       if (chapter.topLevelBlockIds.length === 0) {
         this.addDefect({
           code: 'empty-chapter',

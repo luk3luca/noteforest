@@ -439,6 +439,7 @@ describe('theme maps', () => {
       pagePacking: theme.pagePacking,
       calloutGap: theme.calloutGap,
       chapterGap: theme.chapterGap,
+      chapterTitleHeight: 34,
       cardPadding: theme.cardPadding,
       cardBorder: theme.cardBorder,
       segmentGap: theme.segmentGap,
