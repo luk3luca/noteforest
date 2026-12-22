@@ -292,6 +292,11 @@ export function PageSurface({
         data-page-content={pageNumber}
       >
         <PageEdges edges={edges} trunks={trunks} geometry={geometry} />
+        {page !== null && page !== undefined && page.isChapterStart && page.chapterTitle.trim().length > 0 ? (
+          <div className="nf-page-chapter-title" data-page-chapter-title="true">
+            {page.chapterTitle}
+          </div>
+        ) : null}
         {children}
       </div>
       {blocking.length > 0 ? <DefectBadge defects={blocking} /> : null}

@@ -122,6 +122,11 @@ function PrintSheet({
           geometry={model.geometry}
           labels={page.edgeLabels}
         />
+        {page.isChapterStart && page.chapterTitle.trim().length > 0 ? (
+          <div className="nf-page-chapter-title" data-page-chapter-title="true">
+            {page.chapterTitle}
+          </div>
+        ) : null}
         {page.fragments.map((fragment) => (
           <PrintFragment
             key={`${fragment.blockId}-${fragment.startSegment}-${fragment.page.y.toFixed(2)}`}

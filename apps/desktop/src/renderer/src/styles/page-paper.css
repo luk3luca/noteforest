@@ -96,6 +96,26 @@
   margin: 0 0 var(--nf-page-segment-gap);
 }
 
+.nf-page-scope .nf-page-chapter-title {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 24px;
+  display: flex;
+  align-items: baseline;
+  font-size: var(--nf-page-heading-2);
+  font-weight: 660;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  color: var(--nf-page-heading-ink);
+  border-bottom: 1px solid var(--nf-page-rule);
+  padding-bottom: 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .nf-page-scope .nf-block-content {
   font-size: var(--nf-page-body-size);
   line-height: var(--nf-page-body-line);

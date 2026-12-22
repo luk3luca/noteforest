@@ -379,13 +379,20 @@ export function paginate(
         break;
       }
       // C-04: after a page ends inside an inter-block gap, advance to the next
-      // block's top. Starting the page in the gap emitted a blank page and
-      // pushed a hinted block down by the gap.
-      const contentTop = nextContentTop(yStart, blocks);
-      if (contentTop !== null && contentTop > yStart + EPSILON) yStart = contentTop;
+      // block's top. On page 0 of a chapter, keep yStart = 0 so the reserved
+      // chapter title band stays at the top of the first page.
+      if (pageIndex > 0) {
+        const contentTop = nextContentTop(yStart, blocks);
+        if (contentTop !== null && contentTop > yStart + EPSILON) yStart = contentTop;
+      }
 
       const limit = yStart + contentHeight;
-      while (lowerIndex < validPoints.length && validPoints[lowerIndex]! <= yStart + EPSILON) {
+      // On page 0, never break at or before the first block's top (e.g. right
+      // after the reserved chapter title band), or page 0 would have zero blocks.
+      const firstBlockTop = pageIndex === 0 ? nextContentTop(yStart, blocks) : null;
+      const breakFloor =
+        firstBlockTop !== null && firstBlockTop > yStart + EPSILON ? firstBlockTop : yStart;
+      while (lowerIndex < validPoints.length && validPoints[lowerIndex]! <= breakFloor + EPSILON) {
         lowerIndex += 1;
       }
       const upperIndex = firstGreaterThan(validPoints, limit + EPSILON, lowerIndex);

@@ -53,6 +53,12 @@ html.nf-print-document body {
     background: #ffffff;
   }
 
+  /* Avoid HarfBuzz ligature-run merging in Skia PDF export so PDF viewers
+     (e.g. Notability / PDFKit) detect cleaner word boundaries. */
+  .nf-print-root {
+    text-rendering: auto;
+  }
+
   .nf-print-root .nf-print-sheet {
     break-after: page;
     page-break-after: always;

@@ -662,6 +662,9 @@ export function effectivePageTheme(theme: PageTheme): PageTheme {
  * parent → right-group corridor is the fixed `PAGE_EDGE_GEOMETRY.siblingGap`
  * (18) mapped to its own option, so no vertical setting can move an arrow.
  */
+/** Reserved band (px) at the top of a chapter's first page for its heading line. */
+export const PAGE_CHAPTER_TITLE_HEIGHT = 34;
+
 export function pageLayoutOptions(theme: PageTheme): LayoutOptions {
   const effective = effectivePageTheme(theme);
   return {
@@ -686,6 +689,7 @@ export function pageLayoutOptions(theme: PageTheme): LayoutOptions {
     pagePacking: effective.pagePacking,
     calloutGap: effective.calloutGap,
     chapterGap: effective.chapterGap,
+    chapterTitleHeight: PAGE_CHAPTER_TITLE_HEIGHT,
     cardPadding: effective.cardPadding,
     cardBorder: effective.cardBorder,
     segmentGap: effective.segmentGap,
