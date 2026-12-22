@@ -324,6 +324,14 @@
 .nf-page-scope .nf-math-inline {
   display: inline-block;
   vertical-align: baseline;
+  white-space: nowrap;
+}
+
+/* Give inline formulas the same 12 px horizontal measurement safety buffer as
+   display formulas so Skia PDF glyph-width rounding never causes a 1-line
+   inline formula card to wrap and overflow in the exported PDF. */
+.nf-page-scope .nf-measure-card .nf-math-inline {
+  padding-inline: 6px;
 }
 
 .nf-page-scope .nf-math-display {
