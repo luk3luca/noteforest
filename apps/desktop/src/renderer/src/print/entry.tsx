@@ -89,17 +89,36 @@ const PDF_IMAGE_MAX_DIM_PX = 1400;
 const PDF_IMAGE_MIN_TARGET_PX = 360;
 const PDF_IMAGE_JPEG_QUALITY = 0.85;
 
+async function loadCorsDrawableImage(src: string): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    const loader = new Image();
+    loader.crossOrigin = 'anonymous';
+    let settled = false;
+    const finish = (value: HTMLImageElement | null): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(value);
+    };
+    const timer = setTimeout(() => finish(null), IMAGE_SETTLE_TIMEOUT_MS);
+    loader.onload = () => finish(loader.naturalWidth > 0 ? loader : null);
+    loader.onerror = () => finish(null);
+    loader.src = src;
+  });
+}
+
 /**
  * Re-encode raster images in the print DOM as adaptive-resolution JPEG data URLs
- * on a white background before `printToPDF`. Original PNGs inside the note package
- * are untouched; Chromium's `printToPDF` otherwise embeds lossless PNG screenshots
- * at full Retina resolution (15–20+ MB for image-heavy study notes).
+ * on the card's background before `printToPDF`. Original PNGs inside the note
+ * package are untouched; Chromium's `printToPDF` otherwise embeds lossless PNG
+ * screenshots at full Retina resolution (15–20+ MB for image-heavy study notes).
  */
 async function optimizePrintImagesForPdf(rootElement: HTMLElement): Promise<void> {
   const images = Array.from(rootElement.querySelectorAll<HTMLImageElement>('img'));
   if (images.length === 0) return;
 
   const cache = new Map<string, string>();
+  const corsImageCache = new Map<string, Promise<HTMLImageElement | null>>();
   const decodePromises: Promise<void>[] = [];
 
   for (const img of images) {
@@ -135,6 +154,17 @@ async function optimizePrintImagesForPdf(rootElement: HTMLElement): Promise<void
     let dataUrl = cache.get(cacheKey);
     if (dataUrl === undefined) {
       try {
+        let sourceImg: HTMLImageElement = img;
+        if (!src.startsWith('data:') && !src.startsWith('blob:')) {
+          let pending = corsImageCache.get(src);
+          if (pending === undefined) {
+            pending = loadCorsDrawableImage(src);
+            corsImageCache.set(src, pending);
+          }
+          const loaded = await pending;
+          if (loaded === null) continue;
+          sourceImg = loaded;
+        }
         const canvas = document.createElement('canvas');
         canvas.width = targetW;
         canvas.height = targetH;
@@ -144,7 +174,7 @@ async function optimizePrintImagesForPdf(rootElement: HTMLElement): Promise<void
         ctx.fillRect(0, 0, targetW, targetH);
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = 'high';
-        ctx.drawImage(img, 0, 0, targetW, targetH);
+        ctx.drawImage(sourceImg, 0, 0, targetW, targetH);
         const encoded = canvas.toDataURL('image/jpeg', PDF_IMAGE_JPEG_QUALITY);
         if (!encoded.startsWith('data:image/jpeg')) continue;
         dataUrl = encoded;

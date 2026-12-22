@@ -59,6 +59,7 @@ describe('asset protocol handler', () => {
     expect(response.headers.get('content-length')).toBe(String(BYTES.byteLength));
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(response.headers.get('access-control-allow-origin')).toBe('*');
     expect(response.headers.get(ASSET_ERROR_HEADER)).toBeNull();
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(BYTES);
   });

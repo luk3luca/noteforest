@@ -29,6 +29,7 @@ export function registerAssetScheme(): void {
         standard: true,
         secure: true,
         supportFetchAPI: true,
+        corsEnabled: true,
         stream: true,
       },
     },

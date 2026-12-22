@@ -232,10 +232,12 @@ describe('M4c2 PDF export orchestration', () => {
       textContains(customPdf.text, 'Chrome export title'),
       'the document title moves to the footer',
     );
+    // The chapter title still appears once as the chapter-start heading at the
+    // top of the chapter's first page, but no longer repeats in the footer.
     assert.equal(
-      textContains(customPdf.text, 'Chrome export chapter'),
-      false,
-      'the chapter title is absent when header/footer do not select it',
+      customPdf.text.split('Chrome export chapter').length - 1,
+      1,
+      'the chapter title appears only as the chapter-start heading when header/footer do not select it',
     );
     assert.equal(
       textContains(customPdf.text, 'Page 1 of 1'),

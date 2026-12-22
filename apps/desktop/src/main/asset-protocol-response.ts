@@ -20,6 +20,7 @@ function baseHeaders(): Record<string, string> {
   return {
     'cache-control': 'no-store',
     'x-content-type-options': 'nosniff',
+    'access-control-allow-origin': '*',
     'content-security-policy': "default-src 'none'; sandbox",
   };
 }
