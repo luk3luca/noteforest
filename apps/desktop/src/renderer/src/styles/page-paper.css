@@ -336,7 +336,14 @@
 
 /* Display formulas still measure their unbroken width in min-content sizing,
    but wrap at top-level operators inside a constrained Page/Print card
-   instead of overflowing horizontally. */
+   instead of overflowing horizontally. Adding 6 px horizontal padding ONLY on
+   the measurement card gives display formulas a 12 px safety buffer so minor
+   Skia PDF glyph-width rounding never causes a 1-line formula in Page Read to
+   wrap onto 2 lines and overflow its fixed-height card in the exported PDF. */
+.nf-page-scope .nf-measure-card .nf-math-display {
+  padding-inline: 6px;
+}
+
 .nf-page-scope .nf-measure-card:not(.nf-width-min) .nf-math-display .katex,
 .nf-page-scope .nf-page-fragment-card .nf-math-display .katex {
   white-space: normal;

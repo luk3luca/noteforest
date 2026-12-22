@@ -84,6 +84,82 @@ const IMAGE_SETTLE_TIMEOUT_MS = 5000;
 const FONT_SETTLE_TIMEOUT_MS = 5000;
 const FRAME_SETTLE_TIMEOUT_MS = 500;
 const EXPECTED_BYTES_PER_PT = 96 / 72;
+const PDF_IMAGE_DENSITY_SCALE = 2.5;
+const PDF_IMAGE_MAX_DIM_PX = 1400;
+const PDF_IMAGE_MIN_TARGET_PX = 360;
+const PDF_IMAGE_JPEG_QUALITY = 0.85;
+
+/**
+ * Re-encode raster images in the print DOM as adaptive-resolution JPEG data URLs
+ * on a white background before `printToPDF`. Original PNGs inside the note package
+ * are untouched; Chromium's `printToPDF` otherwise embeds lossless PNG screenshots
+ * at full Retina resolution (15–20+ MB for image-heavy study notes).
+ */
+async function optimizePrintImagesForPdf(rootElement: HTMLElement): Promise<void> {
+  const images = Array.from(rootElement.querySelectorAll<HTMLImageElement>('img'));
+  if (images.length === 0) return;
+
+  const cache = new Map<string, string>();
+  const decodePromises: Promise<void>[] = [];
+
+  for (const img of images) {
+    if (!img.complete || img.naturalWidth === 0 || img.naturalHeight === 0) continue;
+    const src = img.currentSrc || img.src;
+    if (src.length === 0 || src.startsWith('data:image/jpeg') || src.startsWith('data:image/svg')) {
+      continue;
+    }
+
+    const rect = img.getBoundingClientRect();
+    const renderedW = rect.width > 0 ? rect.width : img.naturalWidth;
+    const renderedH = rect.height > 0 ? rect.height : img.naturalHeight;
+    const desiredW = Math.min(
+      img.naturalWidth,
+      Math.max(PDF_IMAGE_MIN_TARGET_PX, Math.ceil(renderedW * PDF_IMAGE_DENSITY_SCALE)),
+      PDF_IMAGE_MAX_DIM_PX,
+    );
+    const desiredH = Math.min(
+      img.naturalHeight,
+      Math.max(PDF_IMAGE_MIN_TARGET_PX, Math.ceil(renderedH * PDF_IMAGE_DENSITY_SCALE)),
+      PDF_IMAGE_MAX_DIM_PX,
+    );
+    const scale = Math.min(1, desiredW / img.naturalWidth, desiredH / img.naturalHeight);
+    const targetW = Math.max(1, Math.round(img.naturalWidth * scale));
+    const targetH = Math.max(1, Math.round(img.naturalHeight * scale));
+
+    const cacheKey = `${src}|${targetW}x${targetH}`;
+    let dataUrl = cache.get(cacheKey);
+    if (dataUrl === undefined) {
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext('2d');
+        if (ctx === null) continue;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, targetW, targetH);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(img, 0, 0, targetW, targetH);
+        const encoded = canvas.toDataURL('image/jpeg', PDF_IMAGE_JPEG_QUALITY);
+        if (!encoded.startsWith('data:image/jpeg')) continue;
+        dataUrl = encoded;
+        cache.set(cacheKey, dataUrl);
+      } catch {
+        // Cross-origin or tainted canvas: keep original image untouched.
+        continue;
+      }
+    }
+
+    img.src = dataUrl;
+    if (typeof img.decode === 'function') {
+      decodePromises.push(img.decode().catch(() => undefined));
+    }
+  }
+
+  if (decodePromises.length > 0) {
+    await Promise.race([Promise.all(decodePromises), delay(IMAGE_SETTLE_TIMEOUT_MS)]);
+  }
+}
 
 applyDesignTokens();
 
@@ -599,6 +675,7 @@ async function build(snapshot: ExportSnapshot): Promise<PrintBuildResult> {
       for (const assetId of final.failedAssetIds) settleFailedAssetIds.add(assetId);
       fontsSettled = (await settleFonts()) && fontsSettled;
     }
+    await optimizePrintImagesForPdf(rootElement);
     framesSettled = await afterFrames(2, FRAME_SETTLE_TIMEOUT_MS);
     fontsSettled = (await settleFonts()) && fontsSettled;
     metrics = probeMetrics(rootElement, snapshot.settings);
