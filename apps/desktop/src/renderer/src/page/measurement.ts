@@ -325,7 +325,10 @@ export function createDomPageMeasurement(
     const card = host.querySelector<HTMLElement>('.nf-measure-card');
     if (card === null) throw new Error(`Measurement host is missing the card for ${block.id}`);
     card.classList.add('nf-width-max');
-    const maxWidth = Math.max(1, card.getBoundingClientRect().width - chrome);
+    // Round up and add a 2 px safety margin so subpixel glyph-width differences
+    // between Chromium's screen rasterizer and Skia's PDF backend never wrap
+    // the last word of a max-content single-line card in the exported PDF.
+    const maxWidth = Math.max(1, Math.ceil(card.getBoundingClientRect().width - chrome) + 2);
     const maxHeight = card.getBoundingClientRect().height;
     const inlineFormulaWidth = widestInlineFormulaWidth(card);
     const upscaledImageWidth = widestUpscaledImageWidth(card);
