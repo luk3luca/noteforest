@@ -57,6 +57,7 @@ import { blockTitle } from '../lib/tree';
 import { pageBlockEditingEnabledFor } from '../lib/editability';
 import { GEOMETRY } from '../lib/geometry';
 import { CanvasHeader } from '../shell/CanvasHeader';
+import { PageInspector } from '../settings/PageInspector';
 import { PageBlockEditor } from './PageBlockEditor';
 import { locatePageEditFragment, type PageEditLocation } from './edit-location';
 import { PageChromeView } from './PageChromeView';
@@ -332,6 +333,7 @@ export function PageView({
   const rootRef = useRef<HTMLDivElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
+  const [inspectorOpen, setInspectorOpen] = useState(false);
   /**
    * One active overlay: the block id and the page the user opened. The box and
    * page number are derived from the current model on every render, so a
@@ -766,9 +768,12 @@ export function PageView({
     // `⌘↑`/`⌘↓` live in the global shell channel (App), so they keep working
     // after the jump moved focus to the toolbar indicator.
     if (matches(event, 'page-clear-selection')) {
-      if (selectedBlockId !== null) {
+      if (selectedBlockId !== null && target.closest('[data-page-inspector="true"]') === null) {
         event.preventDefault();
         runtime.selectBlock(null);
+      } else if (inspectorOpen) {
+        event.preventDefault();
+        setInspectorOpen(false);
       }
       return;
     }
@@ -883,7 +888,15 @@ export function PageView({
       data-error={model.error !== null ? 'true' : undefined}
       data-empty={placeholderSurface ? 'true' : undefined}
     >
-      {active ? <CanvasHeader page={{ updating: model.updating }} /> : null}
+      {active ? (
+        <CanvasHeader
+          page={{
+            updating: model.updating,
+            inspectorOpen,
+            onToggleInspector: () => setInspectorOpen((open) => !open),
+          }}
+        />
+      ) : null}
       {model.error !== null ? (
         <div className="nf-page-banner nf-page-banner-error" role="status">
           Page layout error: {model.error}
@@ -895,6 +908,7 @@ export function PageView({
           {blocking[0]?.message}
         </div>
       ) : null}
+      <div className="nf-page-body">
       <div
         className="nf-page-scroll"
         ref={scrollRef}
@@ -1025,6 +1039,14 @@ export function PageView({
             </div>
           )}
         </div>
+      </div>
+      {inspectorOpen ? (
+        <PageInspector
+          packagePath={runtime.packagePath}
+          documentId={runtime.document.id}
+          onClose={() => setInspectorOpen(false)}
+        />
+      ) : null}
       </div>
     </div>
   );

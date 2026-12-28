@@ -26,6 +26,13 @@ const CHROME_SOURCE_LABELS = {
 
 const MARGIN_RANGE = { min: 0, max: 100, step: 1 };
 
+const SIDE_MARGIN_PRESETS = [
+  { label: '0 mm', value: '0' },
+  { label: '4 mm', value: '4' },
+  { label: '8 mm', value: '8' },
+  { label: '12 mm', value: '12' },
+] as const;
+
 export function PageSettingsPage({ controller, documentAvailable }: { controller: ReturnType<typeof usePageSettingsController>; documentAvailable: boolean }): JSX.Element {
   const pageSettings = controller;
   const pageScope = pageSettings.scope;
@@ -259,6 +266,35 @@ export function PageSettingsPage({ controller, documentAvailable }: { controller
                   Use global margins
                 </button>
               ) : null}
+            </div>
+          </div>
+
+          <div className="nf-settings-row nf-margin-side-presets">
+            <span className="nf-settings-row-label">Side margins (L / R)</span>
+            <div className="nf-settings-control">
+              <div className="nf-segmented" role="group" aria-label="Quick left and right margins">
+                {SIDE_MARGIN_PRESETS.map((preset) => {
+                  const leftVal = parseMm(pageSettings.marginDrafts.left);
+                  const rightVal = parseMm(pageSettings.marginDrafts.right);
+                  const active =
+                    leftVal !== null &&
+                    rightVal !== null &&
+                    Math.abs(leftVal - rightVal) < 1e-6 &&
+                    formatMm(leftVal) === preset.value;
+                  return (
+                    <button
+                      key={preset.value}
+                      type="button"
+                      className="nf-segmented-item"
+                      data-page-side-margin-preset={preset.value}
+                      aria-pressed={active}
+                      onClick={() => pageSettings.setHorizontalMargins(preset.value)}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
 

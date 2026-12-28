@@ -606,9 +606,17 @@
  * The gutter is reserved so fit width never depends on whether the vertical
  * scrollbar is showing.
  */
+.nf-page-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+
 .nf-page-scroll {
   flex: 1;
   min-height: 0;
+  min-width: 0;
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
