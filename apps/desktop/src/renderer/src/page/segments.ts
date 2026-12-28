@@ -283,15 +283,94 @@ function inlineNodeHtml(node: ContentNode, options: SegmentOptions): InlineResul
   };
 }
 
+const OPENING_GLUE_PATTERN = /([([{«"“']+)$/;
+const CLOSING_GLUE_PATTERN = /^([.,;:!?)\]}»"”']+)/;
+
 function inlineNodesHtml(nodes: readonly ContentNode[], options: SegmentOptions): InlineResult {
-  let html = '';
+  const parts: string[] = [];
   const anchorIds: string[] = [];
-  for (const node of nodes) {
+  // Track leading text consumed from the next text node as closing punctuation
+  // glued to an inlineMath node so we never emit duplicate characters.
+  let skipNextLeading = 0;
+  let lastTextRaw: string | null = null;
+
+  for (let i = 0; i < nodes.length; i += 1) {
+    const node = nodes[i]!;
+    if (node.type === 'inlineMath') {
+      const result = inlineNodeHtml(node, options);
+      anchorIds.push(...result.anchorIds);
+      let prefixHtml = '';
+      let suffixHtml = '';
+
+      // If the immediately preceding rendered text ended with opening
+      // punctuation (e.g. "(" in "($v_\phi$)"), move that punctuation inside
+      // the nowrap glue span so it cannot strand at the end of a line.
+      const prevNode = i > 0 ? nodes[i - 1] : undefined;
+      if (
+        prevNode !== undefined &&
+        prevNode.type === 'text' &&
+        lastTextRaw !== null &&
+        parts.length > 0
+      ) {
+        const openMatch = lastTextRaw.match(OPENING_GLUE_PATTERN);
+        if (openMatch !== null) {
+          const glued = openMatch[1]!;
+          const trimmedText = lastTextRaw.slice(0, lastTextRaw.length - glued.length);
+          const trimmedResult =
+            trimmedText.length > 0 ? applyMarks(trimmedText, prevNode.marks) : { html: '', anchorIds: [] };
+          const gluedResult = applyMarks(glued, prevNode.marks);
+          parts[parts.length - 1] = trimmedResult.html;
+          prefixHtml = gluedResult.html;
+          anchorIds.push(...gluedResult.anchorIds);
+        }
+      }
+
+      // If the immediately following text node starts with closing punctuation
+      // (e.g. "." or ")."), glue it to the inline formula so a lone period
+      // never wraps onto its own line.
+      const nextNode = i + 1 < nodes.length ? nodes[i + 1] : undefined;
+      if (nextNode !== undefined && nextNode.type === 'text') {
+        const nextRaw = nextNode.text ?? '';
+        const closeMatch = nextRaw.match(CLOSING_GLUE_PATTERN);
+        if (closeMatch !== null) {
+          const glued = closeMatch[1]!;
+          const gluedResult = applyMarks(glued, nextNode.marks);
+          suffixHtml = gluedResult.html;
+          anchorIds.push(...gluedResult.anchorIds);
+          skipNextLeading = glued.length;
+        }
+      }
+
+      if (prefixHtml.length > 0 || suffixHtml.length > 0) {
+        parts.push(`<span class="nf-inline-glue">${prefixHtml}${result.html}${suffixHtml}</span>`);
+      } else {
+        parts.push(result.html);
+      }
+      lastTextRaw = null;
+      continue;
+    }
+
+    if (skipNextLeading > 0 && node.type === 'text') {
+      const remaining = (node.text ?? '').slice(skipNextLeading);
+      skipNextLeading = 0;
+      if (remaining.length > 0) {
+        const result = applyMarks(remaining, node.marks);
+        parts.push(result.html);
+        anchorIds.push(...result.anchorIds);
+        lastTextRaw = remaining;
+      } else {
+        lastTextRaw = null;
+      }
+      continue;
+    }
+
+    skipNextLeading = 0;
     const result = inlineNodeHtml(node, options);
-    html += result.html;
+    parts.push(result.html);
     anchorIds.push(...result.anchorIds);
+    lastTextRaw = node.type === 'text' ? (node.text ?? '') : null;
   }
-  return { html, anchorIds: sortedUnique(anchorIds) };
+  return { html: parts.join(''), anchorIds: sortedUnique(anchorIds) };
 }
 
 function assetRecord(attrs: Record<string, unknown> | undefined): {
