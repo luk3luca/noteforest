@@ -164,6 +164,7 @@ export interface PageSettingsController {
   setOrientation: (orientation: Orientation) => void;
   setMargin: (key: MarginKey, text: string) => void;
   setAllSides: (text: string) => void;
+  setHorizontalMargins: (text: string) => void;
   useGlobalSetup: () => void;
   resetSetup: () => void;
   useGlobalSize: () => void;
@@ -893,6 +894,25 @@ export function usePageSettingsController(
     scheduleMargins(check.margins);
   };
 
+  const setHorizontalMargins = (text: string): void => {
+    const nextDrafts: MarginDraft = {
+      ...marginDrafts,
+      left: text,
+      right: text,
+    };
+    setMarginDrafts(nextDrafts);
+    setAllSidesDraft(null);
+    setSetupError(null);
+    const check = validateMargins(nextDrafts, layerSetup.size, layerSetup.orientation);
+    if (!check.valid || check.margins === null) {
+      clearMarginsTimer();
+      marginsPending.current = null;
+      setSaving(false);
+      return;
+    }
+    scheduleMargins(check.margins);
+  };
+
   /**
    * Edit one advanced/first-class theme field.
    *
@@ -1315,6 +1335,7 @@ export function usePageSettingsController(
     setOrientation,
     setMargin,
     setAllSides,
+    setHorizontalMargins,
     useGlobalSetup,
     resetSetup,
     useGlobalSize,

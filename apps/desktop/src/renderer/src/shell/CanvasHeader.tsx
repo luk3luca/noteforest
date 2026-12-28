@@ -1,4 +1,4 @@
-import { FileDown, Redo2, Undo2 } from 'lucide-react';
+import { FileDown, Redo2, SlidersHorizontal, Undo2 } from 'lucide-react';
 import { useShell } from '../state/shell';
 import { useRuntime } from '../state/registry';
 import { editingEnabledFor, readOnlyReasonTitle } from '../lib/editability';
@@ -13,6 +13,10 @@ import { ViewControls, ZoomControls } from './ViewControls';
 export interface CanvasPageControls {
   /** The page model is re-measuring; the page indicator stays truthful. */
   updating: boolean;
+  /** Whether the live Page layout inspector side panel is open. */
+  inspectorOpen: boolean;
+  /** Toggle the live Page layout inspector side panel. */
+  onToggleInspector: () => void;
 }
 
 /**
@@ -87,6 +91,18 @@ export function CanvasHeader({
                 Updating…
               </span>
             ) : null}
+            <button
+              key="page-inspector"
+              type="button"
+              className={`nf-header-export ${page.inspectorOpen ? 'nf-header-export-active' : ''}`}
+              data-page-inspector-toggle="true"
+              aria-pressed={page.inspectorOpen}
+              title="Toggle live Page layout settings"
+              onClick={page.onToggleInspector}
+            >
+              <SlidersHorizontal size={13} strokeWidth={1.6} aria-hidden="true" />
+              Layout
+            </button>
             <button
               key="page-export"
               type="button"

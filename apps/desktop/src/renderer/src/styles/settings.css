@@ -1499,6 +1499,121 @@
   border-top: 1px solid var(--border-1);
 }
 
+/* -------------------------------------------------- Page live inspector */
+
+.nf-header-export-active {
+  background: var(--surface-3);
+  border-color: var(--border-2);
+  color: var(--text-1);
+}
+
+.nf-page-inspector {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  width: 312px;
+  min-height: 0;
+  background: var(--surface-1);
+  border-left: 1px solid var(--border-1);
+  color: var(--text-1);
+  font-size: calc(12px * var(--ui-scale));
+}
+
+.nf-page-inspector-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border-1);
+}
+
+.nf-page-inspector-title {
+  font-size: calc(12.5px * var(--ui-scale));
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.nf-page-inspector-status {
+  margin-left: auto;
+  font-size: calc(11px * var(--ui-scale));
+}
+
+.nf-page-inspector-scope {
+  flex: none;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-1);
+}
+
+.nf-segmented-full {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  width: 100%;
+}
+
+.nf-page-inspector-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.nf-inspector-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-1);
+}
+
+.nf-inspector-section:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.nf-inspector-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.nf-inspector-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-2);
+  font-size: calc(11.5px * var(--ui-scale));
+  white-space: nowrap;
+}
+
+.nf-inspector-margin-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 10px;
+}
+
+.nf-inspector-density {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.nf-inspector-range {
+  width: 100%;
+}
+
+.nf-inspector-inline-btn {
+  align-self: flex-start;
+}
+
+.nf-margin-side-presets {
+  margin-bottom: 8px;
+}
+
 /* --------------------------------------------------------------- responsive */
 
 @media (max-width: 1100px) {
