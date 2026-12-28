@@ -1,11 +1,17 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@fontsource/inter/400.css';
+import '@fontsource/inter/400-italic.css';
 import '@fontsource/inter/500.css';
+import '@fontsource/inter/500-italic.css';
 import '@fontsource/inter/600.css';
+import '@fontsource/inter/600-italic.css';
 import '@fontsource/inter/700.css';
+import '@fontsource/inter/700-italic.css';
 import '@fontsource/jetbrains-mono/400.css';
+import '@fontsource/jetbrains-mono/400-italic.css';
 import '@fontsource/jetbrains-mono/500.css';
+import '@fontsource/jetbrains-mono/500-italic.css';
 import 'katex/dist/katex.min.css';
 import './styles.css';
 import { App } from './App';

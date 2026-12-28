@@ -494,4 +494,22 @@ describe('static page segments', () => {
     expect(segments[2]!.html).toContain('nf-td-header');
     expect(segments[3]!.html).toContain('rowspan="2"');
   });
+
+  it('glues adjacent opening/closing punctuation to inline formulas so periods never orphan-wrap', () => {
+    const p: ContentNode = {
+      type: 'paragraph',
+      children: [
+        text('Vision Encoder ('),
+        { type: 'inlineMath', attrs: { latex: 'v_\\phi' } },
+        text('). Next ('),
+        { type: 'inlineMath', attrs: { latex: 'x' } },
+        text('), done.'),
+      ],
+    };
+    const segments = buildSegments(block([p]), options());
+    const html = segments[0]!.html;
+    expect(html).toContain('<span class="nf-inline-glue">(<span class="nf-math nf-math-inline">');
+    expect(html).toContain('</span>).</span> Next <span class="nf-inline-glue">(<span class="nf-math nf-math-inline">');
+    expect(html).toContain('</span>),</span> done.');
+  });
 });

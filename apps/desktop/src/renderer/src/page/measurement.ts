@@ -193,6 +193,69 @@ function widestUpscaledImageWidth(card: HTMLElement): number {
   return widest;
 }
 
+function nodeHasAnyType(node: ContentNode | undefined, types: ReadonlySet<string>): boolean {
+  if (node === undefined) return false;
+  if (types.has(node.type)) return true;
+  for (const child of node.children ?? []) {
+    if (nodeHasAnyType(child, types)) return true;
+  }
+  return false;
+}
+
+const SHRINK_SKIP_TYPES = new Set(['table', 'image', 'horizontalRule']);
+
+/**
+ * Measure the rightmost rendered edge (in px relative to `contentRect.left`)
+ * across all wrapped lines, inline formulas, display formulas, code lines, and
+ * the optional card label. Used to shrink-wrap wrapped text cards so they do
+ * not leave an empty white strip on the right when a long word wraps early.
+ */
+function measureUsedContentWidth(
+  card: HTMLElement,
+  content: HTMLElement,
+  contentLeft: number,
+): number {
+  let maxRight = 0;
+  const label = card.querySelector<HTMLElement>('.nf-label');
+  const roots: HTMLElement[] = label !== null ? [label, content] : [content];
+
+  for (const root of roots) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let textNode = walker.nextNode();
+    while (textNode !== null) {
+      if ((textNode.textContent ?? '').trim().length > 0) {
+        const range = document.createRange();
+        range.selectNodeContents(textNode);
+        for (const rect of range.getClientRects()) {
+          if (rect.width <= 0 || rect.height <= 0) continue;
+          const right = rect.right - contentLeft;
+          if (right > maxRight) maxRight = right;
+        }
+      }
+      textNode = walker.nextNode();
+    }
+  }
+
+  for (const atomic of content.querySelectorAll<HTMLElement>(
+    '.nf-math-inline, .nf-math-display .katex, .nf-inline-code, .nf-code-line',
+  )) {
+    const rect = atomic.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) continue;
+    let extraRight = 0;
+    const codeSeg = atomic.closest<HTMLElement>('.nf-seg-code-line, .nf-nested-code-block');
+    if (codeSeg !== null) {
+      const style = getComputedStyle(codeSeg);
+      extraRight =
+        Number.parseFloat(style.paddingRight || '0') +
+        Number.parseFloat(style.borderRightWidth || '0');
+    }
+    const right = rect.right - contentLeft + extraRight;
+    if (right > maxRight) maxRight = right;
+  }
+
+  return maxRight;
+}
+
 export function createDomPageMeasurement(
   noteDocument: NoteDocument,
   assetUrls: Readonly<Record<string, string>>,
@@ -464,8 +527,34 @@ export function createDomPageMeasurement(
       throw new Error(`Measurement host is missing the card for ${block.id}`);
     }
     card.style.width = `${cardWidth}px`;
-    const cardRect = card.getBoundingClientRect();
-    const contentRect = content.getBoundingClientRect();
+    let cardRect = card.getBoundingClientRect();
+    let contentRect = content.getBoundingClientRect();
+
+    // Shrink-wrap wrapped text cards to their longest rendered line so an early
+    // line break on a long word does not leave an empty white strip on the right.
+    // Guarded by a strict non-increasing height check so lines never re-wrap.
+    if (
+      contentWidth > layoutOptions.minContentWidth + 4 &&
+      !nodeHasAnyType(block.content, SHRINK_SKIP_TYPES)
+    ) {
+      const usedWidth = measureUsedContentWidth(card, content, contentRect.left);
+      if (usedWidth > 0) {
+        const floorWidth = Math.max(layoutOptions.minContentWidth, intrinsic.min);
+        const tightContent = Math.max(floorWidth, Math.ceil(usedWidth) + 2);
+        if (tightContent < contentWidth - 4) {
+          const origHeight = cardRect.height;
+          card.style.width = `${tightContent + chrome}px`;
+          const shrunkRect = card.getBoundingClientRect();
+          if (shrunkRect.height <= origHeight + 0.5) {
+            cardRect = shrunkRect;
+            contentRect = content.getBoundingClientRect();
+          } else {
+            card.style.width = `${cardWidth}px`;
+          }
+        }
+      }
+    }
+
     const label = card.querySelector<HTMLElement>('.nf-label');
 
     const measuredSegments: MeasuredSegment[] = [];
