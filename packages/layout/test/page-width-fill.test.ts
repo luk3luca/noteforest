@@ -66,7 +66,17 @@ function runLayout(doc: NoteDocument, density = 0.6) {
   };
   const opts = pageLayoutOptions(settings.theme);
   const port = createEstimatedMeasurement(doc, opts);
-  return { layout: layoutDocument(doc, port, opts, settings.setup), opts };
+  const byBlock: Record<string, Array<{ anchorId: string; state: 'resolved'; range: null }>> = {};
+  for (const anchor of Object.values(doc.anchors)) {
+    const list = byBlock[anchor.blockId] ?? [];
+    list.push({ anchorId: anchor.id, state: 'resolved', range: null });
+    byBlock[anchor.blockId] = list;
+  }
+  const anchorView =
+    Object.keys(doc.anchors).length > 0
+      ? { documentId: doc.id, byBlock }
+      : undefined;
+  return { layout: layoutDocument(doc, port, opts, settings.setup, anchorView), opts };
 }
 
 describe('page width fill & table sizing', () => {
@@ -296,5 +306,55 @@ describe('page width fill & table sizing', () => {
     const box = layout.blockById['img']!;
 
     expect(box.contentWidth).toBeLessThanOrEqual(opts.maxContentWidth + 1);
+  });
+
+  it('widens a parent block whose anchored callout is placed below it', () => {
+    const doc: NoteDocument = {
+      ...makeDoc(
+        {
+          root: textBlock('root', 'Parent'),
+          parent: textBlock(
+            'parent',
+            'L output di nn.LSTM restituisce una tupla dove il secondo elemento e a sua volta una tupla di due tensori (h_n, c_n)!',
+          ),
+          callout: textBlock(
+            'callout',
+            'necessari se si vuole salvare un checkpoint o inizializzare un decoder a valle',
+          ),
+        },
+        ['root'],
+        {
+          'b-parent': {
+            id: 'b-parent',
+            source: { blockId: 'root' },
+            targetBlockId: 'parent',
+            role: 'primary',
+            order: 'a',
+          },
+          'b-callout': {
+            id: 'b-callout',
+            source: { blockId: 'parent', anchorId: 'anc-1' },
+            targetBlockId: 'callout',
+            role: 'primary',
+            order: 'a',
+          },
+        },
+      ),
+      anchors: {
+        'anc-1': {
+          id: 'anc-1',
+          blockId: 'parent',
+          kind: 'text',
+          quote: '(h_n, c_n)',
+        },
+      },
+    };
+    const { layout, opts } = runLayout(doc);
+    const parentBox = layout.blockById['parent']!;
+    const calloutBox = layout.blockById['callout']!;
+
+    expect(calloutBox.role).toBe('callout');
+    expect(calloutBox.placement).toBe('below');
+    expect(parentBox.contentWidth).toBeGreaterThan(opts.maxContentWidth + 20);
   });
 });

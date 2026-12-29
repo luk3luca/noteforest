@@ -428,7 +428,9 @@ class LayoutBuilder {
       const b = this.blockById[blockId];
       if (!b) return;
       const rightLimit = this.placedRightLimit.get(blockId) ?? this.geometry.contentWidthPx;
-      const hasCallout = b.childIds.some((cid) => this.blockById[cid]?.role === 'callout');
+      const hasRightCallout = b.childIds.some(
+        (cid) => this.blockById[cid]?.role === 'callout' && this.blockById[cid]?.placement === 'right',
+      );
       const rightChildren: string[] = [];
       const belowChildren: string[] = [];
       for (const cid of b.childIds) {
@@ -437,7 +439,7 @@ class LayoutBuilder {
       }
 
       if (rightChildren.length === 0) {
-        if (!hasCallout) {
+        if (!hasRightCallout) {
           const availableContent = Math.max(0, rightLimit - (b.x + inheritedShift) - chrome);
           const extra = wantExtra(blockId, availableContent);
           if (extra > 1) {
@@ -453,7 +455,7 @@ class LayoutBuilder {
       );
       const rowSlack = Math.max(0, rightLimit - maxRight);
       let deltaSelf = 0;
-      if (rowSlack > 1 && !hasCallout) {
+      if (rowSlack > 1 && !hasRightCallout) {
         const selfWant = wantExtra(blockId, b.contentWidth + rowSlack);
         let rightWant = 0;
         let rightWeight = 0;

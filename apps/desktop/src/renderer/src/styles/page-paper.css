@@ -369,10 +369,26 @@
 }
 
 .nf-page-scope .nf-anchor {
-  background: rgba(255, 214, 102, 0.38);
+  background: rgba(255, 214, 102, 0.42);
+  border-bottom: 1.5px dotted #b37400;
   border-radius: 2px;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
+}
+
+/* Inline code and inline formulas carry opaque/distinct surfaces that would
+   otherwise hide the parent `.nf-anchor` tint; tint them directly so an
+   anchored code token or formula stands out unmistakably on Page and PDF. */
+.nf-page-scope .nf-anchor .nf-inline-code,
+.nf-page-scope .nf-inline-code.nf-anchor {
+  background: rgba(255, 214, 102, 0.38);
+  border-color: #c88a1e;
+}
+
+.nf-page-scope .nf-anchor .nf-math-inline,
+.nf-page-scope .nf-math-inline.nf-anchor {
+  background: rgba(255, 214, 102, 0.35);
+  border-radius: 2px;
 }
 
 .nf-page-scope .nf-link {
